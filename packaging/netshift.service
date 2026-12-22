@@ -1,0 +1,44 @@
+[Unit]
+Description=netshift dual-WAN failover daemon
+Documentation=https://github.com/MatanBoo/netshift
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/netshift daemon --config /etc/netshift/config.yaml
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+
+# Dedicated unprivileged user with only the capabilities required to probe
+# and rewrite default-route metrics. Interfaces stay up.
+User=netshift
+Group=netshift
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=true
+
+RuntimeDirectory=netshift
+RuntimeDirectoryMode=0750
+StateDirectory=netshift
+StateDirectoryMode=0750
+ConfigurationDirectory=netshift
+ConfigurationDirectoryMode=0750
+
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/netshift /run/netshift
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+/bin/
+/dist/
+/netshift
+*.exe
+*.test
+*.out
+coverage.txt
+.idea/
+.vscode/
+*.swp
+.DS_Store

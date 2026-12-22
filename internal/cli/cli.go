@@ -1,0 +1,316 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/detect"
+	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/version"
+)
+
+func Run(args []string) int {
+	if len(args) < 1 {
+		printUsage()
+		return 2
+	}
+	switch args[0] {
+	case "daemon":
+		return cmdDaemon(args[1:])
+	case "status":
+		return cmdStatus(args[1:])
+	case "switch":
+		return cmdSwitch(args[1:])
+	case "auto":
+		return cmdAuto(args[1:])
+	case "history":
+		return cmdHistory(args[1:])
+	case "init":
+		return cmdInit(args[1:])
+	case "validate":
+		return cmdValidate(args[1:])
+	case "version":
+		fmt.Println(version.String())
+		return 0
+	case "help", "-h", "--help":
+		printUsage()
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", args[0])
+		printUsage()
+		return 2
+	}
+}
+
+func printUsage() {
+	fmt.Fprintf(os.Stderr, `netshift — Linux dual-WAN failover daemon and CLI
+
+Usage:
+  netshift daemon [--config path]
+  netshift status [--json] [--socket path] [--config path]
+  netshift switch <primary|backup|interface> [--socket path] [--config path]
+  netshift auto [--socket path] [--config path]
+  netshift history [--limit N] [--json] [--socket path] [--config path]
+  netshift init [--output path]
+  netshift validate [--config path]
+  netshift version
+`)
+}
+
+func cmdInit(args []string) int {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	output := fs.String("output", "", "write starter config to this path (default: stdout)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	detected := detect.Interfaces()
+	if err := config.WriteStarter(*output, detected.Primary, detected.Backup); err != nil {
+		fmt.Fprintf(os.Stderr, "init failed: %v\n", err)
+		return 1
+	}
+	if *output != "" && *output != "-" {
+		fmt.Fprintf(os.Stderr, "wrote starter config to %s\n", *output)
+	}
+	return 0
+}
+
+func cmdValidate(args []string) int {
+	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
+	cfgPath := fs.String("config", config.DefaultPath, "config file")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if _, err := config.Load(*cfgPath); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	fmt.Printf("%s is valid\n", *cfgPath)
+	return 0
+}
+
+func cmdStatus(args []string) int {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var st api.Status
+	if err := apiGET(sock, "/v1/status", &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st)
+	}
+	printStatus(st)
+	return 0
+}
+
+func cmdSwitch(args []string) int {
+	fs := flag.NewFlagSet("switch", flag.ContinueOnError)
+	socket, cfgPath := clientFlags(fs)
+	target, flagArgs := splitTargetAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	if target == "" || fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: netshift switch <primary|backup|interface>")
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var st api.Status
+	if err := apiPOST(sock, "/v1/switch", api.SwitchRequest{Target: target}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	fmt.Printf("manual override: active interface is %s\n", st.Active)
+	return 0
+}
+
+// splitTargetAndFlags lets `switch` accept flags before or after the target.
+func splitTargetAndFlags(args []string) (string, []string) {
+	var target string
+	var flags []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			if i+1 < len(args) && target == "" {
+				target = args[i+1]
+			}
+			break
+		}
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				// Boolean flags used by this CLI never take a value; --socket/--config do.
+				if a == "-socket" || a == "--socket" || a == "-config" || a == "--config" {
+					i++
+					flags = append(flags, args[i])
+				}
+			}
+			continue
+		}
+		if target == "" {
+			target = a
+			continue
+		}
+		flags = append(flags, a)
+	}
+	return target, flags
+}
+
+func cmdAuto(args []string) int {
+	fs := flag.NewFlagSet("auto", flag.ContinueOnError)
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var st api.Status
+	if err := apiPOST(sock, "/v1/auto", map[string]any{}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	fmt.Printf("automatic mode: active interface is %s\n", st.Active)
+	return 0
+}
+
+func cmdHistory(args []string) int {
+	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	limit := fs.Int("limit", 20, "maximum events to show")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var resp struct {
+		Events []history.Event `json:"events"`
+	}
+	if err := apiGET(sock, fmt.Sprintf("/v1/history?limit=%d", *limit), &resp); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(resp)
+	}
+	if len(resp.Events) == 0 {
+		fmt.Println("no failover events recorded")
+		return 0
+	}
+	for _, ev := range resp.Events {
+		fmt.Printf("%s  %s -> %s  [%s]  %s\n", ev.Time.Format(time.RFC3339), ev.From, ev.To, ev.Mode, ev.Reason)
+	}
+	return 0
+}
+
+func clientFlags(fs *flag.FlagSet) (socket, cfgPath *string) {
+	socket = fs.String("socket", "", "daemon Unix socket")
+	cfgPath = fs.String("config", config.DefaultPath, "config file used to discover the socket")
+	return socket, cfgPath
+}
+
+func resolveSocket(socket, cfgPath string) string {
+	if socket != "" {
+		return socket
+	}
+	if cfg, err := config.Load(cfgPath); err == nil && cfg.API.Socket != "" {
+		return cfg.API.Socket
+	}
+	return config.DefaultSocket
+}
+
+func apiGET(socket, path string, out any) error {
+	client := api.UnixClient(socket)
+	resp, err := client.Get("http://netshift" + path)
+	if err != nil {
+		return fmt.Errorf("cannot connect to netshift daemon at %s: %w", socket, err)
+	}
+	defer resp.Body.Close()
+	return decodeAPI(resp, out)
+}
+
+func apiPOST(socket, path string, body any, out any) error {
+	client := api.UnixClient(socket)
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Post("http://netshift"+path, "application/json", bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("cannot connect to netshift daemon at %s: %w", socket, err)
+	}
+	defer resp.Body.Close()
+	return decodeAPI(resp, out)
+}
+
+func decodeAPI(resp *http.Response, out any) error {
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		var er api.ErrorResponse
+		if json.Unmarshal(data, &er) == nil && er.Error != "" {
+			return fmt.Errorf("%s", er.Error)
+		}
+		return fmt.Errorf("daemon returned HTTP %d", resp.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+func printJSON(v any) int {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func printStatus(st api.Status) {
+	fmt.Printf("Mode:        %s\n", st.Mode)
+	fmt.Printf("Active:      %s (%s)\n", st.Active, st.ActiveRole)
+	fmt.Printf("Uptime:      %s\n", st.Uptime)
+	if st.LastSwitch != nil {
+		fmt.Printf("Last switch: %s  %s -> %s  (%s)\n", st.LastSwitch.Time.Format(time.RFC3339), st.LastSwitch.From, st.LastSwitch.To, st.LastSwitch.Reason)
+	} else {
+		fmt.Printf("Last switch: none\n")
+	}
+	fmt.Println()
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "INTERFACE\tROLE\tSTATE\tLOSS\tAVG\tP95\tLINK\tIP\tGATEWAY")
+	for _, iface := range st.Interfaces {
+		link := "down"
+		if iface.LinkUp {
+			link = "up"
+		}
+		ip := iface.Address
+		if ip == "" {
+			ip = "-"
+		}
+		gw := iface.Gateway
+		if gw == "" {
+			gw = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%.1f%%\t%s\t%s\t%s\t%s\t%s\n",
+			iface.Name, iface.Role, iface.State, iface.LossPct, iface.AvgLatency, iface.P95Latency, link, ip, gw)
+	}
+	_ = w.Flush()
+}

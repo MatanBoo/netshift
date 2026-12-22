@@ -1,0 +1,385 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/failover"
+	"github.com/MatanBoo/netshift/internal/health"
+	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/probe"
+	"github.com/MatanBoo/netshift/internal/route"
+)
+
+type ifaceRuntime struct {
+	cfg    config.InterfaceConfig
+	role   failover.Role
+	window *health.Window
+	link   probe.LinkStatus
+	stats  health.Stats
+}
+
+// Daemon owns probing, failover decisions, routing, history, and the control API.
+type Daemon struct {
+	cfg     config.Config
+	log     *slog.Logger
+	checker probe.LinkChecker
+	prober  probe.Prober
+	routes  route.Manager
+	engine  *failover.Engine
+	hist    *history.Log
+
+	mu        sync.Mutex
+	startedAt time.Time
+	primary   *ifaceRuntime
+	backup    *ifaceRuntime
+}
+
+func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
+	if log == nil {
+		log = slog.Default()
+	}
+	primary, backup := cfg.InterfaceNames()
+	d := &Daemon{
+		cfg:     cfg,
+		log:     log,
+		checker: checker,
+		prober:  prober,
+		routes:  routes,
+		engine: failover.New(failover.Settings{
+			PrimaryName:      primary,
+			BackupName:       backup,
+			MinSamples:       cfg.Failover.MinSamples,
+			LossThreshold:    cfg.Failover.PacketLossThreshold,
+			LatencyThreshold: cfg.Failover.LatencyThreshold.Duration(),
+			Cooldown:         cfg.Failover.Cooldown.Duration(),
+			RecoveryWindow:   cfg.Failover.RecoveryWindow.Duration(),
+		}),
+		hist: history.New(cfg.History.Size, cfg.History.Path),
+		primary: &ifaceRuntime{
+			cfg:    cfg.Interfaces.Primary,
+			role:   failover.RolePrimary,
+			window: health.NewWindow(cfg.Probes.Window.Duration()),
+		},
+		backup: &ifaceRuntime{
+			cfg:    cfg.Interfaces.Backup,
+			role:   failover.RoleBackup,
+			window: health.NewWindow(cfg.Probes.Window.Duration()),
+		},
+	}
+	return d
+}
+
+func (d *Daemon) Run(ctx context.Context) error {
+	d.startedAt = time.Now()
+	if err := d.hist.Load(); err != nil {
+		d.log.Warn("failed to load history", "err", err)
+	}
+
+	probeCtx, cancelProbes := context.WithCancel(ctx)
+	defer cancelProbes()
+	go d.probeLoop(probeCtx, d.primary)
+	go d.probeLoop(probeCtx, d.backup)
+
+	apiErr := make(chan error, 1)
+	go func() {
+		apiErr <- api.ListenAndServe(ctx, d, d.cfg.API.Socket, d.cfg.API.TCPListen)
+	}()
+
+	evalEvery := time.Second
+	if d.cfg.Probes.Interval.Duration() < evalEvery {
+		evalEvery = d.cfg.Probes.Interval.Duration()
+	}
+	ticker := time.NewTicker(evalEvery)
+	defer ticker.Stop()
+
+	d.evaluate(time.Now())
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-apiErr:
+			if err != nil && ctx.Err() == nil {
+				return err
+			}
+			return nil
+		case now := <-ticker.C:
+			d.evaluate(now)
+		}
+	}
+}
+
+func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
+	interval := d.cfg.Probes.Interval.Duration()
+	timeout := d.cfg.Probes.Timeout.Duration()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	d.probeOnce(ctx, iface, timeout)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			d.probeOnce(ctx, iface, timeout)
+		}
+	}
+}
+
+func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout time.Duration) {
+	link, err := d.checker.Inspect(iface.cfg.Name, iface.cfg.Gateway)
+	if err != nil {
+		d.log.Debug("link inspect failed", "iface", iface.cfg.Name, "err", err)
+	}
+
+	now := time.Now()
+	sample := health.Sample{Time: now}
+	if link.Exists && link.LinkUp && link.HasIP && link.HasGW {
+		pctx, cancel := context.WithTimeout(ctx, timeout)
+		results := probe.ProbeAll(pctx, d.prober, iface.cfg.Name, link.Address, d.cfg.Probes.Targets, timeout)
+		cancel()
+		round := probe.AggregateRound(results)
+		sample.Success = round.Success
+		sample.Latency = round.Latency
+	}
+
+	d.mu.Lock()
+	iface.link = link
+	iface.window.Add(sample)
+	iface.stats = iface.window.Stats(now)
+	d.mu.Unlock()
+}
+
+func (d *Daemon) evaluate(now time.Time) {
+	d.mu.Lock()
+	primary := d.snapshotLocked(d.primary, now)
+	backup := d.snapshotLocked(d.backup, now)
+	decision := d.engine.Evaluate(now, primary, backup)
+	active := d.engine.Active()
+	d.mu.Unlock()
+
+	if decision.Switch {
+		d.log.Info("switching active WAN", "from", decision.From, "to", decision.To, "reason", decision.Reason)
+		d.recordSwitch(now, decision, primary, backup)
+		d.runHook(decision)
+	}
+	if err := d.applyRoutes(active, primary, backup); err != nil {
+		d.log.Warn("route reconcile failed", "err", err)
+	}
+}
+
+func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Snapshot {
+	stats := iface.window.Stats(now)
+	iface.stats = stats
+	link := iface.link
+	addr, gw := "", ""
+	if link.Address != nil {
+		addr = link.Address.String()
+	}
+	if link.Gateway != nil {
+		gw = link.Gateway.String()
+	}
+	connectivity := stats.LastSuccess || (stats.Samples > 0 && stats.LossPct < 100)
+	return failover.Snapshot{
+		Name:         iface.cfg.Name,
+		Role:         iface.role,
+		LinkUp:       link.Exists && link.LinkUp,
+		HasIP:        link.HasIP,
+		HasGateway:   link.HasGW,
+		Address:      addr,
+		Gateway:      gw,
+		Samples:      stats.Samples,
+		LossPct:      stats.LossPct,
+		AvgLatency:   stats.AvgLatency,
+		P95Latency:   stats.P95Latency,
+		LastSuccess:  stats.LastSuccess,
+		Connectivity: connectivity,
+	}
+}
+
+func (d *Daemon) applyRoutes(active string, primary, backup failover.Snapshot) error {
+	activeMetric := d.cfg.Routing.ActiveMetric
+	standbyMetric := d.cfg.Routing.StandbyMetric
+	pSpec := route.Spec{Iface: primary.Name, Gateway: parseIP(primary.Gateway), Metric: standbyMetric}
+	bSpec := route.Spec{Iface: backup.Name, Gateway: parseIP(backup.Gateway), Metric: standbyMetric}
+	if active == primary.Name {
+		pSpec.Metric = activeMetric
+	} else {
+		bSpec.Metric = activeMetric
+	}
+	return d.routes.Reconcile(pSpec, bSpec)
+}
+
+func parseIP(s string) net.IP {
+	if s == "" {
+		return nil
+	}
+	return net.ParseIP(s)
+}
+
+func (d *Daemon) recordSwitch(now time.Time, decision failover.Decision, primary, backup failover.Snapshot) {
+	ev := history.Event{
+		Time:    now.UTC(),
+		From:    decision.From,
+		To:      decision.To,
+		Reason:  decision.Reason,
+		Mode:    string(d.engine.Mode()),
+		Primary: metricsFrom(primary, d.cfg),
+		Backup:  metricsFrom(backup, d.cfg),
+	}
+	if err := d.hist.Append(ev); err != nil {
+		d.log.Warn("failed to persist history", "err", err)
+	}
+}
+
+func metricsFrom(s failover.Snapshot, cfg config.Config) history.Metrics {
+	return history.Metrics{
+		State:      string(s.Classify(cfg.Failover.MinSamples, cfg.Failover.PacketLossThreshold, cfg.Failover.LatencyThreshold.Duration())),
+		LossPct:    s.LossPct,
+		AvgLatency: s.AvgLatency.String(),
+		P95Latency: s.P95Latency.String(),
+		LinkUp:     s.LinkUp,
+		HasIP:      s.HasIP,
+		HasGateway: s.HasGateway,
+	}
+}
+
+func (d *Daemon) runHook(decision failover.Decision) {
+	hook := d.cfg.Hooks.OnSwitch
+	if hook == "" {
+		return
+	}
+	timeout := d.cfg.Hooks.OnSwitchTimeout.Duration()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, hook)
+	cmd.Env = append(os.Environ(),
+		"NETSHIFT_FROM="+decision.From,
+		"NETSHIFT_TO="+decision.To,
+		"NETSHIFT_REASON="+decision.Reason,
+		"NETSHIFT_MODE="+string(d.engine.Mode()),
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		d.log.Warn("on_switch hook failed", "err", err, "output", string(out))
+	}
+}
+
+func (d *Daemon) Status() api.Status {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := time.Now()
+	primary := d.snapshotLocked(d.primary, now)
+	backup := d.snapshotLocked(d.backup, now)
+	active := d.engine.Active()
+	role := "primary"
+	if active == backup.Name {
+		role = "backup"
+	}
+	uptime := time.Since(d.startedAt)
+	st := api.Status{
+		Mode:       string(d.engine.Mode()),
+		Active:     active,
+		ActiveRole: role,
+		Uptime:     uptime.Truncate(time.Second).String(),
+		UptimeSec:  uptime.Seconds(),
+		Interfaces: []api.InterfaceStatus{
+			ifaceStatus(primary, d.cfg),
+			ifaceStatus(backup, d.cfg),
+		},
+	}
+	if ev, ok := d.hist.Last(); ok {
+		st.LastSwitch = &api.LastSwitch{
+			Time:   ev.Time,
+			From:   ev.From,
+			To:     ev.To,
+			Reason: ev.Reason,
+			Mode:   ev.Mode,
+		}
+	}
+	return st
+}
+
+func ifaceStatus(s failover.Snapshot, cfg config.Config) api.InterfaceStatus {
+	return api.InterfaceStatus{
+		Name:       s.Name,
+		Role:       string(s.Role),
+		State:      string(s.Classify(cfg.Failover.MinSamples, cfg.Failover.PacketLossThreshold, cfg.Failover.LatencyThreshold.Duration())),
+		LossPct:    s.LossPct,
+		AvgLatency: s.AvgLatency.String(),
+		P95Latency: s.P95Latency.String(),
+		LinkUp:     s.LinkUp,
+		HasIP:      s.HasIP,
+		HasGateway: s.HasGateway,
+		Address:    s.Address,
+		Gateway:    s.Gateway,
+	}
+}
+
+func (d *Daemon) Switch(target string) error {
+	d.mu.Lock()
+	resolved, err := d.engine.ResolveTarget(target)
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	now := time.Now()
+	primary := d.snapshotLocked(d.primary, now)
+	backup := d.snapshotLocked(d.backup, now)
+	decision, err := d.engine.ForceManual(now, resolved)
+	active := d.engine.Active()
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if decision.Switch {
+		d.recordSwitch(now, decision, primary, backup)
+		d.runHook(decision)
+	}
+	return d.applyRoutes(active, primary, backup)
+}
+
+func (d *Daemon) Auto() error {
+	d.mu.Lock()
+	d.engine.EnableAuto()
+	now := time.Now()
+	primary := d.snapshotLocked(d.primary, now)
+	backup := d.snapshotLocked(d.backup, now)
+	decision := d.engine.Evaluate(now, primary, backup)
+	active := d.engine.Active()
+	d.mu.Unlock()
+	if decision.Switch {
+		d.recordSwitch(now, decision, primary, backup)
+		d.runHook(decision)
+	}
+	return d.applyRoutes(active, primary, backup)
+}
+
+func (d *Daemon) History(limit int) any {
+	return d.hist.Recent(limit)
+}
+
+func ParseLogLevel(level string) slog.Level {
+	switch level {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
+func (d *Daemon) String() string {
+	return fmt.Sprintf("netshift daemon active=%s mode=%s", d.engine.Active(), d.engine.Mode())
+}

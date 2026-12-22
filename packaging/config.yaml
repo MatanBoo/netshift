@@ -1,0 +1,61 @@
+# netshift configuration
+# Both WAN interfaces should stay administratively up. netshift never brings a
+# link down; it only adjusts IPv4 default-route metrics.
+
+interfaces:
+  primary:
+    # Typical Ethernet or Wi-Fi uplink.
+    name: eth0
+    # Leave empty to auto-detect the current IPv4 default gateway.
+    gateway: ""
+  backup:
+    # Typical Android USB tether (usb0 or enxXXXXXXXXXXXX).
+    name: usb0
+    gateway: ""
+
+probes:
+  # Probe addresses must be IPs so health checks never depend on DNS.
+  targets:
+    - 1.1.1.1
+    - 8.8.8.8
+    - 9.9.9.9
+  interval: 2s
+  timeout: 1s
+  # tcp and/or icmp. At least one method is required.
+  methods: [tcp, icmp]
+  tcp_ports: [443, 53]
+  # Rolling window used for packet-loss and latency decisions.
+  window: 30s
+
+failover:
+  # Fail over when sustained loss or latency crosses these thresholds.
+  packet_loss_threshold: 20
+  latency_threshold: 150ms
+  min_samples: 5
+  # Hold on backup after a switch to avoid flapping.
+  cooldown: 30s
+  # Primary must stay healthy this long before automatic failback.
+  recovery_window: 60s
+
+routing:
+  active_metric: 100
+  standby_metric: 500
+  reconcile_every: 5s
+
+api:
+  socket: /run/netshift/netshift.sock
+  # Optional loopback TCP bind for a future Web UI. Leave empty to disable.
+  tcp_listen: ""
+
+history:
+  size: 100
+  path: /var/lib/netshift/history.jsonl
+
+hooks:
+  # Optional executable run after a successful switch. Disabled when empty.
+  # The process receives NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON, NETSHIFT_MODE.
+  on_switch: ""
+  on_switch_timeout: 10s
+
+log:
+  level: info
