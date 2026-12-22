@@ -10,7 +10,7 @@ BINDIR ?= $(PREFIX)/bin
 SYSCONFDIR ?= /etc/netshift
 UNITDIR ?= /etc/systemd/system
 
-.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist
+.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist preview
 
 all: build
 
@@ -28,6 +28,9 @@ vet:
 
 fmt:
 	gofmt -w $$(find . -name '*.go' -not -path './vendor/*')
+
+preview:
+	go run -tags preview ./internal/web/preview
 
 clean:
 	rm -rf bin dist

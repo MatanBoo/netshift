@@ -1,0 +1,265 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/config"
+)
+
+const (
+	sseInterval  = time.Second
+	sseHeartbeat = 15 * time.Second
+)
+
+// Snapshot is the live payload pushed over SSE and used by the dashboard.
+type Snapshot struct {
+	Status  api.Status `json:"status"`
+	History any        `json:"history"`
+}
+
+// Handler serves the embedded PWA and the authenticated JSON/SSE API.
+func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
+	mux := http.NewServeMux()
+	apiMux := http.NewServeMux()
+	registerAPI(apiMux, ctrl)
+
+	protected := Auth(cfg, apiMux)
+	mux.Handle("/api/", protected)
+	mux.Handle("/v1/", protected)
+	mux.Handle("/healthz", apiMux)
+
+	static, err := fs.Sub(assets, "static")
+	if err != nil {
+		panic(err)
+	}
+	fileServer := http.FileServer(http.FS(static))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		serveStatic(w, r, static, fileServer)
+	})
+	return securityHeaders(mux)
+}
+
+func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
+	mux.HandleFunc("/api/v1/status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	}))
+	mux.HandleFunc("/v1/status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	}))
+	mux.HandleFunc("/api/v1/switch", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleSwitch(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/switch", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleSwitch(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/auto", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleAuto(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/auto", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleAuto(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/history", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		handleHistory(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/history", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		handleHistory(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/events", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		handleEvents(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	}))
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+}
+
+func handleSwitch(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	var req api.SwitchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Target) == "" {
+		writeError(w, http.StatusBadRequest, "target is required")
+		return
+	}
+	if err := ctrl.Switch(req.Target); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleAuto(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	if err := ctrl.Auto(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleHistory(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	limit := 20
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+			return
+		}
+		limit = n
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": ctrl.History(limit)})
+}
+
+func handleEvents(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	send := func() bool {
+		payload, err := json.Marshal(currentSnapshot(ctrl))
+		if err != nil {
+			return false
+		}
+		if _, err := fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", payload); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+	if !send() {
+		return
+	}
+
+	tick := time.NewTicker(sseInterval)
+	defer tick.Stop()
+	beat := time.NewTicker(sseHeartbeat)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+			if !send() {
+				return
+			}
+		case <-beat.C:
+			if _, err := fmt.Fprintf(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func currentSnapshot(ctrl api.Controller) Snapshot {
+	return Snapshot{Status: ctrl.Status(), History: ctrl.History(20)}
+}
+
+func serveStatic(w http.ResponseWriter, r *http.Request, static fs.FS, files http.Handler) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	upath := path.Clean("/" + r.URL.Path)
+	if upath == "/" {
+		upath = "/index.html"
+	}
+	name := strings.TrimPrefix(upath, "/")
+	if name == "sw.js" {
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Service-Worker-Allowed", "/")
+	} else if strings.HasPrefix(name, "icons/") || strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".svg") {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	if _, err := fs.Stat(static, name); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	files.ServeHTTP(w, r)
+}
+
+func ListenAndServe(ctx context.Context, ctrl api.Controller, cfg config.WebConfig, log *slog.Logger) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen web %s: %w", cfg.Listen, err)
+	}
+	srv := &http.Server{
+		Handler:           Handler(ctrl, cfg),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Info("web UI listening", "addr", ln.Addr().String(), "auth", cfg.AuthRequired())
+	errCh := make(chan error, 1)
+	go func() {
+		err := srv.Serve(ln)
+		if err == http.ErrServerClosed {
+			err = nil
+		}
+		errCh <- err
+	}()
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		return nil
+	case err := <-errCh:
+		return err
+	}
+}
+
+func method(want string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != want {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, api.ErrorResponse{Error: msg})
+}

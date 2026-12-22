@@ -1,0 +1,275 @@
+package web
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/config"
+)
+
+type fakeCtrl struct {
+	status  api.Status
+	history any
+	target  string
+	autoed  bool
+}
+
+func (f *fakeCtrl) Status() api.Status { return f.status }
+func (f *fakeCtrl) Switch(target string) error {
+	f.target = target
+	f.status.Active = target
+	f.status.Mode = "manual"
+	return nil
+}
+func (f *fakeCtrl) Auto() error {
+	f.autoed = true
+	f.status.Mode = "auto"
+	return nil
+}
+func (f *fakeCtrl) History(limit int) any { return f.history }
+
+func testHandler(cfg config.WebConfig) (http.Handler, *fakeCtrl) {
+	ctrl := &fakeCtrl{
+		status: api.Status{
+			Mode: "auto", Active: "eth0", ActiveRole: "primary", Uptime: "3s",
+			Interfaces: []api.InterfaceStatus{{
+				Name: "eth0", Role: "primary", State: "up",
+				Samples: []api.ProbeSample{{Success: true, LatencyMs: 18}},
+			}},
+		},
+		history: []map[string]string{{"reason": "eth0 link down"}},
+	}
+	return Handler(ctrl, cfg), ctrl
+}
+
+func TestServesEmbeddedUIAssets(t *testing.T) {
+	h, _ := testHandler(config.WebConfig{})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	for _, path := range []string{"/", "/index.html", "/app.css", "/app.js", "/manifest.json", "/sw.js", "/icons/icon.svg", "/icons/icon-192.png", "/icons/apple-touch-icon.png"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s status %d", path, resp.StatusCode)
+		}
+		if len(body) == 0 {
+			t.Fatalf("%s empty body", path)
+		}
+	}
+
+	resp, err := http.Get(srv.URL + "/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var man map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&man); err != nil {
+		t.Fatal(err)
+	}
+	if man["name"] != "netshift" || man["display"] != "standalone" {
+		t.Fatalf("manifest=%v", man)
+	}
+
+	resp, err = http.Get(srv.URL + "/sw.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	sw, _ := io.ReadAll(resp.Body)
+	if !bytes.Contains(sw, []byte("/api/")) {
+		t.Fatal("service worker should mention /api/ so live responses stay uncached")
+	}
+}
+
+func TestAPIStatusSwitchHistoryAndAlias(t *testing.T) {
+	h, ctrl := testHandler(config.WebConfig{})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("api cache-control=%q", cc)
+	}
+
+	body, _ := json.Marshal(api.SwitchRequest{Target: "backup"})
+	resp, err = http.Post(srv.URL+"/api/v1/switch", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ctrl.target != "backup" {
+		t.Fatalf("switch target=%s", ctrl.target)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/auto", "application/json", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !ctrl.autoed {
+		t.Fatal("auto not called")
+	}
+
+	resp, err = http.Get(srv.URL + "/api/v1/history?limit=5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("history %d", resp.StatusCode)
+	}
+}
+
+func TestSSESnapshot(t *testing.T) {
+	h, _ := testHandler(config.WebConfig{})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Fatalf("content-type=%s", ct)
+	}
+
+	done := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		var event, data string
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if strings.HasPrefix(line, "data: ") {
+				data = strings.TrimPrefix(line, "data: ")
+			}
+			if line == "" && event == "snapshot" && data != "" {
+				done <- data
+				return
+			}
+		}
+	}()
+
+	select {
+	case data := <-done:
+		var snap Snapshot
+		if err := json.Unmarshal([]byte(data), &snap); err != nil {
+			t.Fatal(err)
+		}
+		if snap.Status.Active != "eth0" {
+			t.Fatalf("snapshot=%+v", snap)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for SSE snapshot")
+	}
+}
+
+func TestAuthMiddleware(t *testing.T) {
+	cfg := config.WebConfig{Password: "secret", Token: "tok_abc"}
+	h, _ := testHandler(cfg)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("static UI should load without auth, got %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(srv.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status=%d", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/status", nil)
+	req.SetBasicAuth("netshift", "secret")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("basic auth status=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/api/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer tok_abc")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("bearer status=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/api/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("bad bearer status=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(srv.URL + "/api/v1/events?access_token=secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("query token sse status=%d", resp.StatusCode)
+	}
+}
+
+func TestDemoControllerHasDualWANAndHistory(t *testing.T) {
+	d := NewDemoController()
+	st := d.Status()
+	if len(st.Interfaces) != 2 {
+		t.Fatalf("ifaces=%d", len(st.Interfaces))
+	}
+	if len(st.Interfaces[0].Samples) < 10 || len(st.Interfaces[1].Samples) < 10 {
+		t.Fatal("expected sparkline samples")
+	}
+	events, ok := d.History(20).([]interface{})
+	_ = events
+	_ = ok
+	raw := d.History(20)
+	b, _ := json.Marshal(raw)
+	if !bytes.Contains(b, []byte("eth0 link down")) {
+		t.Fatalf("history=%s", b)
+	}
+}

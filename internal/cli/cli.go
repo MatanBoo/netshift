@@ -288,6 +288,9 @@ func printStatus(st api.Status) {
 	fmt.Printf("Mode:        %s\n", st.Mode)
 	fmt.Printf("Active:      %s (%s)\n", st.Active, st.ActiveRole)
 	fmt.Printf("Uptime:      %s\n", st.Uptime)
+	if st.WebListen != "" {
+		fmt.Printf("Web UI:      http://%s\n", st.WebListen)
+	}
 	if st.LastSwitch != nil {
 		fmt.Printf("Last switch: %s  %s -> %s  (%s)\n", st.LastSwitch.Time.Format(time.RFC3339), st.LastSwitch.From, st.LastSwitch.To, st.LastSwitch.Reason)
 	} else {
