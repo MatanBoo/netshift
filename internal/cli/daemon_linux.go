@@ -39,7 +39,7 @@ func cmdDaemon(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("starting netshift daemon", "config", *cfgPath, "primary", cfg.Interfaces.Primary.Name, "backup", cfg.Interfaces.Backup.Name)
+	log.Info("starting netshift daemon", "config", *cfgPath, "primary", cfg.Interfaces.Primary.Name, "backup", cfg.Interfaces.Backup.Name, "web", cfg.Web.Enabled, "web_listen", cfg.Web.Listen)
 	if err := d.Run(ctx); err != nil {
 		log.Error("daemon exited", "err", err)
 		return 1

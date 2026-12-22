@@ -2,18 +2,28 @@ package api
 
 import "time"
 
+// ProbeSample is one recent probe round exposed for live charts.
+type ProbeSample struct {
+	Time      time.Time `json:"time"`
+	Success   bool      `json:"success"`
+	LatencyMs float64   `json:"latency_ms"`
+}
+
 type InterfaceStatus struct {
-	Name       string  `json:"name"`
-	Role       string  `json:"role"`
-	State      string  `json:"state"`
-	LossPct    float64 `json:"loss_pct"`
-	AvgLatency string  `json:"avg_latency"`
-	P95Latency string  `json:"p95_latency"`
-	LinkUp     bool    `json:"link_up"`
-	HasIP      bool    `json:"has_ip"`
-	HasGateway bool    `json:"has_gateway"`
-	Address    string  `json:"address,omitempty"`
-	Gateway    string  `json:"gateway,omitempty"`
+	Name             string        `json:"name"`
+	Role             string        `json:"role"`
+	State            string        `json:"state"`
+	LossPct          float64       `json:"loss_pct"`
+	AvgLatency       string        `json:"avg_latency"`
+	P95Latency       string        `json:"p95_latency"`
+	CurrentLatency   string        `json:"current_latency,omitempty"`
+	CurrentLatencyMs float64       `json:"current_latency_ms"`
+	LinkUp           bool          `json:"link_up"`
+	HasIP            bool          `json:"has_ip"`
+	HasGateway       bool          `json:"has_gateway"`
+	Address          string        `json:"address,omitempty"`
+	Gateway          string        `json:"gateway,omitempty"`
+	Samples          []ProbeSample `json:"samples,omitempty"`
 }
 
 type LastSwitch struct {
@@ -32,6 +42,8 @@ type Status struct {
 	UptimeSec  float64           `json:"uptime_seconds"`
 	LastSwitch *LastSwitch       `json:"last_switch,omitempty"`
 	Interfaces []InterfaceStatus `json:"interfaces"`
+	WebListen  string            `json:"web_listen,omitempty"`
+	WebAuth    bool              `json:"web_auth,omitempty"`
 }
 
 type SwitchRequest struct {

@@ -28,6 +28,9 @@ func TestLoadAndRejectUnknownFields(t *testing.T) {
 	if cfg.Interfaces.Primary.Name != "enp1s0" || cfg.Interfaces.Backup.Name != "usb0" {
 		t.Fatalf("unexpected interfaces: %+v", cfg.Interfaces)
 	}
+	if !cfg.Web.Enabled || cfg.Web.Listen != DefaultWebListen {
+		t.Fatalf("unexpected web defaults: %+v", cfg.Web)
+	}
 
 	bad := path + ".bad"
 	if err := os.WriteFile(bad, []byte(content+"\nunknown_field: true\n"), 0o644); err != nil {
@@ -73,6 +76,38 @@ probes:
 	}
 	if _, err := Load(path); err == nil {
 		t.Fatal("expected duration parse error")
+	}
+}
+
+func TestValidateWebListenAndAuth(t *testing.T) {
+	cfg := Defaults()
+	cfg.Web.Enabled = true
+	cfg.Web.Listen = "0.0.0.0:8080"
+	cfg.Web.Password = "homelab"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Web.AuthRequired() {
+		t.Fatal("expected auth required")
+	}
+
+	cfg.Web.Listen = "not-a-listen"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "web.listen") {
+		t.Fatalf("expected web.listen error, got %v", err)
+	}
+
+	cfg = Defaults()
+	cfg.Web.Enabled = true
+	cfg.Web.Listen = ""
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "web.listen is required") {
+		t.Fatalf("expected missing listen error, got %v", err)
+	}
+
+	cfg = Defaults()
+	cfg.Web.Enabled = false
+	cfg.Web.Listen = ""
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 

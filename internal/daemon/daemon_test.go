@@ -135,4 +135,15 @@ func TestDaemonFailoverAndManualOverride(t *testing.T) {
 	if d.Status().Mode != "auto" {
 		t.Fatal("expected auto mode")
 	}
+
+	st = d.Status()
+	if len(st.Interfaces) != 2 {
+		t.Fatalf("interfaces=%d", len(st.Interfaces))
+	}
+	if len(st.Interfaces[0].Samples) == 0 || len(st.Interfaces[1].Samples) == 0 {
+		t.Fatalf("expected probe samples for charts: %+v", st.Interfaces)
+	}
+	if st.WebListen == "" {
+		t.Fatal("expected web listen address in status")
+	}
 }

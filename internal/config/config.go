@@ -16,6 +16,7 @@ const (
 	DefaultHistoryPath   = "/var/lib/netshift/history.jsonl"
 	DefaultActiveMetric  = 100
 	DefaultStandbyMetric = 500
+	DefaultWebListen     = "127.0.0.1:8080"
 )
 
 type Config struct {
@@ -24,6 +25,7 @@ type Config struct {
 	Failover   FailoverConfig   `yaml:"failover"`
 	Routing    RoutingConfig    `yaml:"routing"`
 	API        APIConfig        `yaml:"api"`
+	Web        WebConfig        `yaml:"web"`
 	History    HistoryConfig    `yaml:"history"`
 	Hooks      HooksConfig      `yaml:"hooks"`
 	Log        LogConfig        `yaml:"log"`
@@ -65,6 +67,18 @@ type RoutingConfig struct {
 type APIConfig struct {
 	Socket    string `yaml:"socket"`
 	TCPListen string `yaml:"tcp_listen"`
+}
+
+// WebConfig controls the embedded dashboard and mobile PWA.
+type WebConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	Listen   string `yaml:"listen"`
+	Password string `yaml:"password"`
+	Token    string `yaml:"token"`
+}
+
+func (w WebConfig) AuthRequired() bool {
+	return strings.TrimSpace(w.Password) != "" || strings.TrimSpace(w.Token) != ""
 }
 
 type HistoryConfig struct {
@@ -109,6 +123,10 @@ func Defaults() Config {
 		},
 		API: APIConfig{
 			Socket: DefaultSocket,
+		},
+		Web: WebConfig{
+			Enabled: true,
+			Listen:  DefaultWebListen,
 		},
 		History: HistoryConfig{
 			Size: 100,
@@ -244,6 +262,22 @@ func (c Config) Validate() error {
 			ip := net.ParseIP(host)
 			if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 				errs = append(errs, "api.tcp_listen must bind to localhost or a loopback address")
+			}
+		}
+	}
+
+	if c.Web.Enabled {
+		listen := strings.TrimSpace(c.Web.Listen)
+		if listen == "" {
+			errs = append(errs, "web.listen is required when web.enabled is true")
+		} else if host, port, err := net.SplitHostPort(listen); err != nil {
+			errs = append(errs, "web.listen must be host:port")
+		} else {
+			if port == "" {
+				errs = append(errs, "web.listen must include a port")
+			}
+			if host != "" && host != "localhost" && net.ParseIP(host) == nil {
+				errs = append(errs, "web.listen host must be an IP address, localhost, or empty for all interfaces")
 			}
 		}
 	}

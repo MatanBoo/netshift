@@ -7,32 +7,28 @@ Typical home-server layout:
 - **Primary:** Ethernet or Wi-Fi (for example a TP-Link Archer T4U)
 - **Backup:** Android USB tethering (`usb0` or `enx…`)
 
-Phase 1 is the daemon, CLI, and local JSON API. The control plane is already split so a later Web UI / PWA can sit on the same Unix socket or optional loopback TCP bind.
+The same binary serves a crisp CLI over SSH and an embedded Web UI / mobile PWA. No Node.js, extra frontend server, or separate dashboard package is required.
 
 ## Architecture
 
 ```
-                 ┌──────────────┐
-   CLI / future  │  JSON API    │  Unix socket (optional localhost TCP)
-   Web UI  ─────►│  /v1/status  │
-                 │  /v1/switch  │
-                 │  /v1/auto    │
-                 │  /v1/history │
-                 └──────┬───────┘
-                        │
-                 ┌──────▼───────┐
-                 │    daemon    │
-                 │ state machine│
-                 └──┬────────┬──┘
-                    │        │
-         ┌──────────▼──┐  ┌──▼──────────┐
-         │ per-WAN     │  │ netlink     │
-         │ probes      │  │ route metric│
-         │ TCP / ICMP  │  │ reconciler  │
-         └─────────────┘  └─────────────┘
+   CLI ──────────► Unix socket JSON API
+                         │
+   Browser / PWA ─► embedded Web UI + /api/v1  (SSE live updates)
+                         │
+                 ┌───────▼───────┐
+                 │    daemon     │
+                 │ state machine │
+                 └──┬─────────┬──┘
+                    │         │
+         ┌──────────▼──┐  ┌───▼──────────┐
+         │ per-WAN     │  │ netlink      │
+         │ probes      │  │ route metric │
+         │ TCP / ICMP  │  │ reconciler   │
+         └─────────────┘  └──────────────┘
 ```
 
-- One static Go binary: `netshift`
+- One static Go binary: `netshift` (HTML, CSS, JS, icons, and the service worker are `//go:embed`ded)
 - Each WAN is probed on its own sockets (`SO_BINDTODEVICE` + source IP) so checks cannot leak onto the other uplink
 - Multiple probe targets; a round succeeds only when a majority of targets succeed
 - Rolling window tracks packet loss, average latency, and p95 latency
@@ -113,7 +109,11 @@ Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packagi
 | `routing.active_metric` | `100` | Default-route metric for the active WAN |
 | `routing.standby_metric` | `500` | Default-route metric for the standby WAN |
 | `api.socket` | `/run/netshift/netshift.sock` | CLI / API socket |
-| `api.tcp_listen` | empty | Optional loopback `host:port` for a future UI |
+| `api.tcp_listen` | empty | Optional loopback `host:port` for the raw JSON API |
+| `web.enabled` | `true` | Serve the embedded dashboard and PWA |
+| `web.listen` | `127.0.0.1:8080` | Web UI bind address (`0.0.0.0:8080` for LAN / Tailscale) |
+| `web.password` | empty | Optional password for HTTP Basic, Bearer, or the in-app login |
+| `web.token` | empty | Optional separate bearer token |
 | `history.path` | `/var/lib/netshift/history.jsonl` | Optional JSONL event log |
 | `hooks.on_switch` | empty | Optional executable run after a switch |
 
@@ -144,7 +144,7 @@ sudo systemctl status netshift
 sudo netshift status
 ```
 
-The unit runs as `netshift` with only `CAP_NET_ADMIN` and `CAP_NET_RAW`. Client commands need permission to open the socket; use `sudo` or add your user to the `netshift` group and ensure `/run/netshift` is group-accessible.
+The unit runs as `netshift` with only `CAP_NET_ADMIN` and `CAP_NET_RAW`. Port `8080` does not need extra bind capabilities. Client commands need permission to open the socket; use `sudo` or add your user to the `netshift` group and ensure `/run/netshift` is group-accessible.
 
 Useful checks on Debian 13:
 
@@ -165,14 +165,66 @@ sudo ip link set eth0 up
 
 USB tethering interfaces often disappear and return as the same name with a new address. The daemon re-inspects link, address, and gateway on every probe round and reconciles default-route metrics if NetworkManager or `systemd-networkd` renews DHCP routes.
 
+## Web UI and mobile PWA
+
+The dashboard is served by the daemon itself. After `netshift` is running:
+
+```bash
+sudo netshift status          # prints the Web UI listen address when enabled
+```
+
+Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, and failover history. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+
+Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
+
+### Reach it from a phone on the LAN or Tailscale
+
+1. Edit `/etc/netshift/config.yaml`:
+
+```yaml
+web:
+  enabled: true
+  listen: 0.0.0.0:8080
+  password: "choose-a-long-password"
+  token: ""
+```
+
+2. Restart the daemon: `sudo systemctl restart netshift`
+3. From a phone or laptop, open `http://<server-lan-ip>:8080` or `http://<tailscale-name>:8080`
+
+Leave `password` empty only on a trusted network. When a password or token is set, `/api/` requires HTTP Basic Auth, `Authorization: Bearer …`, or the in-app login form. The Unix-socket CLI is unchanged.
+
+To keep the UI local-only, leave `listen: 127.0.0.1:8080` and use an SSH tunnel:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 user@homelab
+```
+
+### Install the PWA
+
+- **Android / Chrome:** open the dashboard, then Menu → Install app / Add to Home screen.
+- **iPhone / Safari:** open the dashboard, tap Share → Add to Home Screen.
+
+The installed app caches the shell (HTML, CSS, JS, icons). Live `/api/` responses are never cached.
+
+### Preview without a dual-WAN lab
+
+```bash
+go run -tags preview ./internal/web/preview
+```
+
+That serves the real embedded UI against sample primary/backup state, sparklines, and history.
+
 ## Local API
 
-All control endpoints speak JSON.
+Unix-socket control endpoints speak JSON.
 
 - `GET /v1/status`
 - `POST /v1/switch` body `{"target":"primary"}` (`backup` or an interface name also work)
 - `POST /v1/auto`
 - `GET /v1/history?limit=20`
+
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE.
 
 Example:
 
@@ -180,7 +232,7 @@ Example:
 curl --unix-socket /run/netshift/netshift.sock http://localhost/v1/status
 ```
 
-Set `api.tcp_listen: "127.0.0.1:9473"` only if you need a loopback TCP listener.
+Set `api.tcp_listen: "127.0.0.1:9473"` only if you need a loopback TCP bind of the raw JSON API.
 
 ## Build and test
 

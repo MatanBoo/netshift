@@ -17,12 +17,14 @@ import (
 	"github.com/MatanBoo/netshift/internal/history"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/web"
 )
 
 type ifaceRuntime struct {
 	cfg    config.InterfaceConfig
 	role   failover.Role
 	window *health.Window
+	ring   *health.Ring
 	link   probe.LinkStatus
 	stats  health.Stats
 }
@@ -68,11 +70,13 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 			cfg:    cfg.Interfaces.Primary,
 			role:   failover.RolePrimary,
 			window: health.NewWindow(cfg.Probes.Window.Duration()),
+			ring:   health.NewRing(health.DefaultRingSize),
 		},
 		backup: &ifaceRuntime{
 			cfg:    cfg.Interfaces.Backup,
 			role:   failover.RoleBackup,
 			window: health.NewWindow(cfg.Probes.Window.Duration()),
+			ring:   health.NewRing(health.DefaultRingSize),
 		},
 	}
 	return d
@@ -89,10 +93,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go d.probeLoop(probeCtx, d.primary)
 	go d.probeLoop(probeCtx, d.backup)
 
-	apiErr := make(chan error, 1)
+	apiErr := make(chan error, 2)
 	go func() {
 		apiErr <- api.ListenAndServe(ctx, d, d.cfg.API.Socket, d.cfg.API.TCPListen)
 	}()
+	if d.cfg.Web.Enabled {
+		go func() {
+			apiErr <- web.ListenAndServe(ctx, d, d.cfg.Web, d.log)
+		}()
+	}
 
 	evalEvery := time.Second
 	if d.cfg.Probes.Interval.Duration() < evalEvery {
@@ -155,6 +164,7 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 	d.mu.Lock()
 	iface.link = link
 	iface.window.Add(sample)
+	iface.ring.Add(health.Point{Time: now, Success: sample.Success, Latency: sample.Latency})
 	iface.stats = iface.window.Stats(now)
 	d.mu.Unlock()
 }
@@ -285,6 +295,9 @@ func (d *Daemon) Status() api.Status {
 		role = "backup"
 	}
 	uptime := time.Since(d.startedAt)
+	if d.startedAt.IsZero() {
+		uptime = 0
+	}
 	st := api.Status{
 		Mode:       string(d.engine.Mode()),
 		Active:     active,
@@ -292,9 +305,13 @@ func (d *Daemon) Status() api.Status {
 		Uptime:     uptime.Truncate(time.Second).String(),
 		UptimeSec:  uptime.Seconds(),
 		Interfaces: []api.InterfaceStatus{
-			ifaceStatus(primary, d.cfg),
-			ifaceStatus(backup, d.cfg),
+			ifaceStatus(primary, d.primary, d.cfg),
+			ifaceStatus(backup, d.backup, d.cfg),
 		},
+	}
+	if d.cfg.Web.Enabled {
+		st.WebListen = d.cfg.Web.Listen
+		st.WebAuth = d.cfg.Web.AuthRequired()
 	}
 	if ev, ok := d.hist.Last(); ok {
 		st.LastSwitch = &api.LastSwitch{
@@ -308,8 +325,8 @@ func (d *Daemon) Status() api.Status {
 	return st
 }
 
-func ifaceStatus(s failover.Snapshot, cfg config.Config) api.InterfaceStatus {
-	return api.InterfaceStatus{
+func ifaceStatus(s failover.Snapshot, iface *ifaceRuntime, cfg config.Config) api.InterfaceStatus {
+	st := api.InterfaceStatus{
 		Name:       s.Name,
 		Role:       string(s.Role),
 		State:      string(s.Classify(cfg.Failover.MinSamples, cfg.Failover.PacketLossThreshold, cfg.Failover.LatencyThreshold.Duration())),
@@ -322,6 +339,23 @@ func ifaceStatus(s failover.Snapshot, cfg config.Config) api.InterfaceStatus {
 		Address:    s.Address,
 		Gateway:    s.Gateway,
 	}
+	if iface != nil && iface.ring != nil {
+		points := iface.ring.Snapshot()
+		samples := make([]api.ProbeSample, len(points))
+		for i, p := range points {
+			ms := 0.0
+			if p.Success {
+				ms = float64(p.Latency) / float64(time.Millisecond)
+			}
+			samples[i] = api.ProbeSample{Time: p.Time.UTC(), Success: p.Success, LatencyMs: ms}
+		}
+		st.Samples = samples
+		if last, ok := iface.ring.Last(); ok && last.Success {
+			st.CurrentLatency = last.Latency.String()
+			st.CurrentLatencyMs = float64(last.Latency) / float64(time.Millisecond)
+		}
+	}
+	return st
 }
 
 func (d *Daemon) Switch(target string) error {

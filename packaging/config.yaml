@@ -44,8 +44,19 @@ routing:
 
 api:
   socket: /run/netshift/netshift.sock
-  # Optional loopback TCP bind for a future Web UI. Leave empty to disable.
+  # Optional loopback TCP bind for the raw JSON API. Leave empty to disable.
   tcp_listen: ""
+
+web:
+  # Embedded dashboard and mobile PWA served from this same binary.
+  enabled: true
+  # Use 0.0.0.0:8080 to reach the UI from phones on the LAN or Tailscale.
+  listen: 127.0.0.1:8080
+  # Optional. When set, /api and write actions require this password
+  # (HTTP Basic, Bearer token, or the in-app login form).
+  password: ""
+  # Optional separate bearer token. If empty, password is also accepted as a bearer token.
+  token: ""
 
 history:
   size: 100

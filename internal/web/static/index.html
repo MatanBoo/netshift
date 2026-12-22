@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="netshift">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="application-name" content="netshift">
+  <meta name="description" content="Live dual-WAN failover dashboard for netshift.">
+  <title>netshift</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="/icons/icon.svg" alt="">
+      <div>
+        <strong>netshift</strong>
+        <span>dual-WAN failover</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="live-pill" class="pill pill-live" title="Live updates">Connecting</span>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a.8.8 0 0 1 .8.8v1.2a.8.8 0 1 1-1.6 0V4a.8.8 0 0 1 .8-.8Zm0 14.4a.8.8 0 0 1 .8.8V20a.8.8 0 1 1-1.6 0v-1.6a.8.8 0 0 1 .8-.8Zm8-6.4a.8.8 0 0 1 0 1.6h-1.6a.8.8 0 1 1 0-1.6H20ZM5.6 12a.8.8 0 0 1-.8.8H3.2a.8.8 0 1 1 0-1.6h1.6a.8.8 0 0 1 .8.8Zm11.86-5.46a.8.8 0 0 1 0 1.13l-1.13 1.13a.8.8 0 1 1-1.13-1.13l1.13-1.13a.8.8 0 0 1 1.13 0ZM8.8 15.2a.8.8 0 0 1 0 1.13L7.67 17.46a.8.8 0 1 1-1.13-1.13L7.67 15.2A.8.8 0 0 1 8.8 15.2Zm8.66 2.26a.8.8 0 0 1-1.13 0L15.2 16.33a.8.8 0 1 1 1.13-1.13l1.13 1.13a.8.8 0 0 1 0 1.13ZM8.8 8.8a.8.8 0 0 1-1.13 0L6.54 7.67A.8.8 0 0 1 7.67 6.54L8.8 7.67A.8.8 0 0 1 8.8 8.8ZM12 8.2A3.8 3.8 0 1 1 8.2 12 3.8 3.8 0 0 1 12 8.2Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="card hero" id="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Currently routing through</p>
+        <div class="hero-title">
+          <h1 id="active-role">Primary</h1>
+          <span id="active-iface" class="iface-name">—</span>
+        </div>
+        <div class="hero-meta">
+          <span id="mode-pill" class="pill">Auto</span>
+          <span id="uptime" class="muted">Uptime —</span>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <button class="btn btn-primary" data-action="primary" type="button">Switch to Primary</button>
+        <button class="btn" data-action="backup" type="button">Switch to Backup</button>
+        <button class="btn btn-ghost" data-action="auto" type="button">Return to Auto</button>
+      </div>
+    </section>
+
+    <section class="wan-grid" id="wan-grid" aria-live="polite"></section>
+
+    <section class="card history">
+      <div class="section-head">
+        <h2>Failover history</h2>
+        <span class="muted">Recent switches</span>
+      </div>
+      <ol id="history" class="timeline"></ol>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <dialog id="login" class="login">
+    <form method="dialog" id="login-form">
+      <img src="/icons/icon.svg" alt="" width="44" height="44">
+      <h2>Unlock netshift</h2>
+      <p>This dashboard is password-protected.</p>
+      <label>
+        Password
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="login-error" class="login-error" hidden>That password did not work.</p>
+      <button class="btn btn-primary" type="submit">Open dashboard</button>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
