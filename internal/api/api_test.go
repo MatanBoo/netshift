@@ -1,0 +1,113 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+type fakeCtrl struct {
+	status   Status
+	history  any
+	switched string
+	autoed   bool
+	err      error
+}
+
+func (f *fakeCtrl) Status() Status { return f.status }
+func (f *fakeCtrl) Switch(target string) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.switched = target
+	f.status.Mode = "manual"
+	f.status.Active = target
+	return nil
+}
+func (f *fakeCtrl) Auto() error {
+	f.autoed = true
+	f.status.Mode = "auto"
+	return f.err
+}
+func (f *fakeCtrl) History(limit int) any { return f.history }
+
+func TestStatusSwitchAutoHistory(t *testing.T) {
+	ctrl := &fakeCtrl{
+		status:  Status{Mode: "auto", Active: "eth0", ActiveRole: "primary", Uptime: "1s"},
+		history: []map[string]string{{"reason": "test"}},
+	}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status code %d", resp.StatusCode)
+	}
+	var st Status
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Active != "eth0" {
+		t.Fatalf("active=%s", st.Active)
+	}
+
+	body, _ := json.Marshal(SwitchRequest{Target: "backup"})
+	resp, err = http.Post(srv.URL+"/v1/switch", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ctrl.switched != "backup" {
+		t.Fatalf("switch target=%s", ctrl.switched)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/auto", "application/json", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !ctrl.autoed {
+		t.Fatal("auto was not called")
+	}
+
+	resp, err = http.Get(srv.URL + "/v1/history?limit=5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("history code %d", resp.StatusCode)
+	}
+}
+
+func TestSwitchRequiresTarget(t *testing.T) {
+	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/v1/switch", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}
+
+func TestHistoryRejectsBadLimit(t *testing.T) {
+	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/v1/history?limit=nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}

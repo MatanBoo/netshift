@@ -1,0 +1,164 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Server struct {
+	ctrl       Controller
+	httpServer *http.Server
+	unixLn     net.Listener
+	tcpLn      net.Listener
+}
+
+func NewMux(ctrl Controller) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	})
+	mux.HandleFunc("/v1/switch", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req SwitchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if strings.TrimSpace(req.Target) == "" {
+			writeError(w, http.StatusBadRequest, "target is required")
+			return
+		}
+		if err := ctrl.Switch(req.Target); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	})
+	mux.HandleFunc("/v1/auto", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if err := ctrl.Auto(); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	})
+	mux.HandleFunc("/v1/history", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		limit := 20
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+				return
+			}
+			limit = n
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"events": ctrl.History(limit)})
+	})
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	return mux
+}
+
+func ListenAndServe(ctx context.Context, ctrl Controller, socket, tcpListen string) error {
+	srv := &Server{ctrl: ctrl}
+	handler := NewMux(ctrl)
+	srv.httpServer = &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	if socket != "" {
+		if err := os.MkdirAll(filepath.Dir(socket), 0o755); err != nil {
+			return fmt.Errorf("create socket dir: %w", err)
+		}
+		_ = os.Remove(socket)
+		ln, err := net.Listen("unix", socket)
+		if err != nil {
+			return fmt.Errorf("listen unix %s: %w", socket, err)
+		}
+		if err := os.Chmod(socket, 0o660); err != nil {
+			_ = ln.Close()
+			return err
+		}
+		srv.unixLn = ln
+		go func() { _ = srv.httpServer.Serve(ln) }()
+	}
+
+	if tcpListen != "" {
+		ln, err := net.Listen("tcp", tcpListen)
+		if err != nil {
+			srv.Close()
+			return fmt.Errorf("listen tcp %s: %w", tcpListen, err)
+		}
+		srv.tcpLn = ln
+		go func() {
+			tcpSrv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+			_ = tcpSrv.Serve(ln)
+		}()
+	}
+
+	<-ctx.Done()
+	return srv.Close()
+}
+
+func (s *Server) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var err error
+	if s.httpServer != nil {
+		err = s.httpServer.Shutdown(ctx)
+	}
+	if s.unixLn != nil {
+		_ = s.unixLn.Close()
+	}
+	if s.tcpLn != nil {
+		_ = s.tcpLn.Close()
+	}
+	return err
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, ErrorResponse{Error: msg})
+}
+
+// UnixClient returns an HTTP client that talks to the daemon Unix socket.
+func UnixClient(socket string) *http.Client {
+	return &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", socket)
+			},
+		},
+	}
+}
