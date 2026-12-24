@@ -421,6 +421,48 @@ func TestNewNotificationChannelsValidate(t *testing.T) {
 	}
 }
 
+func TestWebLanguageConfigAndState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	body := "interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\nweb:\n  enabled: true\n  listen: 127.0.0.1:8080\n  language: he\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Web.Language != "he" {
+		t.Fatalf("language=%q", cfg.Web.Language)
+	}
+
+	if err := os.WriteFile(path, []byte(strings.Replace(body, "language: he", "language: auto", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Web.Language != "" {
+		t.Fatalf("auto language=%q", cfg.Web.Language)
+	}
+
+	if err := os.WriteFile(path, []byte(strings.Replace(body, "language: he", "language: klingon", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected invalid web.language error")
+	}
+
+	cfg = Defaults()
+	cfg.Web.Language = "ar"
+	st := RuntimeStateFromConfig(cfg)
+	overlaid := ApplyState(Defaults(), st)
+	if overlaid.Web.Language != "ar" {
+		t.Fatalf("overlay language=%q", overlaid.Web.Language)
+	}
+}
+
 func TestWriteStarterRefusesOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

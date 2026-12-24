@@ -112,7 +112,7 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
-	for _, path := range []string{"/", "/index.html", "/app.css", "/app.js", "/manifest.json", "/sw.js", "/icons/icon.svg", "/icons/icon-192.png", "/icons/apple-touch-icon.png"} {
+	for _, path := range []string{"/", "/index.html", "/app.css", "/i18n.js", "/app.js", "/i18n/en.json", "/i18n/ar.json", "/i18n/zh.json", "/manifest.json", "/sw.js", "/icons/icon.svg", "/icons/icon-192.png", "/icons/apple-touch-icon.png"} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -159,8 +159,11 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			if !bytes.Contains(body, []byte("Slack")) || !bytes.Contains(body, []byte("Pushover")) || !bytes.Contains(body, []byte("Gotify")) {
 				t.Fatal("dashboard should include the new notification channels")
 			}
-			if !bytes.Contains(body, []byte("עברית")) {
-				t.Fatal("dashboard should include the Hebrew language switcher")
+			if !bytes.Contains(body, []byte("עברית")) || !bytes.Contains(body, []byte("العربية")) || !bytes.Contains(body, []byte("Русский")) {
+				t.Fatal("dashboard should include the native-name language dropdown")
+			}
+			if !bytes.Contains(body, []byte(`aria-haspopup="listbox"`)) {
+				t.Fatal("language button should expose an accessible listbox")
 			}
 		}
 	}
@@ -522,6 +525,57 @@ func TestDemoControllerHasDualWANAndHistory(t *testing.T) {
 	b, _ := json.Marshal(raw)
 	if !bytes.Contains(b, []byte("eth0 link down")) {
 		t.Fatalf("history=%s", b)
+	}
+}
+
+func TestPublicUILanguageAndWebLangAPI(t *testing.T) {
+	ctrl := NewDemoController()
+	srv := httptest.NewServer(Handler(ctrl, config.WebConfig{Password: "secret", Language: "ar"}))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/v1/ui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("ui status %d", resp.StatusCode)
+	}
+	var ui api.WebLanguageStatus
+	if err := json.NewDecoder(resp.Body).Decode(&ui); err != nil {
+		t.Fatal(err)
+	}
+	if ui.Language != "ar" {
+		t.Fatalf("ui language=%q", ui.Language)
+	}
+	if len(ui.Languages) != 9 {
+		t.Fatalf("languages=%d", len(ui.Languages))
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/web-lang", strings.NewReader(`{"language":"zh"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated web-lang=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/v1/web-lang", strings.NewReader(`{"language":"zh"}`))
+	req.SetBasicAuth("netshift", "secret")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("web-lang status %d", resp.StatusCode)
+	}
+	if ctrl.WebLanguage() != "zh" {
+		t.Fatalf("demo language=%q", ctrl.WebLanguage())
 	}
 }
 

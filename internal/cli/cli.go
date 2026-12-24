@@ -57,6 +57,10 @@ func Run(args []string) int {
 		return cmdNotify(args[1:])
 	case "web-auth":
 		return cmdWebAuth(args[1:])
+	case "web":
+		return cmdWeb(args[1:])
+	case "web-lang":
+		return cmdWebLang(args[1:])
 	case "interfaces":
 		return cmdInterfaces(args[1:])
 	case "hooks":
@@ -108,6 +112,8 @@ Usage:
   netshift notify <channel> [on|off|test] [--json]
   netshift notify <channel> set [channel flags] [--json]
   netshift web-auth [status|set|disable] [--password-stdin] [--socket path] [--config path]
+  netshift web lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [--json] [--socket path] [--config path]
+  netshift web-lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [--json] [--socket path] [--config path]
   netshift interfaces [--json] [--socket path] [--config path]
   netshift interfaces reorder <iface1,iface2,...> [--json] [--socket path] [--config path]
   netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]

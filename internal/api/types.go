@@ -68,6 +68,25 @@ type Status struct {
 	Profile             ProfileStatus        `json:"profile"`
 	NetworkManager      NetworkManagerStatus `json:"network_manager"`
 	LoadBalance         LoadBalanceStatus    `json:"load_balance"`
+	WebLanguage         string               `json:"web_language,omitempty"`
+}
+
+// WebLanguageOption is one supported dashboard language.
+type WebLanguageOption struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Dir  string `json:"dir"`
+}
+
+// WebLanguageStatus is the default dashboard language and the supported list.
+type WebLanguageStatus struct {
+	Language  string              `json:"language"`
+	Languages []WebLanguageOption `json:"languages"`
+}
+
+// WebLanguageRequest sets the default Web UI language. Empty or "auto" clears it.
+type WebLanguageRequest struct {
+	Language string `json:"language"`
 }
 
 // LoadBalanceLink is one eligible WAN in the current pool.

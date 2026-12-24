@@ -50,6 +50,35 @@ func TestSetProfileLiveAndPersist(t *testing.T) {
 	}
 }
 
+func TestSetWebLanguageLiveAndPersist(t *testing.T) {
+	d, routes := harmonyDaemon(t)
+	if err := d.SetWebLanguage("ru"); err != nil {
+		t.Fatal(err)
+	}
+	if d.WebLanguage() != "ru" || d.Status().WebLanguage != "ru" {
+		t.Fatalf("language=%q status=%q", d.WebLanguage(), d.Status().WebLanguage)
+	}
+	if err := d.SetWebLanguage("auto"); err != nil {
+		t.Fatal(err)
+	}
+	if d.WebLanguage() != "" {
+		t.Fatalf("auto language=%q", d.WebLanguage())
+	}
+	if err := d.SetWebLanguage("he"); err != nil {
+		t.Fatal(err)
+	}
+	restarted := New(testConfigWithState(d.cfg.StateFile), slog.New(slog.NewTextHandler(io.Discard, nil)), &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, routes)
+	if err := restarted.LoadRuntimeState(); err != nil {
+		t.Fatal(err)
+	}
+	if restarted.WebLanguage() != "he" {
+		t.Fatalf("persist language=%q", restarted.WebLanguage())
+	}
+	if err := d.SetWebLanguage("klingon"); err == nil {
+		t.Fatal("expected invalid language error")
+	}
+}
+
 func TestNetworkManagerModeAndDriftReconcile(t *testing.T) {
 	d, mem := harmonyDaemon(t)
 	fixed := time.Date(2026, 12, 24, 15, 4, 5, 0, time.UTC)

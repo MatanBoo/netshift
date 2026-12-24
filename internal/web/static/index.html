@@ -31,13 +31,26 @@
     </div>
     <div class="top-actions">
       <span id="health-pill" class="pill" data-i18n="unknown">Unknown</span>
-      <span id="live-pill" class="pill pill-live" title="Live updates" data-i18n="connecting">Connecting</span>
-      <div class="lang-toggle" role="group" aria-label="Language">
-        <button type="button" class="lang-btn is-active" data-lang="en">EN</button>
-        <button type="button" class="lang-btn" data-lang="he">עברית</button>
+      <span id="live-pill" class="pill pill-live" title="Live updates" data-i18n="connecting" data-i18n-title="liveUpdates">Connecting</span>
+      <div class="lang-picker" id="lang-picker">
+        <button type="button" class="lang-btn" id="lang-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="lang-menu" aria-label="Language">
+          <span id="lang-current">English</span>
+          <span class="lang-chevron" aria-hidden="true">▾</span>
+        </button>
+        <ul class="lang-menu" id="lang-menu" role="listbox" hidden>
+          <li role="option" tabindex="-1" data-lang="en">English</li>
+          <li role="option" tabindex="-1" data-lang="he">עברית</li>
+          <li role="option" tabindex="-1" data-lang="ar">العربية</li>
+          <li role="option" tabindex="-1" data-lang="ru">Русский</li>
+          <li role="option" tabindex="-1" data-lang="es">Español</li>
+          <li role="option" tabindex="-1" data-lang="pt">Português</li>
+          <li role="option" tabindex="-1" data-lang="fr">Français</li>
+          <li role="option" tabindex="-1" data-lang="de">Deutsch</li>
+          <li role="option" tabindex="-1" data-lang="zh">中文</li>
+        </ul>
       </div>
       <button id="logout-btn" class="btn btn-ghost logout-btn" type="button" hidden data-i18n="logout">Log out</button>
-      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme" data-i18n-aria="themeToggle">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a.8.8 0 0 1 .8.8v1.2a.8.8 0 1 1-1.6 0V4a.8.8 0 0 1 .8-.8Zm0 14.4a.8.8 0 0 1 .8.8V20a.8.8 0 1 1-1.6 0v-1.6a.8.8 0 0 1 .8-.8Zm8-6.4a.8.8 0 0 1 0 1.6h-1.6a.8.8 0 1 1 0-1.6H20ZM5.6 12a.8.8 0 0 1-.8.8H3.2a.8.8 0 1 1 0-1.6h1.6a.8.8 0 0 1 .8.8Zm11.86-5.46a.8.8 0 0 1 0 1.13l-1.13 1.13a.8.8 0 1 1-1.13-1.13l1.13-1.13a.8.8 0 0 1 1.13 0ZM8.8 15.2a.8.8 0 0 1 0 1.13L7.67 17.46a.8.8 0 1 1-1.13-1.13L7.67 15.2A.8.8 0 0 1 8.8 15.2Zm8.66 2.26a.8.8 0 0 1-1.13 0L15.2 16.33a.8.8 0 1 1 1.13-1.13l1.13 1.13a.8.8 0 0 1 0 1.13ZM8.8 8.8a.8.8 0 0 1-1.13 0L6.54 7.67A.8.8 0 0 1 7.67 6.54L8.8 7.67A.8.8 0 0 1 8.8 8.8ZM12 8.2A3.8 3.8 0 1 1 8.2 12 3.8 3.8 0 0 1 12 8.2Z"/></svg>
       </button>
     </div>
@@ -89,7 +102,7 @@
         </div>
         <div class="chart-legend" id="chart-legend"></div>
         <div class="chart-wrap">
-          <canvas id="history-chart" width="960" height="220" aria-label="Historical latency and packet loss"></canvas>
+          <canvas id="history-chart" width="960" height="220" aria-label="Historical latency and packet loss" data-i18n-aria="chartAria"></canvas>
           <div id="chart-tooltip" class="chart-tooltip" hidden></div>
         </div>
       </section>
@@ -130,7 +143,7 @@
                 <p data-i18n="autoDhcpHelp">Automatically brings up USB tethering and backup links. Turn this off if your OS already manages DHCP.</p>
               </div>
               <label class="switch">
-                <input id="auto-dhcp" type="checkbox" role="switch" aria-label="Auto-DHCP">
+                <input id="auto-dhcp" type="checkbox" role="switch" aria-label="Auto-DHCP" data-i18n-aria="autoDhcpAria">
                 <span class="switch-ui" aria-hidden="true"></span>
               </label>
             </section>
@@ -150,7 +163,7 @@
               <div>
                 <div class="balance-label">
                   <strong data-i18n="loadBalancing">Load balancing</strong>
-                  <button class="warn-btn" id="balance-warn" type="button" aria-expanded="false" aria-controls="balance-popover" aria-label="Load balancing warning">!</button>
+                  <button class="warn-btn" id="balance-warn" type="button" aria-expanded="false" aria-controls="balance-popover" aria-label="Load balancing warning" data-i18n-aria="balanceWarn">!</button>
                 </div>
                 <p class="muted" data-i18n="loadBalancingHelp">Off keeps classic failover. Auto splits only under sustained load. On always splits across eligible healthy links.</p>
               </div>
@@ -160,7 +173,7 @@
               <p data-i18n="loadBalancingWarnSpeed">Load balancing does not always improve speed. A single download, stream, or game connection still uses one link, while multiple simultaneous connections can share links.</p>
               <p data-i18n="loadBalancingWarnCellular">If one of your links uses a SIM or cellular data plan, turning on Auto or On can consume your mobile data allowance without noticeably improving performance.</p>
             </div>
-            <div class="seg" id="balance-modes" role="group" aria-label="Load balancing mode">
+            <div class="seg" id="balance-modes" role="group" aria-label="Load balancing mode" data-i18n-aria="balanceMode">
               <button class="tab is-active" type="button" data-balance-mode="off" data-i18n="balanceOff">Off</button>
               <button class="tab" type="button" data-balance-mode="auto" data-i18n="balanceAuto">Auto</button>
               <button class="tab" type="button" data-balance-mode="on" data-i18n="balanceOn">On</button>
@@ -183,7 +196,7 @@
                 <p class="muted" data-i18n="allowMeteredHelp">Off by default. Cellular Saver and data-capped links stay out of Auto and On.</p>
               </div>
               <label class="switch">
-                <input id="balance-metered" type="checkbox" role="switch" aria-label="Allow metered links">
+                <input id="balance-metered" type="checkbox" role="switch" aria-label="Allow metered links" data-i18n-aria="allowMeteredAria">
                 <span class="switch-ui" aria-hidden="true"></span>
               </label>
             </div>
@@ -209,7 +222,7 @@
                   </div>
                   <span id="profile-pill" class="pill pill-standby">Balanced</span>
                 </div>
-                <div id="profile-grid" class="profile-grid" role="listbox" aria-label="Failover profile"></div>
+                <div id="profile-grid" class="profile-grid" role="listbox" aria-label="Failover profile" data-i18n-aria="profileAria"></div>
                 <p id="profile-status" class="channel-status" hidden></p>
               </div>
               <div class="adv-grid">
@@ -244,7 +257,7 @@
                   <p class="muted" data-i18n="dnsNote">Uses resolvectl when available, otherwise writes /etc/resolv.conf and restores it when disabled.</p>
                 </div>
                 <label class="switch">
-                  <input id="dns-enabled" type="checkbox" role="switch" aria-label="DNS failover">
+                  <input id="dns-enabled" type="checkbox" role="switch" aria-label="DNS failover" data-i18n-aria="dnsAria">
                   <span class="switch-ui" aria-hidden="true"></span>
                 </label>
               </div>
@@ -294,7 +307,7 @@
                   <p class="muted" data-i18n="saverOnHelp">On by default. Selected standby links probe slowly while the active link is healthy.</p>
                 </div>
                 <label class="switch">
-                  <input id="saver-enabled" type="checkbox" role="switch" aria-label="Cellular Saver" checked>
+                  <input id="saver-enabled" type="checkbox" role="switch" aria-label="Cellular Saver" data-i18n-aria="saverAria" checked>
                   <span class="switch-ui" aria-hidden="true"></span>
                 </label>
               </div>
@@ -306,7 +319,7 @@
               <label class="saver-field"><span data-i18n="probeIntervalSec">Probe interval (seconds)</span>
                 <input id="saver-interval" type="number" min="5" max="300" step="1" value="30">
               </label>
-              <div class="presets" role="group" aria-label="Interval presets">
+              <div class="presets" role="group" aria-label="Interval presets" data-i18n-aria="intervalPresets">
                 <button class="btn" type="button" data-preset="10">10s</button>
                 <button class="btn" type="button" data-preset="30">30s</button>
                 <button class="btn" type="button" data-preset="60">60s</button>
@@ -346,7 +359,7 @@
                     <p class="muted" data-i18n="dataCapNote">Counts RX+TX on the selected interfaces since the last usage reset.</p>
                   </div>
                   <label class="switch">
-                    <input id="cap-enabled" type="checkbox" role="switch" aria-label="Cellular Data Cap">
+                    <input id="cap-enabled" type="checkbox" role="switch" aria-label="Cellular Data Cap" data-i18n-aria="capAria">
                     <span class="switch-ui" aria-hidden="true"></span>
                   </label>
                 </div>
@@ -655,7 +668,7 @@
                   <p class="muted" data-i18n="hooksNote">Commands run asynchronously with NETSHIFT_EVENT, NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON, and NETSHIFT_ACTIVE.</p>
                 </div>
                 <label class="switch">
-                  <input id="hooks-enabled" type="checkbox" role="switch" aria-label="Hooks">
+                  <input id="hooks-enabled" type="checkbox" role="switch" aria-label="Hooks" data-i18n-aria="hooksAria">
                   <span class="switch-ui" aria-hidden="true"></span>
                 </label>
               </div>
@@ -782,6 +795,7 @@
     </form>
   </dialog>
 
+  <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

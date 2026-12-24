@@ -19,6 +19,7 @@ type socketCtrl struct {
 	notifyView notify.View
 	notifyUpd  notify.Update
 	notifyTest string
+	webLang    string
 	authOn     bool
 	password   string
 	cap        api.DataCapRequest
@@ -180,6 +181,15 @@ func (s *socketCtrl) DisableAuth() error {
 	s.password = ""
 	return nil
 }
+func (s *socketCtrl) WebLanguage() string { return s.webLang }
+func (s *socketCtrl) SetWebLanguage(code string) error {
+	s.webLang = code
+	if code == "auto" {
+		s.webLang = ""
+	}
+	s.status.WebLanguage = s.webLang
+	return nil
+}
 
 func TestCLICommandsOverUnixSocket(t *testing.T) {
 	ctrl := &socketCtrl{
@@ -298,6 +308,18 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 
 	if code := Run([]string{"web-auth", "status", "--socket", sock}); code != 0 {
 		t.Fatalf("web-auth status exit %d", code)
+	}
+	if code := Run([]string{"web", "lang", "--socket", sock}); code != 0 {
+		t.Fatalf("web lang status exit %d", code)
+	}
+	if code := Run([]string{"web", "lang", "list", "--socket", sock}); code != 0 {
+		t.Fatalf("web lang list exit %d", code)
+	}
+	if code := Run([]string{"web", "lang", "he", "--socket", sock}); code != 0 || ctrl.webLang != "he" {
+		t.Fatalf("web lang he exit %d lang=%q", code, ctrl.webLang)
+	}
+	if code := Run([]string{"web-lang", "auto", "--socket", sock}); code != 0 || ctrl.webLang != "" {
+		t.Fatalf("web-lang auto exit %d lang=%q", code, ctrl.webLang)
 	}
 
 	r, w, err := os.Pipe()

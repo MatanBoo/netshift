@@ -129,13 +129,13 @@ sudo netshift status --json
 - **Live interface counters and cellular data cap.** RX/TX usage is accumulated from sysfs, survives USB reconnects, and can alert or pause automatic failover when a cap is reached.
 - **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
 - **Safe failover self-test.** The dashboard can switch to backup for a few seconds and always returns to primary from a server-side timer.
-- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, English/Hebrew RTL, and optional password protection, installable on Android and iPhone.
+- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, nine dashboard languages with Hebrew and Arabic RTL, and optional password protection, installable on Android and iPhone.
 - **3+ WAN priority chain.** Ordered failover and failback across Ethernet, Wi-Fi, USB tethering, or any other NICs, with staggered default-route metrics.
 - **Failover hooks.** Optional `on_failover`, `on_failback`, and `on_degraded` scripts run asynchronously with a timeout and are recorded in history.
 - **Automatic DNS failover.** Optional per-WAN DNS servers, applied with `resolvectl` or an atomic `/etc/resolv.conf` fallback. Off by default.
 - **Per-interface speedtest.** Bound HTTP download/upload tests can measure a standby WAN without moving server traffic.
 - **Prometheus and Home Assistant.** Unauthenticated `/metrics` plus an authenticated Home Assistant REST summary.
-- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, load balancing, history metrics, notifications, and Web UI password recovery.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, load balancing, history metrics, notifications, Web UI password recovery, and the default dashboard language.
 - **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
 - **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS failover stays off unless explicitly enabled, and a managed `resolv.conf` symlink is restored cleanly.
 - **Optional local load balancing.** `load_balance.mode` is `off` by default. `auto` keeps traffic on the primary until sustained throughput or latency-under-load, then splits with Linux ECMP. `on` always splits eligible healthy links. Cellular Saver and metered links stay excluded unless `allow_metered` is enabled.
@@ -212,6 +212,7 @@ These figures come from a live test on Matan's home server.
 | `netshift notify [list\|on\|off\|test [channel]] [--json]` | List channels, master mute, or send a test alert |
 | `netshift notify <channel> [on\|off\|set\|test]` | Enable, configure, or test Discord, Telegram, ntfy, webhook, Slack, email, Pushover, Gotify, or Teams |
 | `netshift web-auth [status\|set\|disable]` | Show, set, or recover Web UI password protection |
+| `netshift web lang [list\|auto\|code]` | Show, list, or set the default Web UI language |
 | `netshift interfaces [--json]` | List every WAN with priority, role, state, metric, latency, and loss |
 | `netshift interfaces reorder <iface1,iface2,...>` | Persist a new priority order |
 | `netshift hooks [on\|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]` | Show, edit, or dry-run failover hooks |
@@ -266,6 +267,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `web.listen` | `127.0.0.1:8080` | Web UI bind address (`0.0.0.0:8085` after the installer or package) |
 | `web.password` | empty | Optional password for HTTP Basic, Bearer, or the in-app login |
 | `web.token` | empty | Optional separate bearer token |
+| `web.language` | empty / auto | Default dashboard language (`en`, `he`, `ar`, `ru`, `es`, `pt`, `fr`, `de`, `zh`) |
 | `history.path` | `/var/lib/netshift/history.jsonl` | Optional JSONL event log |
 | `hooks.on_switch` | empty | Legacy executable run after a switch when newer hook keys are empty |
 | `hooks.on_failover` / `on_failback` / `on_degraded` | empty | Asynchronous hook commands |
@@ -368,7 +370,7 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, data usage, a 24h/7d history chart, failover history, an **Auto-DHCP** toggle, **Cellular Data Cap**, **Test Failover**, collapsible **Cellular Saver** and **Advanced Settings**, and an `EN / עברית` switcher. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle. Hebrew switches the layout to RTL.
+After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, data usage, a 24h/7d history chart, failover history, an **Auto-DHCP** toggle, **Cellular Data Cap**, **Test Failover**, collapsible **Cellular Saver** and **Advanced Settings**, and a native-name language menu for English, עברית, العربية, Русский, Español, Português, Français, Deutsch, and 中文. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle. Hebrew and Arabic switch the layout to RTL. Until a browser saves a language choice, the dashboard uses `web.language` when set, otherwise the browser language, otherwise English.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
@@ -496,8 +498,10 @@ Unix-socket control endpoints speak JSON.
 - `POST /v1/notifications/test`
 - `GET /v1/auth`
 - `POST /v1/auth` body `{"action":"set","password":"..."}` or `{"action":"disable"}`
+- `GET /v1/web-lang`
+- `POST /v1/web-lang` body `{"language":"he"}` or `{"language":"auto"}`
 
-The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE, `GET /api/v1/auth-status`, `POST /api/v1/login`, and `POST /api/v1/auth`. Dashboard password changes still require the current password; the Unix-socket `/v1/auth` recovery path does not. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, `backup_probe_interval`, per-interface usage, `data_cap`, and live `thresholds`.
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE, `GET /api/v1/auth-status`, `GET /api/v1/ui`, `POST /api/v1/login`, and `POST /api/v1/auth`. Dashboard password changes still require the current password; the Unix-socket `/v1/auth` recovery path does not. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, `backup_probe_interval`, per-interface usage, `data_cap`, and live `thresholds`.
 
 Example:
 

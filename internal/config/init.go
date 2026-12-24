@@ -120,6 +120,9 @@ web:
   password: ""
   # Optional separate bearer token. If empty, password is also accepted as a bearer token.
   token: ""
+  # Optional default dashboard language: en, he, ar, ru, es, pt, fr, de, or zh.
+  # Leave empty (or auto) to follow the browser language, then English.
+  language: ""
 
 history:
   size: 100
