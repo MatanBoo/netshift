@@ -108,6 +108,27 @@ func (s *socketCtrl) SetNetworkManagerMode(mode string) error {
 	s.status.NetworkManager.Active = mode != "disabled"
 	return nil
 }
+func (s *socketCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
+	if req.Mode != nil {
+		s.status.LoadBalance.Mode = *req.Mode
+	}
+	if req.AllowMetered != nil {
+		s.status.LoadBalance.AllowMetered = *req.AllowMetered
+	}
+	if req.OverflowMbps != nil {
+		s.status.LoadBalance.OverflowMbps = *req.OverflowMbps
+	}
+	if req.OverflowLatencyMs != nil {
+		s.status.LoadBalance.OverflowLatencyMs = *req.OverflowLatencyMs
+	}
+	if req.CooldownSec != nil {
+		s.status.LoadBalance.CooldownSec = *req.CooldownSec
+	}
+	if req.Weights != nil {
+		s.status.LoadBalance.Weights = *req.Weights
+	}
+	return nil
+}
 func (s *socketCtrl) Notifications() notify.View {
 	view := s.notifyView
 	view.Enabled = s.notifyOn
@@ -221,6 +242,22 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	if ctrl.status.Profile.Current != "gaming" || ctrl.status.Thresholds.PacketLossThreshold != 2 {
 		t.Fatalf("profile=%+v thresholds=%+v", ctrl.status.Profile, ctrl.status.Thresholds)
 	}
+	if code := Run([]string{"balance", "set", "auto", "--allow-metered", "on", "--overflow-mbps", "55", "--overflow-latency-ms", "90", "--cooldown", "12", "--weight", "eth0=2", "--socket", sock}); code != 0 {
+		t.Fatalf("balance exit %d", code)
+	}
+	if ctrl.status.LoadBalance.Mode != "auto" || !ctrl.status.LoadBalance.AllowMetered || ctrl.status.LoadBalance.OverflowMbps != 55 || ctrl.status.LoadBalance.CooldownSec != 12 {
+		t.Fatalf("balance=%+v", ctrl.status.LoadBalance)
+	}
+	if ctrl.status.LoadBalance.Weights["eth0"] != 2 {
+		t.Fatalf("weights=%v", ctrl.status.LoadBalance.Weights)
+	}
+	if code := Run([]string{"balance", "on", "--socket", sock}); code != 0 {
+		t.Fatalf("balance on exit %d", code)
+	}
+	if ctrl.status.LoadBalance.Mode != "on" {
+		t.Fatalf("balance mode=%s", ctrl.status.LoadBalance.Mode)
+	}
+
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {
 		t.Fatalf("nm mode exit %d", code)
 	}

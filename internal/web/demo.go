@@ -55,6 +55,7 @@ type DemoController struct {
 	nmDetected     bool
 	nmReconcile    uint64
 	nmLast         time.Time
+	balance        api.LoadBalanceStatus
 }
 
 func NewDemoController() *DemoController {
@@ -92,6 +93,12 @@ func NewDemoController() *DemoController {
 		profile:      "balanced",
 		nmMode:       "auto",
 		nmDetected:   true,
+		balance: api.LoadBalanceStatus{
+			Mode: "off", OverflowMbps: 40, OverflowLatencyMs: 80, CooldownSec: 30,
+			Weights:  map[string]int{"eth0": 1, "wlan0": 1, "usb0": 1},
+			Eligible: []api.LoadBalanceLink{{Name: "eth0", Weight: 1}, {Name: "wlan0", Weight: 1}},
+			Excluded: []api.LoadBalanceExclusion{{Name: "usb0", Reason: "cellular_saver"}},
+		},
 	}
 	d.seed(now)
 	return d
@@ -215,6 +222,7 @@ func (d *DemoController) Status() api.Status {
 		WebAuth:             d.authEnabled,
 		Profile:             d.profileStatusLocked(),
 		NetworkManager:      d.nmStatusLocked(),
+		LoadBalance:         d.balanceViewLocked(),
 	}
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets

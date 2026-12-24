@@ -112,16 +112,14 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	}
 	snaps := d.snapshotsLocked(now)
 	active := d.engine.Active()
-	activeMetric := d.cfg.Routing.ActiveMetric
-	standbyMetric := d.cfg.Routing.StandbyMetric
-	chain := d.cfg.ChainNames()
+	d.evaluateLoadBalanceLocked(now, snaps)
+	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
 
-	specs := routeSpecs(active, snaps, chain, activeMetric, standbyMetric)
-	if !route.Drifted(d.routes, specs...) {
+	if !route.Drifted(d.routes, plan.Specs...) {
 		return
 	}
-	if err := d.routes.Reconcile(specs...); err != nil {
+	if err := d.applyRoutePlan(plan); err != nil {
 		d.log.Warn("networkmanager route reconcile failed", "err", err)
 		return
 	}

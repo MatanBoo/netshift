@@ -85,6 +85,27 @@ func (f *fakeCtrl) SetNetworkManagerMode(mode string) error {
 	f.status.NetworkManager.Mode = mode
 	return f.err
 }
+func (f *fakeCtrl) UpdateLoadBalance(req LoadBalanceRequest) error {
+	if req.Mode != nil {
+		f.status.LoadBalance.Mode = *req.Mode
+	}
+	if req.AllowMetered != nil {
+		f.status.LoadBalance.AllowMetered = *req.AllowMetered
+	}
+	if req.OverflowMbps != nil {
+		f.status.LoadBalance.OverflowMbps = *req.OverflowMbps
+	}
+	if req.OverflowLatencyMs != nil {
+		f.status.LoadBalance.OverflowLatencyMs = *req.OverflowLatencyMs
+	}
+	if req.CooldownSec != nil {
+		f.status.LoadBalance.CooldownSec = *req.CooldownSec
+	}
+	if req.Weights != nil {
+		f.status.LoadBalance.Weights = *req.Weights
+	}
+	return f.err
+}
 
 type errString string
 
@@ -306,6 +327,24 @@ func TestProfileAndNetworkManagerEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 200 || ctrl.status.Profile.Current != "gaming" {
 		t.Fatalf("profile POST=%d current=%s", resp.StatusCode, ctrl.status.Profile.Current)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/balance", "application/json", bytes.NewReader([]byte(`{"mode":"auto","allow_metered":true,"overflow_mbps":55}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.LoadBalance.Mode != "auto" || !ctrl.status.LoadBalance.AllowMetered {
+		t.Fatalf("balance POST=%d status=%+v", resp.StatusCode, ctrl.status.LoadBalance)
+	}
+
+	resp, err = http.Get(srv.URL + "/v1/balance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("balance GET=%d", resp.StatusCode)
 	}
 
 	resp, err = http.Post(srv.URL+"/v1/network-manager", "application/json", bytes.NewReader([]byte(`{"mode":"enabled"}`)))

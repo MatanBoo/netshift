@@ -219,6 +219,29 @@ func NewMux(ctrl Controller) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 	})
+	mux.HandleFunc("/v1/balance", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, ctrl.Status().LoadBalance)
+		case http.MethodPost:
+			var req LoadBalanceRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if !req.HasUpdate() {
+				writeError(w, http.StatusBadRequest, "mode, allow_metered, overflow_mbps, overflow_latency_ms, cooldown_sec, or weights is required")
+				return
+			}
+			if err := ctrl.UpdateLoadBalance(req); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, ctrl.Status())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
 	mux.HandleFunc("/v1/network-manager", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

@@ -135,9 +135,10 @@ sudo netshift status --json
 - **Automatic DNS failover.** Optional per-WAN DNS servers, applied with `resolvectl` or an atomic `/etc/resolv.conf` fallback. Off by default.
 - **Per-interface speedtest.** Bound HTTP download/upload tests can measure a standby WAN without moving server traffic.
 - **Prometheus and Home Assistant.** Unauthenticated `/metrics` plus an authenticated Home Assistant REST summary.
-- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, history metrics, notifications, and Web UI password recovery.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, load balancing, history metrics, notifications, and Web UI password recovery.
 - **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
 - **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS failover stays off unless explicitly enabled, and a managed `resolv.conf` symlink is restored cleanly.
+- **Optional local load balancing.** `load_balance.mode` is `off` by default. `auto` keeps traffic on the primary until sustained throughput or latency-under-load, then splits with Linux ECMP. `on` always splits eligible healthy links. Cellular Saver and metered links stay excluded unless `allow_metered` is enabled.
 
 ## Real-World Performance & Footprint
 
@@ -206,6 +207,7 @@ These figures come from a live test on Matan's home server.
 | `netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json]` | Show or update live failover / probe thresholds |
 | `netshift profile [set <balanced\|gaming\|server>] [--json]` | Show the current profile and presets, or apply one live |
 | `netshift nm [status\|mode <auto\|enabled\|disabled>] [--json]` | Show or change NetworkManager harmony |
+| `netshift balance [status\|set <off\|auto\|on>\|off\|auto\|on] [--allow-metered on\|off] [--weight iface=N] [--overflow-mbps N] [--overflow-latency-ms N] [--cooldown N] [--json]` | Show or update local load balancing |
 | `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
 | `netshift notify [list\|on\|off\|test [channel]] [--json]` | List channels, master mute, or send a test alert |
 | `netshift notify <channel> [on\|off\|set\|test]` | Enable, configure, or test Discord, Telegram, ntfy, webhook, Slack, email, Pushover, Gotify, or Teams |
@@ -271,6 +273,12 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `dns.enabled` | `false` | Apply the active WAN DNS servers after a switch |
 | `prometheus.enabled` | `true` | Serve Prometheus text at `/metrics` |
 | `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, Slack, email, Pushover, Gotify, Teams, and webhook alerts |
+| `load_balance.mode` | `off` | `off` classic failover, `auto` Smart Overflow, `on` always split |
+| `load_balance.allow_metered` | `false` | Allow Cellular Saver / metered / data-capped links into Auto and On |
+| `load_balance.overflow_mbps` | `40` | Auto mode throughput trigger on the primary WAN |
+| `load_balance.overflow_latency_ms` | `80` | Auto mode latency-under-load trigger |
+| `load_balance.cooldown_sec` | `30` | Calm window before Auto returns to single-primary |
+| `load_balance.weights` | equal (`1`) | Optional per-interface ECMP weights (`>= 1`) |
 
 Unknown YAML fields are rejected. Durations must include units (`30s`, `150ms`).
 
@@ -471,6 +479,8 @@ That serves the real embedded UI against sample primary/backup state, sparklines
 Unix-socket control endpoints speak JSON.
 
 - `GET /v1/status`
+- `GET /v1/balance`
+- `POST /v1/balance` body `{"mode":"auto","allow_metered":false,"overflow_mbps":40}`
 - `POST /v1/switch` body `{"target":"primary"}` (`backup` or an interface name also work)
 - `POST /v1/auto`
 - `POST /v1/auto-dhcp` body `{"enabled":true}`

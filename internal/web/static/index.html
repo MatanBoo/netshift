@@ -116,6 +116,7 @@
         <div id="cat-network" class="category-body" hidden>
           <div class="subtabs" role="tablist">
             <button class="tab is-active" type="button" data-sub="network" data-panel="interfaces" data-i18n="subInterfaces">Interfaces &amp; Priority Chain</button>
+            <button class="tab" type="button" data-sub="network" data-panel="balance" data-i18n="subBalance">Load Balancing</button>
             <button class="tab" type="button" data-sub="network" data-panel="profile" data-i18n="subProfile">Failover Profile &amp; Thresholds</button>
             <button class="tab" type="button" data-sub="network" data-panel="dns" data-i18n="dnsFailover">DNS failover</button>
             <button class="tab" type="button" data-sub="network" data-panel="speed" data-i18n="subSpeedtest">Per-Interface Speedtest</button>
@@ -142,6 +143,59 @@
               </div>
               <ol id="priority-chain" class="priority-chain"></ol>
             </section>
+          </div>
+
+          <div class="subpanel" data-subpanel="network" data-panel="balance" id="balance-card">
+            <div class="saver-row balance-head">
+              <div>
+                <div class="balance-label">
+                  <strong data-i18n="loadBalancing">Load balancing</strong>
+                  <button class="warn-btn" id="balance-warn" type="button" aria-expanded="false" aria-controls="balance-popover" aria-label="Load balancing warning">!</button>
+                </div>
+                <p class="muted" data-i18n="loadBalancingHelp">Off keeps classic failover. Auto splits only under sustained load. On always splits across eligible healthy links.</p>
+              </div>
+              <span id="balance-pill" class="pill pill-standby">Off</span>
+            </div>
+            <div class="warn-popover" id="balance-popover" role="dialog" hidden>
+              <p data-i18n="loadBalancingWarnSpeed">Load balancing does not always improve speed. A single download, stream, or game connection still uses one link, while multiple simultaneous connections can share links.</p>
+              <p data-i18n="loadBalancingWarnCellular">If one of your links uses a SIM or cellular data plan, turning on Auto or On can consume your mobile data allowance without noticeably improving performance.</p>
+            </div>
+            <div class="seg" id="balance-modes" role="group" aria-label="Load balancing mode">
+              <button class="tab is-active" type="button" data-balance-mode="off" data-i18n="balanceOff">Off</button>
+              <button class="tab" type="button" data-balance-mode="auto" data-i18n="balanceAuto">Auto</button>
+              <button class="tab" type="button" data-balance-mode="on" data-i18n="balanceOn">On</button>
+            </div>
+            <p class="muted saver-note" id="balance-inline" hidden data-i18n="loadBalancingInline">Per-flow ECMP: one connection still uses one link. Cellular or metered links stay excluded unless you allow them.</p>
+            <div class="adv-grid">
+              <label class="saver-field"><span data-i18n="overflowMbps">Overflow threshold (Mbps)</span>
+                <input id="balance-mbps" type="number" min="1" step="1" value="40">
+              </label>
+              <label class="saver-field"><span data-i18n="overflowLatency">Overflow latency (ms)</span>
+                <input id="balance-latency" type="number" min="1" step="1" value="80">
+              </label>
+              <label class="saver-field"><span data-i18n="balanceCooldown">Cooldown (seconds)</span>
+                <input id="balance-cooldown" type="number" min="1" max="3600" step="1" value="30">
+              </label>
+            </div>
+            <div class="saver-row">
+              <div>
+                <strong data-i18n="allowMetered">Allow metered / cellular links</strong>
+                <p class="muted" data-i18n="allowMeteredHelp">Off by default. Cellular Saver and data-capped links stay out of Auto and On.</p>
+              </div>
+              <label class="switch">
+                <input id="balance-metered" type="checkbox" role="switch" aria-label="Allow metered links">
+                <span class="switch-ui" aria-hidden="true"></span>
+              </label>
+            </div>
+            <div>
+              <div class="saver-label" data-i18n="balanceWeights">Interface weights</div>
+              <div id="balance-weights" class="balance-weights"></div>
+            </div>
+            <p id="balance-live" class="muted saver-note"></p>
+            <div class="channel-actions">
+              <button class="btn btn-primary" id="balance-apply" type="button" data-i18n="apply">Apply</button>
+            </div>
+            <p id="balance-status" class="channel-status" hidden></p>
           </div>
 
           <div class="subpanel" data-subpanel="network" data-panel="profile" id="advanced-card">

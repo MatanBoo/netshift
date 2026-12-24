@@ -67,6 +67,59 @@ type Status struct {
 	Integrations        IntegrationsStatus   `json:"integrations"`
 	Profile             ProfileStatus        `json:"profile"`
 	NetworkManager      NetworkManagerStatus `json:"network_manager"`
+	LoadBalance         LoadBalanceStatus    `json:"load_balance"`
+}
+
+// LoadBalanceLink is one eligible WAN in the current pool.
+type LoadBalanceLink struct {
+	Name   string `json:"name"`
+	Weight int    `json:"weight"`
+}
+
+// LoadBalanceExclusion explains why a WAN is kept out of the pool.
+type LoadBalanceExclusion struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// LoadBalanceHop is one active multipath nexthop.
+type LoadBalanceHop struct {
+	Iface   string `json:"iface"`
+	Gateway string `json:"gateway,omitempty"`
+	Weight  int    `json:"weight"`
+}
+
+// LoadBalanceStatus is the live local ECMP / Smart Overflow state.
+type LoadBalanceStatus struct {
+	Mode              string                 `json:"mode"`
+	AllowMetered      bool                   `json:"allow_metered"`
+	OverflowMbps      float64                `json:"overflow_mbps"`
+	OverflowLatencyMs float64                `json:"overflow_latency_ms"`
+	CooldownSec       int                    `json:"cooldown_sec"`
+	Weights           map[string]int         `json:"weights"`
+	Splitting         bool                   `json:"splitting"`
+	OverflowActive    bool                   `json:"overflow_active"`
+	OverflowReason    string                 `json:"overflow_reason,omitempty"`
+	Eligible          []LoadBalanceLink      `json:"eligible"`
+	Excluded          []LoadBalanceExclusion `json:"excluded"`
+	Hops              []LoadBalanceHop       `json:"hops"`
+	PrimaryMbps       float64                `json:"primary_mbps"`
+	PrimaryLatencyMs  float64                `json:"primary_latency_ms"`
+}
+
+// LoadBalanceRequest updates the live load-balancing policy.
+type LoadBalanceRequest struct {
+	Mode              *string         `json:"mode"`
+	AllowMetered      *bool           `json:"allow_metered"`
+	OverflowMbps      *float64        `json:"overflow_mbps"`
+	OverflowLatencyMs *float64        `json:"overflow_latency_ms"`
+	CooldownSec       *int            `json:"cooldown_sec"`
+	Weights           *map[string]int `json:"weights"`
+}
+
+// HasUpdate reports whether the request changes at least one load-balance field.
+func (r LoadBalanceRequest) HasUpdate() bool {
+	return r.Mode != nil || r.AllowMetered != nil || r.OverflowMbps != nil || r.OverflowLatencyMs != nil || r.CooldownSec != nil || r.Weights != nil
 }
 
 // UsageStatus is cumulative traffic since the last reset.
@@ -259,6 +312,7 @@ type Controller interface {
 	UpdateThresholds(ThresholdsRequest) error
 	SetProfile(name string) error
 	SetNetworkManagerMode(mode string) error
+	UpdateLoadBalance(LoadBalanceRequest) error
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

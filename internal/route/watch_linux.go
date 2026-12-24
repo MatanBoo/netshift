@@ -61,6 +61,19 @@ func (NetlinkManager) Observe() []Observed {
 		if !isDefault(r) {
 			continue
 		}
+		if len(r.MultiPath) > 0 {
+			for _, hop := range r.MultiPath {
+				if hop == nil {
+					continue
+				}
+				link, err := netlink.LinkByIndex(hop.LinkIndex)
+				if err != nil || link.Attrs() == nil {
+					continue
+				}
+				out = append(out, Observed{Iface: link.Attrs().Name, Metric: r.Priority})
+			}
+			continue
+		}
 		link, err := netlink.LinkByIndex(r.LinkIndex)
 		if err != nil || link.Attrs() == nil {
 			continue
