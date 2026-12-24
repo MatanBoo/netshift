@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 type fakeCtrl struct {
@@ -58,6 +59,25 @@ func (f *fakeCtrl) UpdateEcoStandby(req EcoStandbyRequest) error {
 	return f.err
 }
 func (f *fakeCtrl) History(limit int) any { return f.history }
+func (f *fakeCtrl) ResetUsage() error     { return f.err }
+func (f *fakeCtrl) Metrics(rangeName string) (MetricsResponse, error) {
+	if rangeName != "" && rangeName != "24h" && rangeName != "7d" {
+		return MetricsResponse{}, errString("range must be 24h or 7d")
+	}
+	if rangeName == "" {
+		rangeName = "24h"
+	}
+	return MetricsResponse{Range: rangeName, Interval: "1m", Interfaces: []MetricsSeries{}}, f.err
+}
+func (f *fakeCtrl) TestFailover(duration time.Duration) error { return f.err }
+func (f *fakeCtrl) UpdateDataCap(req DataCapRequest) error    { return f.err }
+func (f *fakeCtrl) UpdateThresholds(req ThresholdsRequest) error {
+	return f.err
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
 
 func TestStatusSwitchAutoHistory(t *testing.T) {
 	ctrl := &fakeCtrl{

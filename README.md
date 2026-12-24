@@ -74,8 +74,11 @@ sudo netshift status --json
 - **Built-in Auto-DHCP for USB tethering.** Toggleable in the Web UI. Brings a backup tether UP and leases IPv4 with a built-in DHCPv4 client when NetworkManager is not already doing that job.
 - **Cellular Saver.** Eco standby slows backup cellular probes (30s by default) while primary is healthy, then escalates to the fast 2s cadence the moment primary degrades.
 - **Toggleable multi-channel notifications.** Discord, Telegram, ntfy, and a generic webhook, each with its own enable switch plus a master mute.
-- **Persistent runtime state.** Dashboard changes to Auto-DHCP, Cellular Saver, and notifications survive restarts in `/var/lib/netshift/state.json`.
-- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, and manual override, installable on Android and iPhone.
+- **Persistent runtime state.** Dashboard changes to Auto-DHCP, Cellular Saver, notifications, thresholds, data-cap policy, and usage counters survive restarts in `/var/lib/netshift/state.json`.
+- **Live interface counters and cellular data cap.** RX/TX usage is accumulated from sysfs, survives USB reconnects, and can alert or pause automatic failover when a cap is reached.
+- **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
+- **Safe failover self-test.** The dashboard can switch to backup for a few seconds and always returns to primary from a server-side timer.
+- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, English/Hebrew RTL, and optional password protection, installable on Android and iPhone.
 
 ## Real-World Performance & Footprint
 
@@ -272,7 +275,7 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, an **Auto-DHCP** toggle, and a collapsible **Cellular Saver** section. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, data usage, a 24h/7d history chart, failover history, an **Auto-DHCP** toggle, **Cellular Data Cap**, **Test Failover**, collapsible **Cellular Saver** and **Advanced Settings**, and an `EN / עברית` switcher. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle. Hebrew switches the layout to RTL.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
@@ -364,8 +367,13 @@ Unix-socket control endpoints speak JSON.
 - `POST /v1/auto-dhcp` body `{"enabled":true}`
 - `POST /v1/eco-standby` body `{"enabled":true,"interfaces":["usb0"],"interval_seconds":30}`
 - `GET /v1/history?limit=20`
+- `POST /v1/usage/reset`
+- `GET /v1/metrics?range=24h` (`7d` also works)
+- `POST /v1/failover/test` body `{"duration_seconds":15}` (max 60)
+- `POST /v1/data-cap` body `{"enabled":true,"limit_value":20,"limit_unit":"GB","action":"alert_only"}`
+- `POST /v1/thresholds` body `{"latency_threshold_ms":150,"packet_loss_threshold":20,"probe_interval":"2s"}`
 
-The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, and `backup_probe_interval`.
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE, `GET /api/v1/auth-status`, `POST /api/v1/login`, and `POST /api/v1/auth`. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, `backup_probe_interval`, per-interface usage, `data_cap`, and live `thresholds`.
 
 Example:
 

@@ -26,6 +26,7 @@ const (
 	KindLinkDown = "link_down"
 	KindLinkUp   = "link_up"
 	KindTest     = "test"
+	KindDataCap  = "data_cap"
 )
 
 // Event is a single notification payload dispatched to enabled channels.
@@ -357,6 +358,8 @@ func defaultSummary(ev Event) string {
 		return fmt.Sprintf("Link up: %s", ev.Iface)
 	case KindTest:
 		return "netshift test notification"
+	case KindDataCap:
+		return "Cellular data cap reached"
 	default:
 		return "netshift event"
 	}
@@ -572,7 +575,7 @@ func doRequest(client *http.Client, req *http.Request) error {
 
 func colorFor(kind string) int {
 	switch kind {
-	case KindFailover, KindLinkDown:
+	case KindFailover, KindLinkDown, KindDataCap:
 		return 0xF59E0B
 	case KindFailback, KindLinkUp:
 		return 0x22C55E
@@ -595,6 +598,8 @@ func titleFor(ev Event) string {
 		return "WAN link up"
 	case KindTest:
 		return "netshift test"
+	case KindDataCap:
+		return "Cellular data cap"
 	default:
 		return "netshift"
 	}

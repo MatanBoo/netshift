@@ -29,6 +29,18 @@ type DemoController struct {
 	history        []history.Event
 	rng            *rand.Rand
 	notify         *notify.Manager
+	usageReset     time.Time
+	primaryRX      uint64
+	primaryTX      uint64
+	backupRX       uint64
+	backupTX       uint64
+	dataCap        api.DataCapStatus
+	thresholds     api.ThresholdsStatus
+	testUntil      time.Time
+	testTimer      *time.Timer
+	authEnabled    bool
+	passwordHash   string
+	sessions       map[string]time.Time
 }
 
 func NewDemoController() *DemoController {
@@ -43,6 +55,19 @@ func NewDemoController() *DemoController {
 		ecoIntervalSec: 30,
 		rng:            rand.New(rand.NewSource(now.UnixNano())),
 		notify:         notify.NewManager(config.Defaults().Notifications, slog.Default()),
+		usageReset:     now.Add(-26 * time.Hour),
+		primaryRX:      18_874_368_000,
+		primaryTX:      4_294_967_296,
+		backupRX:       1_610_612_736,
+		backupTX:       402_653_184,
+		dataCap: api.DataCapStatus{
+			Enabled: false, LimitValue: 20, LimitUnit: "GB", LimitBytes: 20 * 1024 * 1024 * 1024,
+			Interfaces: []string{"usb0"}, Action: "alert_only",
+		},
+		thresholds: api.ThresholdsStatus{
+			LatencyThresholdMs: 150, PacketLossThreshold: 20, ProbeInterval: "2s", Cooldown: "30s", RecoveryWindow: "60s",
+		},
+		sessions: map[string]time.Time{},
 	}
 	d.seed(now)
 	return d
@@ -99,6 +124,10 @@ func (d *DemoController) seed(now time.Time) {
 }
 
 func (d *DemoController) tickLocked(now time.Time) {
+	d.primaryRX += uint64(80_000 + d.rng.Intn(40_000))
+	d.primaryTX += uint64(20_000 + d.rng.Intn(12_000))
+	d.backupRX += uint64(8_000 + d.rng.Intn(6_000))
+	d.backupTX += uint64(2_000 + d.rng.Intn(2_000))
 	d.primary = appendSample(d.primary, api.ProbeSample{
 		Time: now, Success: true, LatencyMs: 16 + d.rng.Float64()*8,
 	})
@@ -150,6 +179,22 @@ func (d *DemoController) Status() api.Status {
 			demoIface("eth0", "primary", "192.168.1.24", "192.168.1.1", d.primary, 1.2),
 			demoIface("usb0", "backup", "192.168.42.18", "192.168.42.129", d.backup, 4.8),
 		},
+		Usage:      api.UsageStatus{ResetAt: d.usageReset},
+		DataCap:    d.dataCapViewLocked(),
+		Thresholds: d.thresholds,
+		Auth:       api.AuthStatus{Enabled: d.authEnabled},
+		WebAuth:    d.authEnabled,
+	}
+	st.Interfaces[0].RXBytes = d.primaryRX
+	st.Interfaces[0].TXBytes = d.primaryTX
+	st.Interfaces[0].TotalBytes = d.primaryRX + d.primaryTX
+	st.Interfaces[1].RXBytes = d.backupRX
+	st.Interfaces[1].TXBytes = d.backupTX
+	st.Interfaces[1].TotalBytes = d.backupRX + d.backupTX
+	st.Interfaces[1].Cellular = true
+	if d.testUntil.After(now) {
+		st.Mode = "test"
+		st.FailoverTest = api.FailoverTestStatus{Running: true, RemainingSeconds: d.testUntil.Sub(now).Seconds(), Until: d.testUntil}
 	}
 	if n := len(d.history); n > 0 {
 		ev := d.history[n-1]

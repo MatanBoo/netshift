@@ -26,11 +26,16 @@
       <img class="brand-mark" src="/icons/icon.svg" alt="">
       <div>
         <strong>netshift</strong>
-        <span>dual-WAN failover</span>
+        <span data-i18n="tagline">dual-WAN failover</span>
       </div>
     </div>
     <div class="top-actions">
-      <span id="live-pill" class="pill pill-live" title="Live updates">Connecting</span>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" class="lang-btn is-active" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="he">עברית</button>
+      </div>
+      <span id="live-pill" class="pill pill-live" title="Live updates" data-i18n="connecting">Connecting</span>
+      <button id="logout-btn" class="btn btn-ghost logout-btn" type="button" hidden data-i18n="logout">Log out</button>
       <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a.8.8 0 0 1 .8.8v1.2a.8.8 0 1 1-1.6 0V4a.8.8 0 0 1 .8-.8Zm0 14.4a.8.8 0 0 1 .8.8V20a.8.8 0 1 1-1.6 0v-1.6a.8.8 0 0 1 .8-.8Zm8-6.4a.8.8 0 0 1 0 1.6h-1.6a.8.8 0 1 1 0-1.6H20ZM5.6 12a.8.8 0 0 1-.8.8H3.2a.8.8 0 1 1 0-1.6h1.6a.8.8 0 0 1 .8.8Zm11.86-5.46a.8.8 0 0 1 0 1.13l-1.13 1.13a.8.8 0 1 1-1.13-1.13l1.13-1.13a.8.8 0 0 1 1.13 0ZM8.8 15.2a.8.8 0 0 1 0 1.13L7.67 17.46a.8.8 0 1 1-1.13-1.13L7.67 15.2A.8.8 0 0 1 8.8 15.2Zm8.66 2.26a.8.8 0 0 1-1.13 0L15.2 16.33a.8.8 0 1 1 1.13-1.13l1.13 1.13a.8.8 0 0 1 0 1.13ZM8.8 8.8a.8.8 0 0 1-1.13 0L6.54 7.67A.8.8 0 0 1 7.67 6.54L8.8 7.67A.8.8 0 0 1 8.8 8.8ZM12 8.2A3.8 3.8 0 1 1 8.2 12 3.8 3.8 0 0 1 12 8.2Z"/></svg>
       </button>
@@ -40,7 +45,7 @@
   <main class="shell">
     <section class="card hero" id="hero">
       <div class="hero-copy">
-        <p class="eyebrow">Currently routing through</p>
+        <p class="eyebrow" data-i18n="routingThrough">Currently routing through</p>
         <div class="hero-title">
           <h1 id="active-role">Primary</h1>
           <span id="active-iface" class="iface-name">—</span>
@@ -51,16 +56,17 @@
         </div>
       </div>
       <div class="hero-actions">
-        <button class="btn btn-primary" data-action="primary" type="button">Switch to Primary</button>
-        <button class="btn" data-action="backup" type="button">Switch to Backup</button>
-        <button class="btn btn-ghost" data-action="auto" type="button">Return to Auto</button>
+        <button class="btn btn-primary" data-action="primary" type="button" data-i18n="switchPrimary">Switch to Primary</button>
+        <button class="btn" data-action="backup" type="button" data-i18n="switchBackup">Switch to Backup</button>
+        <button class="btn" id="test-failover" type="button" data-i18n="testFailover">Test Failover</button>
+        <button class="btn btn-ghost" data-action="auto" type="button" data-i18n="returnAuto">Return to Auto</button>
       </div>
     </section>
 
     <section class="card autodhc">
       <div class="autodhc-copy">
-        <h2>Auto-DHCP</h2>
-        <p>Automatically brings up USB tethering and backup links. Turn this off if your OS already manages DHCP.</p>
+        <h2 data-i18n="autoDhcp">Auto-DHCP</h2>
+        <p data-i18n="autoDhcpHelp">Automatically brings up USB tethering and backup links. Turn this off if your OS already manages DHCP.</p>
       </div>
       <label class="switch">
         <input id="auto-dhcp" type="checkbox" role="switch" aria-label="Auto-DHCP">
@@ -68,13 +74,76 @@
       </label>
     </section>
 
+    <section class="card usage-card" id="usage-card">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="dataUsage">Data usage</h2>
+          <span class="muted" id="usage-reset-at">Since reset</span>
+        </div>
+        <button class="btn" id="usage-reset" type="button" data-i18n="resetUsage">Reset counters</button>
+      </div>
+      <div id="usage-grid" class="usage-grid"></div>
+    </section>
+
+    <section class="card saver" id="cap-card">
+      <div class="saver-head">
+        <button class="saver-expand" id="cap-expand" type="button" aria-expanded="false" aria-controls="cap-body">
+          <span class="chevron" aria-hidden="true">›</span>
+          <span class="saver-title">
+            <h2 data-i18n="dataCap">Cellular Data Cap</h2>
+            <span class="muted" data-i18n="dataCapHelp">Off by default. Alert or pause automatic failover when backup data hits the cap.</span>
+          </span>
+        </button>
+        <span id="cap-pill" class="pill pill-standby">Off</span>
+      </div>
+      <div id="cap-body" class="saver-body" hidden>
+        <div class="saver-row">
+          <div>
+            <strong data-i18n="dataCap">Cellular Data Cap</strong>
+            <p class="muted" data-i18n="dataCapNote">Counts RX+TX on the selected interfaces since the last usage reset.</p>
+          </div>
+          <label class="switch">
+            <input id="cap-enabled" type="checkbox" role="switch" aria-label="Cellular Data Cap">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div class="cap-fields">
+          <label class="saver-field"><span data-i18n="capValue">Cap</span>
+            <input id="cap-value" type="number" min="0.1" step="0.1" value="20">
+          </label>
+          <label class="saver-field"><span data-i18n="capUnit">Unit</span>
+            <select id="cap-unit">
+              <option value="MB">MB</option>
+              <option value="GB" selected>GB</option>
+            </select>
+          </label>
+          <label class="saver-field"><span data-i18n="capAction">When reached</span>
+            <select id="cap-action">
+              <option value="alert_only" data-i18n="alertOnly">Alert only</option>
+              <option value="pause_failover" data-i18n="pauseFailover">Pause automatic failover</option>
+            </select>
+          </label>
+        </div>
+        <div>
+          <div class="saver-label" data-i18n="interfaces">Interfaces</div>
+          <div id="cap-ifaces" class="iface-picks"></div>
+        </div>
+        <p id="cap-progress" class="muted saver-note"></p>
+        <div class="channel-actions">
+          <button class="btn btn-primary" id="cap-apply" type="button" data-i18n="apply">Apply</button>
+          <button class="btn" id="cap-override" type="button" hidden data-i18n="manualOverrideCap">Manual override</button>
+        </div>
+        <p id="cap-status" class="channel-status" hidden></p>
+      </div>
+    </section>
+
     <section class="card saver" id="saver-card">
       <div class="saver-head">
         <button class="saver-expand" id="saver-expand" type="button" aria-expanded="false" aria-controls="saver-body">
           <span class="chevron" aria-hidden="true">›</span>
           <span class="saver-title">
-            <h2>Cellular Saver <span class="muted">(Eco Standby)</span></h2>
-            <span class="muted">Slow selected standby links to save battery and data</span>
+            <h2><span data-i18n="cellularSaver">Cellular Saver</span> <span class="muted" data-i18n="ecoStandby">(Eco Standby)</span></h2>
+            <span class="muted" data-i18n="saverHelp">Slow selected standby links to save battery and data</span>
           </span>
         </button>
         <span id="saver-pill" class="pill pill-active">On</span>
@@ -82,20 +151,20 @@
       <div id="saver-body" class="saver-body" hidden>
         <div class="saver-row">
           <div>
-            <strong>Cellular Saver</strong>
-            <p class="muted">On by default. Selected standby links probe slowly while the active link is healthy.</p>
+            <strong data-i18n="cellularSaver">Cellular Saver</strong>
+            <p class="muted" data-i18n="saverOnHelp">On by default. Selected standby links probe slowly while the active link is healthy.</p>
           </div>
           <label class="switch">
             <input id="saver-enabled" type="checkbox" role="switch" aria-label="Cellular Saver" checked>
             <span class="switch-ui" aria-hidden="true"></span>
           </label>
         </div>
-        <p class="muted saver-note">The active link always probes at full speed. If it drops or degrades, every selected link immediately returns to fast probing.</p>
+        <p class="muted saver-note" data-i18n="saverNote">The active link always probes at full speed. If it drops or degrades, every selected link immediately returns to fast probing.</p>
         <div>
-          <div class="saver-label">Interfaces</div>
+          <div class="saver-label" data-i18n="interfaces">Interfaces</div>
           <div id="saver-ifaces" class="iface-picks"></div>
         </div>
-        <label class="saver-field">Probe interval (seconds)
+        <label class="saver-field"><span data-i18n="probeIntervalSec">Probe interval (seconds)</span>
           <input id="saver-interval" type="number" min="5" max="300" step="1" value="30">
         </label>
         <div class="presets" role="group" aria-label="Interval presets">
@@ -105,7 +174,7 @@
           <button class="btn" type="button" data-preset="120">120s</button>
         </div>
         <div class="channel-actions">
-          <button class="btn btn-primary" id="saver-apply" type="button">Apply</button>
+          <button class="btn btn-primary" id="saver-apply" type="button" data-i18n="apply">Apply</button>
         </div>
         <p id="saver-status" class="channel-status" hidden></p>
       </div>
@@ -113,34 +182,109 @@
 
     <section class="wan-grid" id="wan-grid" aria-live="polite"></section>
 
+    <section class="card chart-card" id="chart-card">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="historyChart">Latency & packet loss</h2>
+          <span class="muted" data-i18n="historyChartHelp">Persisted history across daemon restarts</span>
+        </div>
+        <div class="channel-tabs" role="tablist">
+          <button class="tab is-active" type="button" data-range="24h">24h</button>
+          <button class="tab" type="button" data-range="7d">7d</button>
+        </div>
+      </div>
+      <div class="chart-legend" id="chart-legend"></div>
+      <div class="chart-wrap">
+        <canvas id="history-chart" width="960" height="280" aria-label="Historical latency and packet loss"></canvas>
+        <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+      </div>
+    </section>
+
     <section class="card history">
       <div class="section-head">
-        <h2>Failover history</h2>
-        <span class="muted">Recent switches</span>
+        <h2 data-i18n="failoverHistory">Failover history</h2>
+        <span class="muted" data-i18n="recentSwitches">Recent switches</span>
       </div>
       <ol id="history" class="timeline"></ol>
+    </section>
+
+    <section class="card saver" id="advanced-card">
+      <div class="saver-head">
+        <button class="saver-expand" id="advanced-expand" type="button" aria-expanded="false" aria-controls="advanced-body">
+          <span class="chevron" aria-hidden="true">›</span>
+          <span class="saver-title">
+            <h2 data-i18n="advanced">Advanced Settings</h2>
+            <span class="muted" data-i18n="advancedHelp">Edit failover thresholds live. Changes apply without restarting netshift.</span>
+          </span>
+        </button>
+      </div>
+      <div id="advanced-body" class="saver-body" hidden>
+        <div class="adv-grid">
+          <label class="saver-field"><span data-i18n="latencyThreshold">Latency threshold (ms)</span>
+            <input id="th-latency" type="number" min="1" step="1" value="150">
+          </label>
+          <label class="saver-field"><span data-i18n="lossThreshold">Packet loss threshold (%)</span>
+            <input id="th-loss" type="number" min="0.1" max="100" step="0.1" value="20">
+          </label>
+          <label class="saver-field"><span data-i18n="probeInterval">Probe interval</span>
+            <input id="th-interval" type="text" value="2s">
+          </label>
+          <label class="saver-field"><span data-i18n="cooldown">Cooldown</span>
+            <input id="th-cooldown" type="text" value="30s">
+          </label>
+          <label class="saver-field"><span data-i18n="recoveryWindow">Recovery window</span>
+            <input id="th-recovery" type="text" value="60s">
+          </label>
+        </div>
+        <div class="channel-actions">
+          <button class="btn btn-primary" id="th-apply" type="button" data-i18n="apply">Apply</button>
+        </div>
+        <p id="th-status" class="channel-status" hidden></p>
+
+        <div class="auth-box">
+          <div class="saver-row">
+            <div>
+              <strong data-i18n="passwordProtection">Password Protection</strong>
+              <p class="muted" data-i18n="passwordHelp">Off by default. When enabled, the dashboard and API require this password.</p>
+            </div>
+            <span id="auth-pill" class="pill pill-standby">Off</span>
+          </div>
+          <label class="saver-field" id="auth-current-wrap" hidden><span data-i18n="currentPassword">Current password</span>
+            <input id="auth-current" type="password" autocomplete="current-password">
+          </label>
+          <label class="saver-field"><span data-i18n="newPassword">New password</span>
+            <input id="auth-password" type="password" autocomplete="new-password">
+          </label>
+          <div class="channel-actions">
+            <button class="btn btn-primary" id="auth-enable" type="button" data-i18n="enablePassword">Enable password</button>
+            <button class="btn" id="auth-change" type="button" hidden data-i18n="changePassword">Change password</button>
+            <button class="btn btn-ghost" id="auth-disable" type="button" hidden data-i18n="disablePassword">Disable password</button>
+          </div>
+          <p id="auth-status" class="channel-status" hidden></p>
+        </div>
+      </div>
     </section>
 
     <section class="card notify" id="notify-card">
       <div class="section-head notify-head">
         <button class="notify-toggle-head" id="notify-expand" type="button" aria-expanded="true" aria-controls="notify-body">
-          <h2>Notifications</h2>
+          <h2 data-i18n="notifications">Notifications</h2>
           <span class="muted">Discord, Telegram, ntfy, webhook</span>
         </button>
         <label class="switch master-switch">
           <input id="notify-master" type="checkbox">
           <span class="switch-ui" aria-hidden="true"></span>
-          <span id="notify-master-label">Off</span>
+          <span id="notify-master-label" data-i18n="off">Off</span>
         </label>
       </div>
       <div id="notify-body" class="notify-body">
-        <p class="muted notify-help">Mute everything in one click without deleting saved URLs or tokens. Each channel can also be turned off on its own.</p>
+        <p class="muted notify-help" data-i18n="notifyHelp">Mute everything in one click without deleting saved URLs or tokens. Each channel can also be turned off on its own.</p>
         <div class="event-grid" id="notify-events">
-          <label class="check"><input type="checkbox" data-event="failover" checked> Failover</label>
-          <label class="check"><input type="checkbox" data-event="failback" checked> Failback</label>
-          <label class="check"><input type="checkbox" data-event="manual" checked> Manual switch</label>
-          <label class="check"><input type="checkbox" data-event="link_down" checked> Link down</label>
-          <label class="check"><input type="checkbox" data-event="link_up" checked> Link up</label>
+          <label class="check"><input type="checkbox" data-event="failover" checked> <span data-i18n="eventFailover">Failover</span></label>
+          <label class="check"><input type="checkbox" data-event="failback" checked> <span data-i18n="eventFailback">Failback</span></label>
+          <label class="check"><input type="checkbox" data-event="manual" checked> <span data-i18n="eventManual">Manual switch</span></label>
+          <label class="check"><input type="checkbox" data-event="link_down" checked> <span data-i18n="eventLinkDown">Link down</span></label>
+          <label class="check"><input type="checkbox" data-event="link_up" checked> <span data-i18n="eventLinkUp">Link up</span></label>
         </div>
         <div class="channel-tabs" role="tablist">
           <button class="tab is-active" type="button" data-channel="discord" role="tab">Discord</button>
@@ -151,37 +295,37 @@
 
         <article class="channel is-active" data-channel-panel="discord">
           <div class="channel-head">
-            <h3>Discord webhook</h3>
-            <label class="switch"><input id="discord-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+            <h3 data-i18n="discordWebhook">Discord webhook</h3>
+            <label class="switch"><input id="discord-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span data-i18n="off">Off</span></label>
           </div>
-          <label>Webhook URL
+          <label><span data-i18n="webhookUrl">Webhook URL</span>
             <input id="discord-url" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…">
           </label>
-          <p class="secret-hint" id="discord-url-hint" hidden>A webhook URL is saved. Leave blank to keep it.</p>
+          <p class="secret-hint" id="discord-url-hint" hidden data-i18n="savedWebhook">A webhook URL is saved. Leave blank to keep it.</p>
           <div class="channel-actions">
-            <button class="btn btn-primary" type="button" data-save="discord">Save</button>
-            <button class="btn" type="button" data-test="discord">Send Test</button>
-            <button class="btn btn-ghost" type="button" data-clear="discord">Clear URL</button>
+            <button class="btn btn-primary" type="button" data-save="discord" data-i18n="save">Save</button>
+            <button class="btn" type="button" data-test="discord" data-i18n="sendTest">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="discord" data-i18n="clearUrl">Clear URL</button>
           </div>
           <p class="channel-status" id="discord-status" hidden></p>
         </article>
 
         <article class="channel" data-channel-panel="telegram">
           <div class="channel-head">
-            <h3>Telegram bot</h3>
-            <label class="switch"><input id="telegram-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+            <h3 data-i18n="telegramBot">Telegram bot</h3>
+            <label class="switch"><input id="telegram-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span data-i18n="off">Off</span></label>
           </div>
-          <label>Bot token
+          <label><span data-i18n="botToken">Bot token</span>
             <input id="telegram-token" type="password" autocomplete="off" placeholder="123456:ABC…">
           </label>
-          <p class="secret-hint" id="telegram-token-hint" hidden>A bot token is saved. Leave blank to keep it.</p>
-          <label>Chat ID
+          <p class="secret-hint" id="telegram-token-hint" hidden data-i18n="savedToken">A bot token is saved. Leave blank to keep it.</p>
+          <label><span data-i18n="chatId">Chat ID</span>
             <input id="telegram-chat" type="text" autocomplete="off" placeholder="123456789">
           </label>
           <div class="channel-actions">
-            <button class="btn btn-primary" type="button" data-save="telegram">Save</button>
-            <button class="btn" type="button" data-test="telegram">Send Test</button>
-            <button class="btn btn-ghost" type="button" data-clear="telegram">Clear token</button>
+            <button class="btn btn-primary" type="button" data-save="telegram" data-i18n="save">Save</button>
+            <button class="btn" type="button" data-test="telegram" data-i18n="sendTest">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="telegram" data-i18n="clearToken">Clear token</button>
           </div>
           <p class="channel-status" id="telegram-status" hidden></p>
         </article>
@@ -189,46 +333,46 @@
         <article class="channel" data-channel-panel="ntfy">
           <div class="channel-head">
             <h3>ntfy</h3>
-            <label class="switch"><input id="ntfy-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+            <label class="switch"><input id="ntfy-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span data-i18n="off">Off</span></label>
           </div>
-          <label>Server URL
+          <label><span data-i18n="serverUrl">Server URL</span>
             <input id="ntfy-server" type="url" autocomplete="off" placeholder="https://ntfy.sh">
           </label>
-          <label>Topic
+          <label><span data-i18n="topic">Topic</span>
             <input id="ntfy-topic" type="text" autocomplete="off" placeholder="netshift-alerts">
           </label>
-          <label>Access token <span class="muted">(optional)</span>
+          <label><span data-i18n="accessToken">Access token</span> <span class="muted" data-i18n="optional">(optional)</span>
             <input id="ntfy-token" type="password" autocomplete="off" placeholder="Bearer token">
           </label>
-          <p class="secret-hint" id="ntfy-token-hint" hidden>A token is saved. Leave blank to keep it.</p>
-          <label>Priority <span class="muted">(optional)</span>
+          <p class="secret-hint" id="ntfy-token-hint" hidden data-i18n="savedAccessToken">A token is saved. Leave blank to keep it.</p>
+          <label><span data-i18n="priority">Priority</span> <span class="muted" data-i18n="optional">(optional)</span>
             <input id="ntfy-priority" type="text" autocomplete="off" placeholder="default, high, 4…">
           </label>
           <div class="channel-actions">
-            <button class="btn btn-primary" type="button" data-save="ntfy">Save</button>
-            <button class="btn" type="button" data-test="ntfy">Send Test</button>
-            <button class="btn btn-ghost" type="button" data-clear="ntfy">Clear token</button>
+            <button class="btn btn-primary" type="button" data-save="ntfy" data-i18n="save">Save</button>
+            <button class="btn" type="button" data-test="ntfy" data-i18n="sendTest">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="ntfy" data-i18n="clearToken">Clear token</button>
           </div>
           <p class="channel-status" id="ntfy-status" hidden></p>
         </article>
 
         <article class="channel" data-channel-panel="webhook">
           <div class="channel-head">
-            <h3>Generic webhook</h3>
-            <label class="switch"><input id="webhook-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+            <h3 data-i18n="genericWebhook">Generic webhook</h3>
+            <label class="switch"><input id="webhook-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span data-i18n="off">Off</span></label>
           </div>
-          <label>URL
+          <label><span data-i18n="url">URL</span>
             <input id="webhook-url" type="password" autocomplete="off" placeholder="https://example.com/hooks/netshift">
           </label>
-          <p class="secret-hint" id="webhook-url-hint" hidden>A webhook URL is saved. Leave blank to keep it.</p>
-          <label>Custom headers <span class="muted">(optional, one per line)</span>
+          <p class="secret-hint" id="webhook-url-hint" hidden data-i18n="savedWebhook">A webhook URL is saved. Leave blank to keep it.</p>
+          <label><span data-i18n="customHeaders">Custom headers</span> <span class="muted" data-i18n="headersHint">(optional, one per line)</span>
             <textarea id="webhook-headers" rows="3" placeholder="Authorization: Bearer …"></textarea>
           </label>
-          <p class="secret-hint" id="webhook-headers-hint" hidden>Saved header values are hidden. Leave a value blank or ******** to keep it.</p>
+          <p class="secret-hint" id="webhook-headers-hint" hidden data-i18n="savedHeaders">Saved header values are hidden. Leave a value blank or ******** to keep it.</p>
           <div class="channel-actions">
-            <button class="btn btn-primary" type="button" data-save="webhook">Save</button>
-            <button class="btn" type="button" data-test="webhook">Send Test</button>
-            <button class="btn btn-ghost" type="button" data-clear="webhook">Clear URL</button>
+            <button class="btn btn-primary" type="button" data-save="webhook" data-i18n="save">Save</button>
+            <button class="btn" type="button" data-test="webhook" data-i18n="sendTest">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="webhook" data-i18n="clearUrl">Clear URL</button>
           </div>
           <p class="channel-status" id="webhook-status" hidden></p>
         </article>
@@ -241,14 +385,14 @@
   <dialog id="login" class="login">
     <form method="dialog" id="login-form">
       <img src="/icons/icon.svg" alt="" width="44" height="44">
-      <h2>Unlock netshift</h2>
-      <p>This dashboard is password-protected.</p>
+      <h2 data-i18n="unlock">Unlock netshift</h2>
+      <p data-i18n="unlockHelp">This dashboard is password-protected.</p>
       <label>
-        Password
+        <span data-i18n="password">Password</span>
         <input id="login-password" type="password" autocomplete="current-password" required>
       </label>
-      <p id="login-error" class="login-error" hidden>That password did not work.</p>
-      <button class="btn btn-primary" type="submit">Open dashboard</button>
+      <p id="login-error" class="login-error" hidden data-i18n="badPassword">That password did not work.</p>
+      <button class="btn btn-primary" type="submit" data-i18n="openDashboard">Open dashboard</button>
     </form>
   </dialog>
 

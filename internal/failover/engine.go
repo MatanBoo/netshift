@@ -115,6 +115,8 @@ type Engine struct {
 	cooldownUntil       time.Time
 	primaryHealthySince time.Time
 	started             bool
+	hold                bool
+	backupBlocked       bool
 }
 
 func New(settings Settings) *Engine {
@@ -135,6 +137,32 @@ func (e *Engine) LastSwitch() time.Time {
 }
 
 func (e *Engine) Settings() Settings { return e.settings }
+
+// UpdateSettings applies live failover policy changes without resetting mode.
+func (e *Engine) UpdateSettings(s Settings) {
+	if s.MinSamples < 1 {
+		s.MinSamples = e.settings.MinSamples
+	}
+	if s.PrimaryName == "" {
+		s.PrimaryName = e.settings.PrimaryName
+	}
+	if s.BackupName == "" {
+		s.BackupName = e.settings.BackupName
+	}
+	e.settings = s
+}
+
+// SetHold freezes automatic switches, used by the failover self-test.
+func (e *Engine) SetHold(hold bool) { e.hold = hold }
+
+// Hold reports whether automatic switching is frozen.
+func (e *Engine) Hold() bool { return e.hold }
+
+// SetBackupBlocked prevents automatic failover onto the backup WAN.
+func (e *Engine) SetBackupBlocked(blocked bool) { e.backupBlocked = blocked }
+
+// BackupBlocked reports whether automatic failover to backup is paused.
+func (e *Engine) BackupBlocked() bool { return e.backupBlocked }
 
 // SetBackupName updates the live backup interface after USB re-enumeration.
 func (e *Engine) SetBackupName(name string) {
@@ -168,7 +196,7 @@ func (e *Engine) Evaluate(now time.Time, primary, backup Snapshot) Decision {
 	}
 	e.updatePrimaryHealth(now, primary)
 
-	if e.mode == ModeManual {
+	if e.mode == ModeManual || e.hold {
 		return Decision{}
 	}
 
@@ -180,12 +208,18 @@ func (e *Engine) Evaluate(now time.Time, primary, backup Snapshot) Decision {
 
 func (e *Engine) evaluateOnPrimary(now time.Time, primary, backup Snapshot) Decision {
 	if primary.Unreachable(e.settings.MinSamples) {
+		if e.backupBlocked {
+			return Decision{}
+		}
 		if backup.Connectivity || !backup.Unreachable(e.settings.MinSamples) {
 			return e.switchTo(now, e.settings.BackupName, downReason(primary))
 		}
 		return Decision{}
 	}
 	if primary.Unstable(e.settings.MinSamples, e.settings.LossThreshold, e.settings.LatencyThreshold) {
+		if e.backupBlocked {
+			return Decision{}
+		}
 		if backup.Healthy(e.settings.MinSamples, e.settings.LossThreshold, e.settings.LatencyThreshold) {
 			return e.switchTo(now, e.settings.BackupName, unstableReason(primary, e.settings))
 		}

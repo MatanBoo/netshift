@@ -1,12 +1,312 @@
+const I18N = {
+  en: {
+    tagline: "dual-WAN failover",
+    connecting: "Connecting",
+    live: "Live",
+    polling: "Polling",
+    logout: "Log out",
+    routingThrough: "Currently routing through",
+    primary: "Primary",
+    backup: "Backup",
+    switchPrimary: "Switch to Primary",
+    switchBackup: "Switch to Backup",
+    testFailover: "Test Failover",
+    testingFailover: "Testing failover…",
+    returnAuto: "Return to Auto",
+    auto: "Auto",
+    manual: "Manual Override",
+    testMode: "Failover test",
+    uptime: "Uptime",
+    autoDhcp: "Auto-DHCP",
+    autoDhcpHelp: "Automatically brings up USB tethering and backup links. Turn this off if your OS already manages DHCP.",
+    dataUsage: "Data usage",
+    sinceReset: "Since reset",
+    resetUsage: "Reset counters",
+    usageResetDone: "Usage counters reset",
+    rx: "RX",
+    tx: "TX",
+    total: "Total",
+    cellular: "Cellular",
+    dataCap: "Cellular Data Cap",
+    dataCapHelp: "Off by default. Alert or pause automatic failover when backup data hits the cap.",
+    dataCapNote: "Counts RX+TX on the selected interfaces since the last usage reset.",
+    capValue: "Cap",
+    capUnit: "Unit",
+    capAction: "When reached",
+    alertOnly: "Alert only",
+    pauseFailover: "Pause automatic failover",
+    interfaces: "Interfaces",
+    apply: "Apply",
+    manualOverrideCap: "Manual override",
+    capSaved: "Data cap settings saved",
+    capReached: "Cap reached",
+    capUsed: "Used",
+    cellularSaver: "Cellular Saver",
+    ecoStandby: "(Eco Standby)",
+    saverHelp: "Slow selected standby links to save battery and data",
+    saverOnHelp: "On by default. Selected standby links probe slowly while the active link is healthy.",
+    saverNote: "The active link always probes at full speed. If it drops or degrades, every selected link immediately returns to fast probing.",
+    probeIntervalSec: "Probe interval (seconds)",
+    saverSaved: "Cellular Saver settings saved",
+    intervalInvalid: "Interval must be a whole number from 5 to 300 seconds",
+    historyChart: "Latency & packet loss",
+    historyChartHelp: "Persisted history across daemon restarts",
+    latencyMs: "Latency",
+    lossPct: "Packet loss",
+    failoverHistory: "Failover history",
+    recentSwitches: "Recent switches",
+    noSwitches: "No switches yet. Failover events will land here.",
+    advanced: "Advanced Settings",
+    advancedHelp: "Edit failover thresholds live. Changes apply without restarting netshift.",
+    latencyThreshold: "Latency threshold (ms)",
+    lossThreshold: "Packet loss threshold (%)",
+    probeInterval: "Probe interval",
+    cooldown: "Cooldown",
+    recoveryWindow: "Recovery window",
+    thresholdsSaved: "Thresholds saved",
+    passwordProtection: "Password Protection",
+    passwordHelp: "Off by default. When enabled, the dashboard and API require this password.",
+    currentPassword: "Current password",
+    newPassword: "New password",
+    enablePassword: "Enable password",
+    changePassword: "Change password",
+    disablePassword: "Disable password",
+    passwordEnabled: "Password protection enabled",
+    passwordChanged: "Password changed",
+    passwordDisabled: "Password protection disabled",
+    notifications: "Notifications",
+    notifyHelp: "Mute everything in one click without deleting saved URLs or tokens. Each channel can also be turned off on its own.",
+    eventFailover: "Failover",
+    eventFailback: "Failback",
+    eventManual: "Manual switch",
+    eventLinkDown: "Link down",
+    eventLinkUp: "Link up",
+    discordWebhook: "Discord webhook",
+    webhookUrl: "Webhook URL",
+    savedWebhook: "A webhook URL is saved. Leave blank to keep it.",
+    save: "Save",
+    sendTest: "Send Test",
+    clearUrl: "Clear URL",
+    telegramBot: "Telegram bot",
+    botToken: "Bot token",
+    savedToken: "A bot token is saved. Leave blank to keep it.",
+    chatId: "Chat ID",
+    clearToken: "Clear token",
+    serverUrl: "Server URL",
+    topic: "Topic",
+    accessToken: "Access token",
+    optional: "(optional)",
+    savedAccessToken: "A token is saved. Leave blank to keep it.",
+    priority: "Priority",
+    genericWebhook: "Generic webhook",
+    url: "URL",
+    customHeaders: "Custom headers",
+    headersHint: "(optional, one per line)",
+    savedHeaders: "Saved header values are hidden. Leave a value blank or ******** to keep it.",
+    unlock: "Unlock netshift",
+    unlockHelp: "This dashboard is password-protected.",
+    password: "Password",
+    badPassword: "That password did not work.",
+    openDashboard: "Open dashboard",
+    healthy: "Healthy",
+    degraded: "Degraded",
+    down: "Down",
+    unknown: "Unknown",
+    active: "Active",
+    standby: "Standby",
+    on: "On",
+    off: "Off",
+    now: "Now",
+    average: "Average",
+    p95: "p95",
+    loss: "Loss",
+    link: "link",
+    noAddress: "no address",
+    gw: "gw",
+    activeNote: "active",
+    returnedAuto: "Returned to automatic failover",
+    switchedBackup: "Switched to backup",
+    switchedPrimary: "Switched to primary",
+    autoDhcpOn: "Auto-DHCP enabled",
+    autoDhcpOff: "Auto-DHCP disabled",
+    testStarted: "Failover test started",
+    notificationsUnmuted: "Notifications unmuted",
+    notificationsMuted: "Notifications muted",
+    eventsSaved: "Event triggers saved",
+    saved: "Saved",
+    sendingTest: "Sending test…",
+    testSent: "Test notification sent",
+    testFailed: "Test failed",
+    secretCleared: "Saved secret cleared",
+    cleared: "Cleared",
+    enabled: "enabled",
+    disabled: "disabled",
+    noSamples: "No latency samples yet",
+    recentLatency: "Recent latency",
+  },
+  he: {
+    tagline: "מעבר גיבוי בין שני קווי WAN",
+    connecting: "מתחבר",
+    live: "חי",
+    polling: "דגימה",
+    logout: "התנתקות",
+    routingThrough: "התעבורה מנותבת כעת דרך",
+    primary: "ראשי",
+    backup: "גיבוי",
+    switchPrimary: "עבור לקו הראשי",
+    switchBackup: "עבור לקו הגיבוי",
+    testFailover: "בדיקת מעבר גיבוי",
+    testingFailover: "בודק מעבר גיבוי…",
+    returnAuto: "חזרה למצב אוטומטי",
+    auto: "אוטומטי",
+    manual: "שליטה ידנית",
+    testMode: "בדיקת מעבר",
+    uptime: "זמן פעילות",
+    autoDhcp: "DHCP אוטומטי",
+    autoDhcpHelp: "מרים אוטומטית קישורי USB וגיבוי. כבו אם מערכת ההפעלה כבר מנהלת DHCP.",
+    dataUsage: "צריכת נתונים",
+    sinceReset: "מאז האיפוס",
+    resetUsage: "איפוס מונים",
+    usageResetDone: "מוני השימוש אופסו",
+    rx: "הורדה",
+    tx: "העלאה",
+    total: "סה״כ",
+    cellular: "סלולר",
+    dataCap: "תקרת נתונים סלולריים",
+    dataCapHelp: "כבוי כברירת מחדל. מתריע או עוצר מעבר גיבוי אוטומטי כשצריכת הגיבוי מגיעה לתקרה.",
+    dataCapNote: "נספרת תעבורת הורדה והעלאה בממשקים שנבחרו מאז איפוס המונים.",
+    capValue: "תקרה",
+    capUnit: "יחידה",
+    capAction: "כשמגיעים לתקרה",
+    alertOnly: "התראה בלבד",
+    pauseFailover: "עצירת מעבר גיבוי אוטומטי",
+    interfaces: "ממשקים",
+    apply: "החלה",
+    manualOverrideCap: "עקיפה ידנית",
+    capSaved: "הגדרות תקרת הנתונים נשמרו",
+    capReached: "התקרה הושגה",
+    capUsed: "נוצל",
+    cellularSaver: "חוסך סלולר",
+    ecoStandby: "(מצב חיסכון)",
+    saverHelp: "מאט בדיקות בקווי המתנה כדי לחסוך סוללה ונתונים",
+    saverOnHelp: "פועל כברירת מחדל. קווי המתנה נבחרים נבדקים לאט כל עוד הקו הפעיל תקין.",
+    saverNote: "הקו הפעיל תמיד נבדק במלוא הקצב. אם הוא נופל או מידרדר, כל קו נבחר חוזר מיד לבדיקה מהירה.",
+    probeIntervalSec: "מרווח בדיקה (שניות)",
+    saverSaved: "הגדרות חוסך הסלולר נשמרו",
+    intervalInvalid: "המרווח חייב להיות מספר שלם בין 5 ל־300 שניות",
+    historyChart: "השהיה ואובדן מנות",
+    historyChartHelp: "היסטוריה שנשמרת גם אחרי הפעלה מחדש של השירות",
+    latencyMs: "השהיה",
+    lossPct: "אובדן מנות",
+    failoverHistory: "היסטוריית מעברי גיבוי",
+    recentSwitches: "מעברים אחרונים",
+    noSwitches: "עדיין אין מעברים. אירועי גיבוי יופיעו כאן.",
+    advanced: "הגדרות מתקדמות",
+    advancedHelp: "עריכת ספי מעבר בזמן אמת. השינויים חלים בלי להפעיל מחדש את netshift.",
+    latencyThreshold: "סף השהיה (ms)",
+    lossThreshold: "סף אובדן מנות (%)",
+    probeInterval: "מרווח בדיקה",
+    cooldown: "זמן צינון",
+    recoveryWindow: "חלון התאוששות",
+    thresholdsSaved: "הספים נשמרו",
+    passwordProtection: "הגנת סיסמה",
+    passwordHelp: "כבוי כברירת מחדל. כשמופעל, לוח הבקרה וה־API דורשים את הסיסמה.",
+    currentPassword: "סיסמה נוכחית",
+    newPassword: "סיסמה חדשה",
+    enablePassword: "הפעלת סיסמה",
+    changePassword: "החלפת סיסמה",
+    disablePassword: "ביטול סיסמה",
+    passwordEnabled: "הגנת הסיסמה הופעלה",
+    passwordChanged: "הסיסמה הוחלפה",
+    passwordDisabled: "הגנת הסיסמה בוטלה",
+    notifications: "התראות",
+    notifyHelp: "השתקה בלחיצה אחת בלי למחוק כתובות או אסימונים שמורים. אפשר גם לכבות כל ערוץ בנפרד.",
+    eventFailover: "מעבר לגיבוי",
+    eventFailback: "חזרה לראשי",
+    eventManual: "מעבר ידני",
+    eventLinkDown: "קישור נותק",
+    eventLinkUp: "קישור עלה",
+    discordWebhook: "Webhook של Discord",
+    webhookUrl: "כתובת Webhook",
+    savedWebhook: "כתובת Webhook שמורה. השאירו ריק כדי לשמור אותה.",
+    save: "שמירה",
+    sendTest: "שליחת בדיקה",
+    clearUrl: "מחיקת כתובת",
+    telegramBot: "בוט Telegram",
+    botToken: "אסימון בוט",
+    savedToken: "אסימון בוט שמור. השאירו ריק כדי לשמור אותו.",
+    chatId: "מזהה צ׳אט",
+    clearToken: "מחיקת אסימון",
+    serverUrl: "כתובת שרת",
+    topic: "נושא",
+    accessToken: "אסימון גישה",
+    optional: "(אופציונלי)",
+    savedAccessToken: "אסימון שמור. השאירו ריק כדי לשמור אותו.",
+    priority: "עדיפות",
+    genericWebhook: "Webhook כללי",
+    url: "כתובת",
+    customHeaders: "כותרות מותאמות",
+    headersHint: "(אופציונלי, אחת בכל שורה)",
+    savedHeaders: "ערכי הכותרות השמורים מוסתרים. השאירו ריק או ******** כדי לשמור אותם.",
+    unlock: "פתיחת netshift",
+    unlockHelp: "לוח הבקרה מוגן בסיסמה.",
+    password: "סיסמה",
+    badPassword: "הסיסמה לא התאימה.",
+    openDashboard: "כניסה ללוח הבקרה",
+    healthy: "תקין",
+    degraded: "לא יציב",
+    down: "מנותק",
+    unknown: "לא ידוע",
+    active: "פעיל",
+    standby: "בהמתנה",
+    on: "פועל",
+    off: "כבוי",
+    now: "עכשיו",
+    average: "ממוצע",
+    p95: "p95",
+    loss: "אובדן",
+    link: "קישור",
+    noAddress: "אין כתובת",
+    gw: "שער",
+    activeNote: "פעיל",
+    returnedAuto: "חזרה למעבר גיבוי אוטומטי",
+    switchedBackup: "עבר לקו הגיבוי",
+    switchedPrimary: "עבר לקו הראשי",
+    autoDhcpOn: "DHCP אוטומטי הופעל",
+    autoDhcpOff: "DHCP אוטומטי כובה",
+    testStarted: "בדיקת מעבר הגיבוי התחילה",
+    notificationsUnmuted: "ההתראות הופעלו",
+    notificationsMuted: "ההתראות הושתקו",
+    eventsSaved: "טריגרי האירועים נשמרו",
+    saved: "נשמר",
+    sendingTest: "שולח בדיקה…",
+    testSent: "התראת הבדיקה נשלחה",
+    testFailed: "הבדיקה נכשלה",
+    secretCleared: "הסוד השמור נמחק",
+    cleared: "נמחק",
+    enabled: "הופעל",
+    disabled: "כובה",
+    noSamples: "עדיין אין דגימות השהיה",
+    recentLatency: "השהיה אחרונה",
+  },
+};
+
 const state = {
   snapshot: null,
   source: null,
   pollTimer: null,
   secret: sessionStorage.getItem("netshift.secret") || "",
   theme: localStorage.getItem("netshift.theme") || "system",
+  lang: localStorage.getItem("netshift.lang") || "en",
   notifications: null,
   notifyLoaded: false,
   saverDirty: false,
+  capDirty: false,
+  thDirty: false,
+  metrics: null,
+  metricsRange: "24h",
+  chartHover: null,
+  authRequired: false,
 };
 
 const els = {
@@ -32,7 +332,55 @@ const els = {
   loginPassword: document.getElementById("login-password"),
   loginError: document.getElementById("login-error"),
   theme: document.getElementById("theme-toggle"),
+  logout: document.getElementById("logout-btn"),
+  usageGrid: document.getElementById("usage-grid"),
+  usageReset: document.getElementById("usage-reset"),
+  usageResetAt: document.getElementById("usage-reset-at"),
+  capExpand: document.getElementById("cap-expand"),
+  capBody: document.getElementById("cap-body"),
+  capPill: document.getElementById("cap-pill"),
+  capEnabled: document.getElementById("cap-enabled"),
+  capValue: document.getElementById("cap-value"),
+  capUnit: document.getElementById("cap-unit"),
+  capAction: document.getElementById("cap-action"),
+  capIfaces: document.getElementById("cap-ifaces"),
+  capApply: document.getElementById("cap-apply"),
+  capOverride: document.getElementById("cap-override"),
+  capStatus: document.getElementById("cap-status"),
+  capProgress: document.getElementById("cap-progress"),
+  chart: document.getElementById("history-chart"),
+  chartTip: document.getElementById("chart-tooltip"),
+  chartLegend: document.getElementById("chart-legend"),
+  testFailover: document.getElementById("test-failover"),
+  advancedExpand: document.getElementById("advanced-expand"),
+  advancedBody: document.getElementById("advanced-body"),
 };
+
+function t(key) {
+  const pack = I18N[state.lang] || I18N.en;
+  return pack[key] || I18N.en[key] || key;
+}
+
+function applyLanguage() {
+  const he = state.lang === "he";
+  document.documentElement.lang = he ? "he" : "en";
+  document.documentElement.dir = he ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.lang === state.lang);
+  });
+  if (state.snapshot) render(state.snapshot);
+  if (state.notifications) fillNotifications(state.notifications);
+  if (state.metrics) drawChart();
+}
+
+function setLanguage(lang) {
+  state.lang = lang === "he" ? "he" : "en";
+  localStorage.setItem("netshift.lang", state.lang);
+  applyLanguage();
+}
 
 function applyTheme() {
   const dark = state.theme === "dark" || (state.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -43,6 +391,7 @@ function cycleTheme() {
   state.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   localStorage.setItem("netshift.theme", state.theme);
   applyTheme();
+  drawChart();
 }
 
 function authHeaders() {
@@ -57,6 +406,7 @@ function eventsURL() {
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
+    credentials: "same-origin",
     ...options,
     headers: { ...(options.headers || {}), ...authHeaders() },
   });
@@ -85,10 +435,10 @@ function hideLogin() {
 
 function healthLabel(stateName) {
   switch ((stateName || "").toLowerCase()) {
-    case "up": return "Healthy";
-    case "degraded": return "Degraded";
-    case "down": return "Down";
-    default: return "Unknown";
+    case "up": return t("healthy");
+    case "degraded": return t("degraded");
+    case "down": return t("down");
+    default: return t("unknown");
   }
 }
 
@@ -107,12 +457,39 @@ function fmtLatency(iface) {
   return "—";
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function ltr(value) {
+  return `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
+}
+
+function formatBytes(n) {
+  n = Number(n) || 0;
+  const gb = 1024 * 1024 * 1024;
+  const mb = 1024 * 1024;
+  const kb = 1024;
+  if (n >= gb) return (n / gb).toFixed(2) + " GB";
+  if (n >= mb) return (n / mb).toFixed(1) + " MB";
+  if (n >= kb) return (n / kb).toFixed(0) + " KB";
+  return n + " B";
+}
+
+function formatWhen(value) {
+  return new Date(value).toLocaleString();
+}
+
 function sparkline(samples) {
   const w = 320;
   const h = 72;
   const pad = 6;
   if (!samples || samples.length === 0) {
-    return `<svg class="spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="No latency samples yet"></svg>`;
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="${t("noSamples")}"></svg>`;
   }
   const vals = samples.map((s) => (s.success ? Number(s.latency_ms) || 0 : null));
   const nums = vals.filter((v) => v !== null);
@@ -140,7 +517,7 @@ function sparkline(samples) {
       return `<circle cx="${x.toFixed(1)}" cy="${h - pad}" r="2.4" fill="var(--bad)"></circle>`;
     })
     .join("");
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="Recent latency">
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="${t("recentLatency")}">
     <path d="${area}" fill="var(--spark-fill)"></path>
     <path d="${line}" fill="none" stroke="var(--spark)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"></path>
     ${fails}
@@ -148,52 +525,77 @@ function sparkline(samples) {
 }
 
 function renderWAN(iface, active) {
-  const role = iface.role === "backup" ? "Backup" : "Primary";
-  const duty = iface.name === active ? "Active" : "Standby";
+  const role = iface.role === "backup" ? t("backup") : t("primary");
+  const duty = iface.name === active ? t("active") : t("standby");
   const dutyClass = iface.name === active ? "pill-active" : "pill-standby";
   const link = iface.link_up ? "up" : "down";
+  const cellular = iface.cellular ? `<span class="pill pill-cellular">${t("cellular")}</span>` : "";
   return `<article class="card wan">
     <div class="wan-head">
       <div>
         <h2>${role}</h2>
-        <div class="sub"><span>${iface.name}</span><span>link ${link}</span><span>${iface.address || "no address"}</span><span>gw ${iface.gateway || "—"}</span></div>
+        <div class="sub"><span>${ltr(iface.name)}</span><span>${t("link")} ${link}</span><span>${iface.address ? ltr(iface.address) : t("noAddress")}</span><span>${t("gw")} ${iface.gateway ? ltr(iface.gateway) : "—"}</span></div>
       </div>
       <div class="pills">
         <span class="pill ${healthClass(iface.state)}">${healthLabel(iface.state)}</span>
         <span class="pill ${dutyClass}">${duty}</span>
+        ${cellular}
       </div>
     </div>
     ${sparkline(iface.samples)}
     <div class="metrics">
-      <div class="metric"><span>Now</span><strong>${fmtLatency(iface)}</strong></div>
-      <div class="metric"><span>Average</span><strong>${iface.avg_latency || "—"}</strong></div>
-      <div class="metric"><span>p95</span><strong>${iface.p95_latency || "—"}</strong></div>
-      <div class="metric"><span>Loss</span><strong>${Number(iface.loss_pct || 0).toFixed(1)}%</strong></div>
+      <div class="metric"><span>${t("now")}</span><strong>${ltr(fmtLatency(iface))}</strong></div>
+      <div class="metric"><span>${t("average")}</span><strong>${ltr(iface.avg_latency || "—")}</strong></div>
+      <div class="metric"><span>${t("p95")}</span><strong>${ltr(iface.p95_latency || "—")}</strong></div>
+      <div class="metric"><span>${t("loss")}</span><strong>${ltr(Number(iface.loss_pct || 0).toFixed(1) + "%")}</strong></div>
+    </div>
+    <div class="usage-inline ${iface.cellular ? "is-cellular" : ""}">
+      <span>${t("rx")} ${ltr(formatBytes(iface.rx_bytes))}</span>
+      <span>${t("tx")} ${ltr(formatBytes(iface.tx_bytes))}</span>
+      <strong>${t("total")} ${ltr(formatBytes(iface.total_bytes))}</strong>
     </div>
   </article>`;
 }
 
+function renderUsage(st) {
+  const ifaces = st.interfaces || [];
+  if (els.usageResetAt) {
+    const when = st.usage && st.usage.reset_at ? formatWhen(st.usage.reset_at) : "—";
+    els.usageResetAt.innerHTML = t("sinceReset") + " · " + ltr(when);
+  }
+  if (!els.usageGrid) return;
+  els.usageGrid.innerHTML = ifaces.map((iface) => {
+    const role = iface.role === "backup" ? t("backup") : t("primary");
+    return `<article class="usage-tile ${iface.cellular ? "is-cellular" : ""}">
+      <div class="usage-tile-head"><strong>${role}</strong><span>${ltr(iface.name)}</span></div>
+      <div class="usage-tile-total">${ltr(formatBytes(iface.total_bytes))}</div>
+      <div class="muted">${t("rx")} ${ltr(formatBytes(iface.rx_bytes))} · ${t("tx")} ${ltr(formatBytes(iface.tx_bytes))}</div>
+    </article>`;
+  }).join("");
+}
+
 function renderHistory(events) {
   if (!events || events.length === 0) {
-    els.history.innerHTML = `<li class="empty">No switches yet. Failover events will land here.</li>`;
+    els.history.innerHTML = `<li class="empty">${t("noSwitches")}</li>`;
     return;
   }
   els.history.innerHTML = events
     .slice()
     .reverse()
     .map((ev) => {
-      const when = new Date(ev.time).toLocaleString();
+      const when = formatWhen(ev.time);
       const p = ev.primary || {};
       const b = ev.backup || {};
+      const mode = ev.mode === "test" ? t("testMode") : (ev.mode || "");
       return `<li class="event">
         <span class="dot"></span>
         <div>
-          <h3>${ev.from} → ${ev.to}</h3>
-          <p>${when} · ${ev.reason || "switch"} · ${ev.mode || ""}</p>
+          <h3>${ltr(ev.from + " → " + ev.to)}</h3>
+          <p>${ltr(when)} · ${escapeHtml(ev.reason || "switch")} · ${escapeHtml(mode)}</p>
           <div class="snap">
-            <span class="pill ${healthClass(p.state)}">Primary ${healthLabel(p.state)}</span>
-            <span class="pill ${healthClass(b.state)}">Backup ${healthLabel(b.state)}</span>
-            <span class="pill">loss ${Number(p.loss_pct || 0).toFixed(1)}% / ${Number(b.loss_pct || 0).toFixed(1)}%</span>
+            <span class="pill ${healthClass(p.state)}">${t("primary")} ${healthLabel(p.state)}</span>
+            <span class="pill ${healthClass(b.state)}">${t("backup")} ${healthLabel(b.state)}</span>
+            <span class="pill">${t("loss")} ${ltr(Number(p.loss_pct || 0).toFixed(1) + "% / " + Number(b.loss_pct || 0).toFixed(1) + "%")}</span>
           </div>
         </div>
       </li>`;
@@ -204,30 +606,47 @@ function renderHistory(events) {
 function render(snapshot) {
   state.snapshot = snapshot;
   const st = snapshot.status || {};
-  const role = st.active_role === "backup" ? "Backup" : "Primary";
+  const role = st.active_role === "backup" ? t("backup") : t("primary");
   els.role.textContent = role;
-  els.iface.textContent = st.active || "—";
-  const manual = (st.mode || "").toLowerCase() === "manual";
-  els.mode.textContent = manual ? "Manual Override" : "Auto";
-  els.mode.className = "pill " + (manual ? "pill-degraded" : "pill-active");
-  els.uptime.textContent = "Uptime " + (st.uptime || "—");
+  els.iface.innerHTML = ltr(st.active || "—");
+  const mode = (st.mode || "").toLowerCase();
+  if (mode === "manual") {
+    els.mode.textContent = t("manual");
+    els.mode.className = "pill pill-degraded";
+  } else if (mode === "test") {
+    els.mode.textContent = t("testMode");
+    els.mode.className = "pill pill-degraded";
+  } else {
+    els.mode.textContent = t("auto");
+    els.mode.className = "pill pill-active";
+  }
+  els.uptime.innerHTML = t("uptime") + " " + ltr(st.uptime || "—");
   if (els.autoDHCP && document.activeElement !== els.autoDHCP) {
     els.autoDHCP.checked = !!st.auto_dhcp;
   }
+  if (els.testFailover) {
+    const running = st.failover_test && st.failover_test.running;
+    els.testFailover.disabled = !!running;
+    els.testFailover.textContent = running ? t("testingFailover") : t("testFailover");
+  }
   renderSaver(st);
+  renderCap(st);
+  renderThresholds(st);
+  renderAuth(st);
+  renderUsage(st);
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active)).join("");
   renderHistory(snapshot.history || []);
 }
 
 function setLive(kind) {
   if (kind === "sse") {
-    els.live.textContent = "Live";
+    els.live.textContent = t("live");
     els.live.className = "pill pill-live";
   } else if (kind === "poll") {
-    els.live.textContent = "Polling";
+    els.live.textContent = t("polling");
     els.live.className = "pill pill-poll";
   } else {
-    els.live.textContent = "Connecting";
+    els.live.textContent = t("connecting");
     els.live.className = "pill";
   }
 }
@@ -245,7 +664,9 @@ function setSwitch(input, on) {
   if (!input) return;
   input.checked = !!on;
   const label = input.parentElement && input.parentElement.querySelector("span:last-child");
-  if (label) label.textContent = on ? "On" : "Off";
+  if (label && label !== input.nextElementSibling) label.textContent = on ? t("on") : t("off");
+  const sib = input.parentElement && input.parentElement.querySelector("span:not(.switch-ui)");
+  if (sib) sib.textContent = on ? t("on") : t("off");
 }
 
 function channelStatus(channel, ok, msg) {
@@ -395,9 +816,9 @@ function bindNotifications() {
     expand.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
-  document.querySelectorAll(".channel-tabs .tab").forEach((tab) => {
+  document.querySelectorAll(".channel-tabs .tab[data-channel]").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".channel-tabs .tab").forEach((t) => t.classList.toggle("is-active", t === tab));
+      document.querySelectorAll(".channel-tabs .tab[data-channel]").forEach((item) => item.classList.toggle("is-active", item === tab));
       document.querySelectorAll("[data-channel-panel]").forEach((panel) => {
         panel.classList.toggle("is-active", panel.dataset.channelPanel === tab.dataset.channel);
       });
@@ -408,7 +829,7 @@ function bindNotifications() {
     const on = ev.target.checked;
     setSwitch(ev.target, on);
     try {
-      await saveNotifications({ enabled: on }, on ? "Notifications unmuted" : "Notifications muted");
+      await saveNotifications({ enabled: on }, on ? t("notificationsUnmuted") : t("notificationsMuted"));
     } catch (err) {
       setSwitch(ev.target, !on);
       if (err.message !== "auth") toast(err.message);
@@ -422,7 +843,7 @@ function bindNotifications() {
         events[item.dataset.event] = item.checked;
       });
       try {
-        await saveNotifications({ events }, "Event triggers saved");
+        await saveNotifications({ events }, t("eventsSaved"));
       } catch (err) {
         if (err.message !== "auth") toast(err.message);
         loadNotifications();
@@ -436,7 +857,7 @@ function bindNotifications() {
       setSwitch(toggle, toggle.checked);
       try {
         const body = channelPayload(channel);
-        await saveNotifications(body, channel + " " + (toggle.checked ? "enabled" : "disabled"));
+        await saveNotifications(body, channel + " " + (toggle.checked ? t("enabled") : t("disabled")));
       } catch (err) {
         setSwitch(toggle, !toggle.checked);
         channelStatus(channel, false, err.message);
@@ -450,8 +871,8 @@ function bindNotifications() {
       const channel = btn.dataset.save;
       btn.disabled = true;
       try {
-        await saveNotifications(channelPayload(channel), channel + " settings saved");
-        channelStatus(channel, true, "Saved");
+        await saveNotifications(channelPayload(channel), channel + " " + t("saved"));
+        channelStatus(channel, true, t("saved"));
       } catch (err) {
         channelStatus(channel, false, err.message);
         if (err.message !== "auth") toast(err.message);
@@ -465,7 +886,7 @@ function bindNotifications() {
     btn.addEventListener("click", async () => {
       const channel = btn.dataset.test;
       btn.disabled = true;
-      channelStatus(channel, true, "Sending test…");
+      channelStatus(channel, true, t("sendingTest"));
       try {
         await saveNotifications(channelPayload(channel));
         const res = await api("/api/v1/notifications/test", {
@@ -475,11 +896,11 @@ function bindNotifications() {
         });
         const result = (res.results || [])[0] || {};
         if (result.ok) {
-          channelStatus(channel, true, "Test notification sent");
-          toast(channel + " test sent");
+          channelStatus(channel, true, t("testSent"));
+          toast(channel + " " + t("testSent"));
         } else {
-          channelStatus(channel, false, result.error || "Test failed");
-          toast(result.error || "Test failed");
+          channelStatus(channel, false, result.error || t("testFailed"));
+          toast(result.error || t("testFailed"));
         }
       } catch (err) {
         channelStatus(channel, false, err.message);
@@ -499,8 +920,8 @@ function bindNotifications() {
       if (channel === "ntfy") body.ntfy = { token: "__clear__" };
       if (channel === "webhook") body.webhook = { url: "__clear__" };
       try {
-        await saveNotifications(body, "Saved secret cleared");
-        channelStatus(channel, true, "Cleared");
+        await saveNotifications(body, t("secretCleared"));
+        channelStatus(channel, true, t("cleared"));
       } catch (err) {
         channelStatus(channel, false, err.message);
         if (err.message !== "auth") toast(err.message);
@@ -558,14 +979,14 @@ async function doAction(action) {
   try {
     if (action === "auto") {
       await api("/api/v1/auto", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      toast("Returned to automatic failover");
+      toast(t("returnedAuto"));
     } else {
       await api("/api/v1/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target: action }),
       });
-      toast(action === "backup" ? "Switched to backup" : "Switched to primary");
+      toast(action === "backup" ? t("switchedBackup") : t("switchedPrimary"));
     }
     await refresh();
   } catch (err) {
@@ -579,6 +1000,9 @@ els.theme.addEventListener("click", cycleTheme);
 document.querySelectorAll("[data-action]").forEach((btn) => {
   btn.addEventListener("click", () => doAction(btn.dataset.action));
 });
+document.querySelectorAll(".lang-btn").forEach((btn) => {
+  btn.addEventListener("click", () => setLanguage(btn.dataset.lang));
+});
 
 if (els.autoDHCP) {
   els.autoDHCP.addEventListener("change", async () => {
@@ -590,7 +1014,7 @@ if (els.autoDHCP) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled }),
       });
-      toast(enabled ? "Auto-DHCP enabled" : "Auto-DHCP disabled");
+      toast(enabled ? t("autoDhcpOn") : t("autoDhcpOff"));
       await refresh();
     } catch (err) {
       els.autoDHCP.checked = !enabled;
@@ -620,7 +1044,7 @@ function selectedSaverIfaces() {
 function renderSaver(st) {
   const cfg = saverConfig(st || {});
   if (els.saverPill) {
-    els.saverPill.textContent = cfg.enabled ? "On" : "Off";
+    els.saverPill.textContent = cfg.enabled ? t("on") : t("off");
     els.saverPill.className = "pill " + (cfg.enabled ? "pill-active" : "pill-standby");
   }
   if (state.saverDirty) return;
@@ -630,19 +1054,23 @@ function renderSaver(st) {
   if (els.saverInterval && document.activeElement !== els.saverInterval) {
     els.saverInterval.value = String(cfg.interval);
   }
-  if (!els.saverIfaces) return;
+  fillIfacePicks(els.saverIfaces, st, cfg.interfaces);
+}
+
+function fillIfacePicks(root, st, selectedList) {
+  if (!root) return;
   const names = [];
   (st.interfaces || []).forEach((iface) => {
     if (iface && iface.name && !names.includes(iface.name)) names.push(iface.name);
   });
-  cfg.interfaces.forEach((name) => {
+  (selectedList || []).forEach((name) => {
     if (name && !names.includes(name)) names.push(name);
   });
-  const selected = new Set(cfg.interfaces);
+  const selected = new Set(selectedList || []);
   const active = st.active || "";
-  els.saverIfaces.innerHTML = names.map((name) => {
+  root.innerHTML = names.map((name) => {
     const checked = selected.has(name) ? " checked" : "";
-    const note = name === active ? " · active" : "";
+    const note = name === active ? " · " + t("activeNote") : "";
     return `<label class="iface-pick"><input type="checkbox" value="${name}"${checked}> ${name}${note}</label>`;
   }).join("");
 }
@@ -678,7 +1106,7 @@ function bindSaver() {
     els.saverApply.addEventListener("click", async () => {
       const interval = Number(els.saverInterval && els.saverInterval.value);
       if (!Number.isInteger(interval) || interval < 5 || interval > 300) {
-        saverStatus(false, "Interval must be a whole number from 5 to 300 seconds");
+        saverStatus(false, t("intervalInvalid"));
         return;
       }
       els.saverApply.disabled = true;
@@ -694,8 +1122,8 @@ function bindSaver() {
         });
         state.saverDirty = false;
         renderSaver(st);
-        saverStatus(true, "Cellular Saver settings saved");
-        toast("Cellular Saver settings saved");
+        saverStatus(true, t("saverSaved"));
+        toast(t("saverSaved"));
         await refresh();
       } catch (err) {
         saverStatus(false, err.message);
@@ -707,16 +1135,427 @@ function bindSaver() {
   }
 }
 
+function renderCap(st) {
+  const cap = (st && st.data_cap) || {};
+  if (els.capPill) {
+    els.capPill.textContent = cap.reached ? t("capReached") : (cap.enabled ? t("on") : t("off"));
+    els.capPill.className = "pill " + (cap.reached ? "pill-degraded" : (cap.enabled ? "pill-active" : "pill-standby"));
+  }
+  if (els.capProgress) {
+    if (cap.enabled) {
+      els.capProgress.innerHTML = t("capUsed") + " " + ltr(formatBytes(cap.used_bytes) + " / " + formatBytes(cap.limit_bytes) + " · " + Number(cap.used_percent || 0).toFixed(1) + "%");
+    } else {
+      els.capProgress.textContent = "";
+    }
+  }
+  if (els.capOverride) els.capOverride.hidden = !(cap.reached && cap.action === "pause_failover" && !cap.override);
+  if (state.capDirty) return;
+  if (els.capEnabled && document.activeElement !== els.capEnabled) els.capEnabled.checked = !!cap.enabled;
+  if (els.capValue && document.activeElement !== els.capValue) els.capValue.value = cap.limit_value || 20;
+  if (els.capUnit && document.activeElement !== els.capUnit) els.capUnit.value = cap.limit_unit || "GB";
+  if (els.capAction && document.activeElement !== els.capAction) els.capAction.value = cap.action || "alert_only";
+  fillIfacePicks(els.capIfaces, st || {}, cap.interfaces || []);
+}
+
+function bindCap() {
+  if (!els.capExpand || !els.capBody) return;
+  els.capExpand.addEventListener("click", () => {
+    const open = els.capBody.hidden;
+    els.capBody.hidden = !open;
+    els.capExpand.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  const markDirty = () => { state.capDirty = true; };
+  [els.capEnabled, els.capValue, els.capUnit, els.capAction, els.capIfaces].forEach((el) => {
+    if (el) el.addEventListener("change", markDirty);
+  });
+  if (els.capApply) {
+    els.capApply.addEventListener("click", async () => {
+      els.capApply.disabled = true;
+      try {
+        const st = await api("/api/v1/data-cap", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: !!(els.capEnabled && els.capEnabled.checked),
+            limit_value: Number(els.capValue && els.capValue.value),
+            limit_unit: (els.capUnit && els.capUnit.value) || "GB",
+            interfaces: Array.from(document.querySelectorAll("#cap-ifaces input[type=checkbox]:checked")).map((box) => box.value),
+            action: (els.capAction && els.capAction.value) || "alert_only",
+          }),
+        });
+        state.capDirty = false;
+        renderCap(st);
+        if (els.capStatus) {
+          els.capStatus.hidden = false;
+          els.capStatus.textContent = t("capSaved");
+          els.capStatus.className = "channel-status ok";
+        }
+        toast(t("capSaved"));
+        await refresh();
+      } catch (err) {
+        if (els.capStatus) {
+          els.capStatus.hidden = false;
+          els.capStatus.textContent = err.message;
+          els.capStatus.className = "channel-status bad";
+        }
+        if (err.message !== "auth") toast(err.message);
+      } finally {
+        els.capApply.disabled = false;
+      }
+    });
+  }
+  if (els.capOverride) {
+    els.capOverride.addEventListener("click", async () => {
+      try {
+        await api("/api/v1/data-cap", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ override: true }),
+        });
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  }
+}
+
+function renderThresholds(st) {
+  const th = (st && st.thresholds) || {};
+  if (state.thDirty) return;
+  const set = (id, value) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el && value != null && value !== "") el.value = value;
+  };
+  set("th-latency", th.latency_threshold_ms);
+  set("th-loss", th.packet_loss_threshold);
+  set("th-interval", th.probe_interval);
+  set("th-cooldown", th.cooldown);
+  set("th-recovery", th.recovery_window);
+}
+
+function renderAuth(st) {
+  const enabled = !!(st && ((st.auth && st.auth.enabled) || st.web_auth));
+  state.authRequired = enabled;
+  const pill = document.getElementById("auth-pill");
+  if (pill) {
+    pill.textContent = enabled ? t("on") : t("off");
+    pill.className = "pill " + (enabled ? "pill-active" : "pill-standby");
+  }
+  const currentWrap = document.getElementById("auth-current-wrap");
+  if (currentWrap) currentWrap.hidden = !enabled;
+  const enableBtn = document.getElementById("auth-enable");
+  const changeBtn = document.getElementById("auth-change");
+  const disableBtn = document.getElementById("auth-disable");
+  if (enableBtn) enableBtn.hidden = enabled;
+  if (changeBtn) changeBtn.hidden = !enabled;
+  if (disableBtn) disableBtn.hidden = !enabled;
+  if (els.logout) els.logout.hidden = !enabled;
+}
+
+function bindAdvanced() {
+  if (els.advancedExpand && els.advancedBody) {
+    els.advancedExpand.addEventListener("click", () => {
+      const open = els.advancedBody.hidden;
+      els.advancedBody.hidden = !open;
+      els.advancedExpand.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  ["th-latency", "th-loss", "th-interval", "th-cooldown", "th-recovery"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", () => { state.thDirty = true; });
+  });
+  const apply = document.getElementById("th-apply");
+  if (apply) {
+    apply.addEventListener("click", async () => {
+      apply.disabled = true;
+      try {
+        await api("/api/v1/thresholds", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            latency_threshold_ms: Number(document.getElementById("th-latency").value),
+            packet_loss_threshold: Number(document.getElementById("th-loss").value),
+            probe_interval: document.getElementById("th-interval").value.trim(),
+            cooldown: document.getElementById("th-cooldown").value.trim(),
+            recovery_window: document.getElementById("th-recovery").value.trim(),
+          }),
+        });
+        state.thDirty = false;
+        const status = document.getElementById("th-status");
+        if (status) {
+          status.hidden = false;
+          status.textContent = t("thresholdsSaved");
+          status.className = "channel-status ok";
+        }
+        toast(t("thresholdsSaved"));
+        await refresh();
+      } catch (err) {
+        const status = document.getElementById("th-status");
+        if (status) {
+          status.hidden = false;
+          status.textContent = err.message;
+          status.className = "channel-status bad";
+        }
+        if (err.message !== "auth") toast(err.message);
+      } finally {
+        apply.disabled = false;
+      }
+    });
+  }
+
+  async function authAction(action, okMsg) {
+    const status = document.getElementById("auth-status");
+    try {
+      await api("/api/v1/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          password: document.getElementById("auth-password").value,
+          current_password: document.getElementById("auth-current").value,
+        }),
+      });
+      document.getElementById("auth-password").value = "";
+      document.getElementById("auth-current").value = "";
+      if (status) {
+        status.hidden = false;
+        status.textContent = okMsg;
+        status.className = "channel-status ok";
+      }
+      toast(okMsg);
+      await refresh();
+    } catch (err) {
+      if (status) {
+        status.hidden = false;
+        status.textContent = err.message;
+        status.className = "channel-status bad";
+      }
+      if (err.message !== "auth") toast(err.message);
+    }
+  }
+  const enableBtn = document.getElementById("auth-enable");
+  const changeBtn = document.getElementById("auth-change");
+  const disableBtn = document.getElementById("auth-disable");
+  if (enableBtn) enableBtn.addEventListener("click", () => authAction("enable", t("passwordEnabled")));
+  if (changeBtn) changeBtn.addEventListener("click", () => authAction("change", t("passwordChanged")));
+  if (disableBtn) disableBtn.addEventListener("click", () => authAction("disable", t("passwordDisabled")));
+}
+
+async function loadMetrics() {
+  try {
+    state.metrics = await api("/api/v1/metrics?range=" + encodeURIComponent(state.metricsRange));
+    drawChart();
+  } catch (err) {
+    if (err.message !== "auth") toast(err.message);
+  }
+}
+
+function chartColors() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  return {
+    primary: dark ? "#5eead4" : "#0f766e",
+    backup: dark ? "#fbbf24" : "#c47b12",
+    loss: dark ? "#fb7185" : "#d14343",
+    grid: dark ? "rgba(255,255,255,0.08)" : "rgba(18,40,56,0.08)",
+    ink: dark ? "#93a4b5" : "#5b6b78",
+  };
+}
+
+function drawChart() {
+  const canvas = els.chart;
+  if (!canvas) return;
+  const data = state.metrics;
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 960;
+  const cssH = canvas.clientHeight || 280;
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  const colors = chartColors();
+  const pad = { l: 52, r: 44, t: 16, b: 36 };
+  const w = cssW - pad.l - pad.r;
+  const h = cssH - pad.t - pad.b;
+  ctx.strokeStyle = colors.grid;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (h * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(pad.l + w, y);
+    ctx.stroke();
+  }
+  if (!data || !data.interfaces || !data.interfaces.length) return;
+  const series = data.interfaces;
+  let maxLat = 20;
+  series.forEach((s) => (s.points || []).forEach((p) => {
+    if (p.avg_latency_ms > maxLat) maxLat = p.avg_latency_ms;
+  }));
+  maxLat = Math.ceil(maxLat * 1.15);
+  const points0 = (series[0] && series[0].points) || [];
+  const n = Math.max(1, points0.length - 1);
+  const xAt = (i, len) => pad.l + (len <= 1 ? w / 2 : (i / (len - 1)) * w);
+  const yLat = (v) => pad.t + h - (Math.max(0, v) / maxLat) * h;
+  const yLoss = (v) => pad.t + h - (Math.max(0, Math.min(100, v)) / 100) * h;
+
+  series.forEach((s, idx) => {
+    const pts = s.points || [];
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = xAt(i, pts.length);
+      const y = yLat(p.avg_latency_ms);
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    ctx.strokeStyle = idx === 0 ? colors.primary : colors.backup;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = xAt(i, pts.length);
+      const y = yLoss(p.loss_pct);
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    ctx.strokeStyle = colors.loss;
+    ctx.globalAlpha = idx === 0 ? 0.35 : 0.8;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  });
+
+  ctx.fillStyle = colors.ink;
+  ctx.font = "12px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("0", 8, pad.t + h);
+  ctx.fillText(String(maxLat) + " ms", 8, pad.t + 10);
+  ctx.textAlign = "right";
+  ctx.fillText("100%", cssW - 8, pad.t + 10);
+  ctx.textAlign = "left";
+  if (points0.length) {
+    const first = new Date(points0[0].time);
+    const last = new Date(points0[points0.length - 1].time);
+    const axisOpts = state.metricsRange === "7d"
+      ? { month: "short", day: "numeric" }
+      : { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
+    const left = first.toLocaleString([], axisOpts);
+    const right = last.toLocaleString([], axisOpts);
+    ctx.fillText(left, pad.l, cssH - 8);
+    ctx.textAlign = "right";
+    ctx.fillText(right, pad.l + w, cssH - 8);
+    ctx.textAlign = "left";
+  }
+
+  if (els.chartLegend) {
+    els.chartLegend.innerHTML = series.map((s, idx) => {
+      const role = s.role === "backup" ? t("backup") : t("primary");
+      const color = idx === 0 ? colors.primary : colors.backup;
+      return `<span><i style="background:${color}"></i>${role} ${s.name} · ${t("latencyMs")}</span>`;
+    }).join("") + `<span><i class="dash"></i>${t("lossPct")}</span>`;
+  }
+
+  canvas._chart = { pad, w, h, series, maxLat, xAt, yLat };
+}
+
+function bindChart() {
+  document.querySelectorAll("[data-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.metricsRange = btn.dataset.range;
+      document.querySelectorAll("[data-range]").forEach((item) => item.classList.toggle("is-active", item === btn));
+      loadMetrics();
+    });
+  });
+  if (!els.chart) return;
+  const move = (ev) => {
+    const meta = els.chart._chart;
+    if (!meta || !state.metrics) return;
+    const rect = els.chart.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const pts = (meta.series[0] && meta.series[0].points) || [];
+    if (!pts.length) return;
+    let idx = Math.round(((x - meta.pad.l) / meta.w) * (pts.length - 1));
+    idx = Math.max(0, Math.min(pts.length - 1, idx));
+    const when = formatWhen(pts[idx].time);
+    const lines = meta.series.map((s) => {
+      const p = (s.points || [])[idx] || {};
+      const role = s.role === "backup" ? t("backup") : t("primary");
+      return `${role} ${ltr(s.name)}: ${ltr(Number(p.avg_latency_ms || 0).toFixed(1) + " ms")} · ${ltr(Number(p.loss_pct || 0).toFixed(1) + "%")}`;
+    });
+    els.chartTip.hidden = false;
+    els.chartTip.innerHTML = `<strong>${ltr(when)}</strong><br>${lines.join("<br>")}`;
+    const left = Math.min(rect.width - 220, Math.max(8, x + 12));
+    els.chartTip.style.left = left + "px";
+    els.chartTip.style.top = "18px";
+  };
+  els.chart.addEventListener("mousemove", move);
+  els.chart.addEventListener("mouseleave", () => { els.chartTip.hidden = true; });
+  window.addEventListener("resize", () => drawChart());
+}
+
+if (els.usageReset) {
+  els.usageReset.addEventListener("click", async () => {
+    els.usageReset.disabled = true;
+    try {
+      await api("/api/v1/usage/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      toast(t("usageResetDone"));
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    } finally {
+      els.usageReset.disabled = false;
+    }
+  });
+}
+
+if (els.testFailover) {
+  els.testFailover.addEventListener("click", async () => {
+    els.testFailover.disabled = true;
+    try {
+      await api("/api/v1/failover/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ duration_seconds: 15 }),
+      });
+      toast(t("testStarted"));
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+      els.testFailover.disabled = false;
+    }
+  });
+}
+
+if (els.logout) {
+  els.logout.addEventListener("click", async () => {
+    try {
+      await fetch("/api/v1/logout", { method: "POST", credentials: "same-origin" });
+    } catch (_) {}
+    state.secret = "";
+    sessionStorage.removeItem("netshift.secret");
+    if (state.source) state.source.close();
+    showLogin();
+  });
+}
+
 els.loginForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  state.secret = els.loginPassword.value;
-  sessionStorage.setItem("netshift.secret", state.secret);
+  const password = els.loginPassword.value;
   els.loginError.hidden = true;
   try {
-    await api("/api/v1/status");
+    const res = await fetch("/api/v1/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) throw new Error("auth");
+    state.secret = password;
+    sessionStorage.setItem("netshift.secret", state.secret);
     hideLogin();
     startSSE();
     loadNotifications();
+    loadMetrics();
   } catch (_) {
     els.loginError.hidden = false;
   }
@@ -726,11 +1565,29 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (state.theme === "system") applyTheme();
 });
 
-applyTheme();
-bindNotifications();
-bindSaver();
-startSSE();
-loadNotifications();
+async function boot() {
+  applyTheme();
+  applyLanguage();
+  bindNotifications();
+  bindSaver();
+  bindCap();
+  bindAdvanced();
+  bindChart();
+  try {
+    const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
+    state.authRequired = !!auth.required;
+    if (auth.required && !auth.authenticated && !state.secret) {
+      showLogin();
+      return;
+    }
+  } catch (_) {}
+  startSSE();
+  loadNotifications();
+  loadMetrics();
+  setInterval(() => loadMetrics().catch(() => {}), 30000);
+}
+
+boot();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

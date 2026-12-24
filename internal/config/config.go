@@ -16,6 +16,7 @@ const (
 	DefaultSocket        = "/run/netshift/netshift.sock"
 	DefaultHistoryPath   = "/var/lib/netshift/history.jsonl"
 	DefaultStatePath     = "/var/lib/netshift/state.json"
+	DefaultMetricsPath   = "/var/lib/netshift/metrics.json"
 	DefaultActiveMetric  = 100
 	DefaultStandbyMetric = 500
 	DefaultWebListen     = "127.0.0.1:8080"

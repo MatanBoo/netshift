@@ -1,4 +1,4 @@
-const CACHE = "netshift-shell-v6";
+const CACHE = "netshift-shell-v9";
 const SHELL = [
   "/",
   "/index.html",

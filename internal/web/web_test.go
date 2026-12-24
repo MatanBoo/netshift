@@ -61,6 +61,20 @@ func (f *fakeCtrl) UpdateEcoStandby(req api.EcoStandbyRequest) error {
 	return nil
 }
 func (f *fakeCtrl) History(limit int) any { return f.history }
+func (f *fakeCtrl) ResetUsage() error     { return nil }
+func (f *fakeCtrl) Metrics(rangeName string) (api.MetricsResponse, error) {
+	if rangeName == "" {
+		rangeName = "24h"
+	}
+	return api.MetricsResponse{Range: rangeName, Interval: "1m"}, nil
+}
+func (f *fakeCtrl) TestFailover(duration time.Duration) error { return nil }
+func (f *fakeCtrl) UpdateDataCap(req api.DataCapRequest) error {
+	return nil
+}
+func (f *fakeCtrl) UpdateThresholds(req api.ThresholdsRequest) error {
+	return nil
+}
 
 func testHandler(cfg config.WebConfig) (http.Handler, *fakeCtrl) {
 	ctrl := &fakeCtrl{
@@ -103,6 +117,15 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			}
 			if !bytes.Contains(body, []byte("Notifications")) {
 				t.Fatal("dashboard should include the Notifications card")
+			}
+			if !bytes.Contains(body, []byte("Test Failover")) {
+				t.Fatal("dashboard should include the Test Failover button")
+			}
+			if !bytes.Contains(body, []byte("Cellular Data Cap")) {
+				t.Fatal("dashboard should include the Cellular Data Cap section")
+			}
+			if !bytes.Contains(body, []byte("עברית")) {
+				t.Fatal("dashboard should include the Hebrew language switcher")
 			}
 		}
 	}

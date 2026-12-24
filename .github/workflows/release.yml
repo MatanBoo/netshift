@@ -92,6 +92,17 @@ jobs:
         working-directory: dist/release
         run: |
           set -eu
+          # GitHub Release uploads rewrite "~" in asset names. Keep checksums.txt
+          # aligned with the published .deb/.rpm filenames on prerelease tags.
+          for f in *.deb *.rpm; do
+            [ -e "$f" ] || continue
+            case "$f" in
+              *~*)
+                nf=$(printf '%s' "$f" | tr '~' '.')
+                mv "$f" "$nf"
+                ;;
+            esac
+          done
           sha256sum -- * > checksums.txt
           cat checksums.txt
           ls -l

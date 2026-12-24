@@ -41,9 +41,20 @@ type NotificationController interface {
 func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux := http.NewServeMux()
 	apiMux := http.NewServeMux()
+	auth := resolveAuth(ctrl, cfg)
 	registerAPI(apiMux, ctrl)
 
-	protected := Auth(cfg, apiMux)
+	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleLogin(w, r, auth)
+	}))
+	mux.HandleFunc("/api/v1/auth-status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		handleAuthStatus(w, r, auth)
+	}))
+	mux.HandleFunc("/api/v1/logout", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleLogout(w, r, auth)
+	}))
+
+	protected := AuthLive(auth, apiMux)
 	mux.Handle("/api/", protected)
 	mux.Handle("/v1/", protected)
 	mux.Handle("/healthz", apiMux)
@@ -99,9 +110,49 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/api/v1/events", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
 		handleEvents(w, r, ctrl)
 	}))
-	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	mux.HandleFunc("/api/v1/usage/reset", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		if err := ctrl.ResetUsage(); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
 	}))
+	mux.HandleFunc("/v1/usage/reset", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		if err := ctrl.ResetUsage(); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	}))
+	mux.HandleFunc("/api/v1/metrics", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		handleMetrics(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/metrics", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		handleMetrics(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/failover/test", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleFailoverTest(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/failover/test", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleFailoverTest(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/data-cap", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleDataCap(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/data-cap", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleDataCap(w, r, ctrl)
+	}))
+	mux.HandleFunc("/api/v1/thresholds", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleThresholds(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/thresholds", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleThresholds(w, r, ctrl)
+	}))
+	if live, ok := ctrl.(LiveAuth); ok {
+		mux.HandleFunc("/api/v1/auth", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+			handleAuthUpdate(w, r, live)
+		}))
+	}
 	if nctrl, ok := ctrl.(NotificationController); ok {
 		mux.HandleFunc("/api/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
@@ -199,6 +250,62 @@ func handleAutoDHCP(w http.ResponseWriter, r *http.Request, ctrl api.Controller)
 		return
 	}
 	if err := ctrl.SetAutoDHCP(*req.Enabled); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleMetrics(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	got, err := ctrl.Metrics(r.URL.Query().Get("range"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, got)
+}
+
+func handleFailoverTest(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	var req api.FailoverTestRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	dur := time.Duration(req.DurationSeconds) * time.Second
+	if err := ctrl.TestFailover(dur); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleDataCap(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	var req api.DataCapRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if !req.HasUpdate() {
+		writeError(w, http.StatusBadRequest, "enabled, limit_value, limit_unit, interfaces, action, or override is required")
+		return
+	}
+	if err := ctrl.UpdateDataCap(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleThresholds(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	var req api.ThresholdsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if !req.HasUpdate() {
+		writeError(w, http.StatusBadRequest, "at least one threshold field is required")
+		return
+	}
+	if err := ctrl.UpdateThresholds(req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
