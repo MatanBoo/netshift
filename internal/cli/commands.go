@@ -54,6 +54,11 @@ var cliValueFlags = map[string]bool{
 	"-user-key": true, "--user-key": true,
 	"-app-token": true, "--app-token": true,
 	"-clear": true, "--clear": true,
+	"-allow-metered": true, "--allow-metered": true,
+	"-weight": true, "--weight": true,
+	"-weights": true, "--weights": true,
+	"-overflow-mbps": true, "--overflow-mbps": true,
+	"-overflow-latency-ms": true, "--overflow-latency-ms": true,
 }
 
 func cmdCellularSaver(args []string) int {
@@ -1192,6 +1197,190 @@ func setNMMode(sock, mode string, asJSON bool) int {
 	}
 	printNetworkManager(st.NetworkManager)
 	return 0
+}
+
+type weightFlag map[string]int
+
+func (w *weightFlag) String() string {
+	if w == nil || len(*w) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(*w))
+	for name, weight := range *w {
+		parts = append(parts, fmt.Sprintf("%s=%d", name, weight))
+	}
+	return strings.Join(parts, ",")
+}
+
+func (w *weightFlag) Set(raw string) error {
+	if *w == nil {
+		*w = map[string]int{}
+	}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(part, "=")
+		if !ok {
+			return fmt.Errorf("weight must be iface=N")
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 1 {
+			return fmt.Errorf("weight for %s must be an integer >= 1", name)
+		}
+		(*w)[strings.TrimSpace(name)] = n
+	}
+	return nil
+}
+
+func cmdBalance(args []string) int {
+	fs := flag.NewFlagSet("balance", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	allowMetered := fs.String("allow-metered", "", "on or off")
+	overflowMbps := fs.Float64("overflow-mbps", 0, "auto overflow throughput threshold")
+	overflowLatency := fs.Float64("overflow-latency-ms", 0, "auto overflow latency threshold")
+	cooldown := fs.Int("cooldown", 0, "auto overflow cooldown seconds")
+	weights := weightFlag{}
+	fs.Var(&weights, "weight", "interface weight as iface=N (repeatable)")
+	fs.Var(&weights, "weights", "comma-separated iface=N weights")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+
+	mode := ""
+	if len(positionals) > 0 {
+		switch strings.ToLower(positionals[0]) {
+		case "status":
+		case "set":
+			if len(positionals) < 2 {
+				fmt.Fprintln(os.Stderr, "usage: netshift balance set <off|auto|on>")
+				return 2
+			}
+			mode = positionals[1]
+		case "off", "auto", "on":
+			mode = positionals[0]
+		default:
+			fmt.Fprintln(os.Stderr, "usage: netshift balance [status|set <off|auto|on>|off|auto|on]")
+			return 2
+		}
+	}
+
+	req := api.LoadBalanceRequest{}
+	if mode != "" {
+		normalized := strings.ToLower(strings.TrimSpace(mode))
+		if normalized != "off" && normalized != "auto" && normalized != "on" {
+			fmt.Fprintln(os.Stderr, "mode must be off, auto, or on")
+			return 2
+		}
+		req.Mode = &normalized
+	}
+	if strings.TrimSpace(*allowMetered) != "" {
+		enabled, ok := parseOnOff(*allowMetered)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "allow-metered must be on or off")
+			return 2
+		}
+		req.AllowMetered = &enabled
+	}
+	if flagWasSet(fs, "overflow-mbps") {
+		if *overflowMbps <= 0 {
+			fmt.Fprintln(os.Stderr, "overflow-mbps must be > 0")
+			return 2
+		}
+		req.OverflowMbps = overflowMbps
+	}
+	if flagWasSet(fs, "overflow-latency-ms") {
+		if *overflowLatency <= 0 {
+			fmt.Fprintln(os.Stderr, "overflow-latency-ms must be > 0")
+			return 2
+		}
+		req.OverflowLatencyMs = overflowLatency
+	}
+	if flagWasSet(fs, "cooldown") {
+		if *cooldown < 1 {
+			fmt.Fprintln(os.Stderr, "cooldown must be >= 1")
+			return 2
+		}
+		req.CooldownSec = cooldown
+	}
+	if len(weights) > 0 {
+		copied := map[string]int{}
+		for name, weight := range weights {
+			copied[name] = weight
+		}
+		req.Weights = &copied
+	}
+
+	var st api.Status
+	if req.HasUpdate() {
+		if err := apiPOST(sock, "/v1/balance", req, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/status", &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st.LoadBalance)
+	}
+	printBalance(st.LoadBalance)
+	return 0
+}
+
+func printBalance(st api.LoadBalanceStatus) {
+	mode := st.Mode
+	if mode == "" {
+		mode = "off"
+	}
+	fmt.Printf("mode: %s\n", mode)
+	fmt.Printf("splitting: %s\n", onOff(st.Splitting))
+	fmt.Printf("allow_metered: %s\n", onOff(st.AllowMetered))
+	fmt.Printf("overflow_mbps: %.1f\n", st.OverflowMbps)
+	fmt.Printf("overflow_latency_ms: %.1f\n", st.OverflowLatencyMs)
+	fmt.Printf("cooldown_sec: %d\n", st.CooldownSec)
+	fmt.Printf("primary_mbps: %.2f\n", st.PrimaryMbps)
+	fmt.Printf("primary_latency_ms: %.1f\n", st.PrimaryLatencyMs)
+	if st.OverflowActive || st.OverflowReason != "" {
+		reason := st.OverflowReason
+		if reason == "" {
+			reason = "idle"
+		}
+		fmt.Printf("overflow: %s (%s)\n", onOff(st.OverflowActive), reason)
+	} else {
+		fmt.Printf("overflow: off\n")
+	}
+	if len(st.Eligible) == 0 {
+		fmt.Println("eligible: none")
+	} else {
+		parts := make([]string, 0, len(st.Eligible))
+		for _, link := range st.Eligible {
+			parts = append(parts, fmt.Sprintf("%s(weight %d)", link.Name, link.Weight))
+		}
+		fmt.Printf("eligible: %s\n", strings.Join(parts, ", "))
+	}
+	if len(st.Excluded) == 0 {
+		fmt.Println("excluded: none")
+	} else {
+		parts := make([]string, 0, len(st.Excluded))
+		for _, ex := range st.Excluded {
+			parts = append(parts, fmt.Sprintf("%s(%s)", ex.Name, ex.Reason))
+		}
+		fmt.Printf("excluded: %s\n", strings.Join(parts, ", "))
+	}
+	if len(st.Hops) == 0 {
+		fmt.Println("hops: none")
+		return
+	}
+	parts := make([]string, 0, len(st.Hops))
+	for _, hop := range st.Hops {
+		parts = append(parts, fmt.Sprintf("%s via %s weight %d", hop.Iface, hop.Gateway, hop.Weight))
+	}
+	fmt.Printf("hops: %s\n", strings.Join(parts, ", "))
 }
 
 func printNetworkManager(st api.NetworkManagerStatus) {

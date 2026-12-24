@@ -831,6 +831,7 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	st.WebAuth = d.authRequiredLocked()
 	st.Profile = d.profileStatusLocked()
 	st.NetworkManager = d.nmStatusLocked()
+	st.LoadBalance = d.loadBalanceStatusLocked()
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets
 }

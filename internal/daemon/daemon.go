@@ -87,6 +87,7 @@ type Daemon struct {
 	nmLastReconcile time.Time
 	nmCancel        context.CancelFunc
 	runCtx          context.Context
+	lb              lbRuntime
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -433,6 +434,7 @@ func (d *Daemon) evaluate(now time.Time) {
 	active := d.engine.Active()
 	mode := d.engine.Mode()
 	d.noteDegradedLocked(snaps)
+	d.evaluateLoadBalanceLocked(now, snaps)
 	d.mu.Unlock()
 
 	if decision.Switch {
@@ -487,12 +489,10 @@ func (d *Daemon) applyRoutes(active string, primary, backup failover.Snapshot) e
 
 func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error {
 	d.mu.Lock()
-	activeMetric := d.cfg.Routing.ActiveMetric
-	standbyMetric := d.cfg.Routing.StandbyMetric
-	chain := d.cfg.ChainNames()
+	d.evaluateLoadBalanceLocked(d.clock(), snaps)
+	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
-	specs := routeSpecs(active, snaps, chain, activeMetric, standbyMetric)
-	return d.routes.Reconcile(specs...)
+	return d.applyRoutePlan(plan)
 }
 
 func routeSpecs(active string, snaps []failover.Snapshot, chain []string, activeMetric, standbyMetric int) []route.Spec {
@@ -589,8 +589,9 @@ func (d *Daemon) hookEventName(decision failover.Decision, mode failover.Mode) s
 func (d *Daemon) Status() api.Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	now := time.Now()
+	now := d.clock()
 	snaps := d.snapshotsLocked(now)
+	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
 	role := string(d.roleForLocked(active))
 	uptime := time.Since(d.startedAt)
@@ -603,6 +604,9 @@ func (d *Daemon) Status() api.Status {
 		view := ifaceStatus(snap, iface, d.cfg)
 		view.Priority = i + 1
 		view.Metric = d.metricForLocked(iface.cfg.Name, active)
+		if d.inBalancePoolLocked(iface.cfg.Name) {
+			view.Metric = d.cfg.Routing.ActiveMetric
+		}
 		view.DNS = append([]string(nil), iface.cfg.DNS...)
 		ifaceViews = append(ifaceViews, view)
 	}
@@ -958,6 +962,9 @@ func (d *Daemon) probeIntervalLocked(iface *ifaceRuntime, now time.Time) time.Du
 	// The currently active WAN always stays on the fast interval so failover
 	// and health monitoring of the live path are never slowed down.
 	if d.engine.Active() == iface.cfg.Name {
+		return fast
+	}
+	if d.inBalancePoolLocked(iface.cfg.Name) {
 		return fast
 	}
 	if !d.saverAppliesToLocked(iface.cfg.Name) {

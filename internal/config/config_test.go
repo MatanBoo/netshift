@@ -34,6 +34,9 @@ func TestDefaultsValidate(t *testing.T) {
 	if cfg.StateFile != DefaultStatePath {
 		t.Fatalf("state_file=%s", cfg.StateFile)
 	}
+	if cfg.LoadBalance.Mode != "off" || cfg.LoadBalance.AllowMetered || cfg.LoadBalance.OverflowMbps != 40 {
+		t.Fatalf("load_balance defaults=%+v", cfg.LoadBalance)
+	}
 }
 
 func TestLoadAndRejectUnknownFields(t *testing.T) {

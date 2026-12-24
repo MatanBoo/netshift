@@ -83,6 +83,15 @@ func (f *fakeCtrl) SetNetworkManagerMode(mode string) error {
 	f.status.NetworkManager.Mode = mode
 	return nil
 }
+func (f *fakeCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
+	if req.Mode != nil {
+		f.status.LoadBalance.Mode = *req.Mode
+	}
+	if req.AllowMetered != nil {
+		f.status.LoadBalance.AllowMetered = *req.AllowMetered
+	}
+	return nil
+}
 
 func testHandler(cfg config.WebConfig) (http.Handler, *fakeCtrl) {
 	ctrl := &fakeCtrl{
@@ -137,6 +146,12 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			}
 			if !bytes.Contains(body, []byte("NetworkManager harmony")) {
 				t.Fatal("dashboard should include NetworkManager harmony controls")
+			}
+			if !bytes.Contains(body, []byte("Load balancing")) {
+				t.Fatal("dashboard should include the Load Balancing control")
+			}
+			if !bytes.Contains(body, []byte("id=\"balance-warn\"")) {
+				t.Fatal("dashboard should include the load balancing warning button")
 			}
 			if !bytes.Contains(body, []byte("Network &amp; Failover")) && !bytes.Contains(body, []byte("Network & Failover")) {
 				t.Fatal("dashboard should include the Network & Failover category")

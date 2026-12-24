@@ -218,6 +218,7 @@ const I18N = {
     catAlerts: "Alerts & Automation",
     catSystem: "System & Security",
     subInterfaces: "Interfaces & Priority Chain",
+    subBalance: "Load Balancing",
     subProfile: "Failover Profile & Thresholds",
     subSpeedtest: "Per-Interface Speedtest",
     subSimTest: "Simulated Failover Test",
@@ -242,6 +243,23 @@ const I18N = {
     userKey: "User key",
     savedUserKey: "A user key is saved. Leave blank to keep it.",
     appToken: "App token",
+    loadBalancing: "Load balancing",
+    loadBalancingHelp: "Off keeps classic failover. Auto splits only under sustained load. On always splits across eligible healthy links.",
+    loadBalancingWarnSpeed: "Load balancing does not always improve speed. A single download, stream, or game connection still uses one link, while multiple simultaneous connections can share links.",
+    loadBalancingWarnCellular: "If one of your links uses a SIM or cellular data plan, turning on Auto or On can consume your mobile data allowance without noticeably improving performance.",
+    loadBalancingInline: "Per-flow ECMP: one connection still uses one link. Cellular or metered links stay excluded unless you allow them.",
+    balanceOff: "Off",
+    balanceAuto: "Auto",
+    balanceOn: "On",
+    overflowMbps: "Overflow threshold (Mbps)",
+    overflowLatency: "Overflow latency (ms)",
+    balanceCooldown: "Cooldown (seconds)",
+    allowMetered: "Allow metered / cellular links",
+    allowMeteredHelp: "Off by default. Cellular Saver and data-capped links stay out of Auto and On.",
+    balanceWeights: "Interface weights",
+    balanceSaved: "Load balancing settings saved",
+    balanceLiveSplit: "Currently splitting across {links}",
+    balanceLiveIdle: "Currently using a single primary path",
     summaryNetwork: "{profile} · {count} interfaces",
     summaryCellular: "Eco {eco} · {usage}",
     summaryAlerts: "{count} active channels",
@@ -468,6 +486,7 @@ const I18N = {
     catAlerts: "התראות ואוטומציה",
     catSystem: "מערכת ואבטחה",
     subInterfaces: "ממשקים ושרשרת עדיפויות",
+    subBalance: "איזון עומסים",
     subProfile: "פרופיל מעבר וספים",
     subSpeedtest: "בדיקת מהירות לכל ממשק",
     subSimTest: "בדיקת מעבר גיבוי מדומה",
@@ -492,6 +511,23 @@ const I18N = {
     userKey: "מפתח משתמש",
     savedUserKey: "מפתח משתמש שמור. השאירו ריק כדי לשמור אותו.",
     appToken: "אסימון אפליקציה",
+    loadBalancing: "איזון עומסים",
+    loadBalancingHelp: "כבוי משאיר מעבר גיבוי קלאסי. אוטומטי מפצל רק תחת עומס מתמשך. פעיל מפצל תמיד בין קישורים בריאים וכשירים.",
+    loadBalancingWarnSpeed: "איזון עומסים לא תמיד משפר מהירות. הורדה, סטרימינג או חיבור משחק בודדים עדיין משתמשים בקישור אחד, בעוד כמה חיבורים במקביל יכולים להתחלק בין הקישורים.",
+    loadBalancingWarnCellular: "אם אחד הקישורים משתמש ב-SIM או בחבילת גלישה סלולרית, הפעלת אוטומטי או פעיל עלולה לכלות את מכסת הגלישה בלי לשפר את הביצועים באופן מורגש.",
+    loadBalancingInline: "ECMP לפי זרימה: חיבור אחד עדיין משתמש בקישור אחד. קישורים סלולריים או מדודים נשארים מחוץ לפיצול אלא אם מאשרים אותם.",
+    balanceOff: "כבוי",
+    balanceAuto: "אוטומטי",
+    balanceOn: "פעיל",
+    overflowMbps: "סף גלישה (Mbps)",
+    overflowLatency: "סף השהיה (ms)",
+    balanceCooldown: "השהיית צינון (שניות)",
+    allowMetered: "אפשר קישורים מדודים / סלולריים",
+    allowMeteredHelp: "כבוי כברירת מחדל. Cellular Saver וקישורים עם תקרת נתונים נשארים מחוץ לאוטומטי ולפעיל.",
+    balanceWeights: "משקלות ממשקים",
+    balanceSaved: "הגדרות איזון העומסים נשמרו",
+    balanceLiveSplit: "מפצל כעת בין {links}",
+    balanceLiveIdle: "משתמש כעת בנתיב ראשי יחיד",
     summaryNetwork: "{profile} · {count} ממשקים",
     summaryCellular: "חיסכון {eco} · {usage}",
     summaryAlerts: "{count} ערוצים פעילים",
@@ -902,6 +938,7 @@ function render(snapshot) {
   renderThresholds(st);
   renderProfile(st);
   renderNetworkManager(st);
+  renderBalance(st);
   renderAuth(st);
   renderUsage(st);
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active, st)).join("");
@@ -2110,6 +2147,7 @@ async function boot() {
   bindAdvanced();
   bindWave2();
   bindChart();
+  bindBalance();
   bindLayout();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
@@ -2163,6 +2201,128 @@ function renderCategorySummaries(st) {
   set("sum-cellular", t("summaryCellular").replace("{eco}", saver.enabled ? t("on") : t("off")).replace("{usage}", usage));
   set("sum-alerts", t("summaryAlerts").replace("{count}", String(activeChannels)));
   set("sum-system", t("summarySystem").replace("{password}", password).replace("{nm}", nm === "auto" ? t("nmAuto") : nm === "enabled" ? t("nmEnabled") : t("nmDisabled")));
+}
+
+function balanceModeLabel(mode) {
+  switch ((mode || "off").toLowerCase()) {
+    case "auto": return t("balanceAuto");
+    case "on": return t("balanceOn");
+    default: return t("balanceOff");
+  }
+}
+
+function renderBalance(st) {
+  const lb = (st && st.load_balance) || {};
+  const mode = (lb.mode || "off").toLowerCase();
+  document.querySelectorAll("#balance-modes [data-balance-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.balanceMode === mode);
+  });
+  const pill = document.getElementById("balance-pill");
+  if (pill) {
+    pill.textContent = balanceModeLabel(mode);
+    pill.className = "pill " + (mode === "off" ? "pill-standby" : "pill-active");
+  }
+  const inline = document.getElementById("balance-inline");
+  if (inline) inline.hidden = mode === "off";
+  const mbps = document.getElementById("balance-mbps");
+  const latency = document.getElementById("balance-latency");
+  const cooldown = document.getElementById("balance-cooldown");
+  const metered = document.getElementById("balance-metered");
+  if (mbps && document.activeElement !== mbps) mbps.value = lb.overflow_mbps || 40;
+  if (latency && document.activeElement !== latency) latency.value = lb.overflow_latency_ms || 80;
+  if (cooldown && document.activeElement !== cooldown) cooldown.value = lb.cooldown_sec || 30;
+  if (metered && document.activeElement !== metered) metered.checked = !!lb.allow_metered;
+  const weights = document.getElementById("balance-weights");
+  if (weights && document.activeElement && document.activeElement.closest && document.activeElement.closest("#balance-weights")) {
+    // Keep in-progress edits.
+  } else if (weights) {
+    const ifaces = (st && st.interfaces) || [];
+    weights.innerHTML = ifaces.map((iface) => {
+      const weight = (lb.weights && lb.weights[iface.name]) || 1;
+      return `<label class="balance-weight"><span>${ltr(iface.name)}</span><input type="number" min="1" step="1" data-balance-weight="${escapeHtml(iface.name)}" value="${weight}"></label>`;
+    }).join("");
+  }
+  const live = document.getElementById("balance-live");
+  if (live) {
+    if (lb.splitting && (lb.hops || []).length) {
+      live.textContent = t("balanceLiveSplit").replace("{links}", (lb.hops || []).map((hop) => hop.iface).join(", "));
+    } else {
+      live.textContent = t("balanceLiveIdle");
+    }
+  }
+}
+
+function setBalancePopover(open) {
+  const pop = document.getElementById("balance-popover");
+  const btn = document.getElementById("balance-warn");
+  if (!pop || !btn) return;
+  pop.hidden = !open;
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function bindBalance() {
+  const warn = document.getElementById("balance-warn");
+  const pop = document.getElementById("balance-popover");
+  if (warn && pop) {
+    warn.addEventListener("mouseenter", () => setBalancePopover(true));
+    warn.addEventListener("focus", () => setBalancePopover(true));
+    warn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      setBalancePopover(pop.hidden);
+    });
+    warn.addEventListener("mouseleave", () => {
+      if (document.activeElement !== warn) setBalancePopover(false);
+    });
+    document.addEventListener("click", (ev) => {
+      if (!pop.hidden && ev.target !== warn && !pop.contains(ev.target)) setBalancePopover(false);
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") setBalancePopover(false);
+    });
+  }
+  document.querySelectorAll("#balance-modes [data-balance-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#balance-modes [data-balance-mode]").forEach((item) => item.classList.toggle("is-active", item === btn));
+      const inline = document.getElementById("balance-inline");
+      if (inline) inline.hidden = btn.dataset.balanceMode === "off";
+    });
+  });
+  const apply = document.getElementById("balance-apply");
+  if (!apply) return;
+  apply.addEventListener("click", async () => {
+    const active = document.querySelector("#balance-modes [data-balance-mode].is-active");
+    const weights = {};
+    document.querySelectorAll("[data-balance-weight]").forEach((input) => {
+      const n = Number(input.value);
+      weights[input.dataset.balanceWeight] = n >= 1 ? Math.floor(n) : 1;
+    });
+    const status = document.getElementById("balance-status");
+    try {
+      const st = await api("/api/v1/balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: (active && active.dataset.balanceMode) || "off",
+          allow_metered: !!(document.getElementById("balance-metered") || {}).checked,
+          overflow_mbps: Number((document.getElementById("balance-mbps") || {}).value || 40),
+          overflow_latency_ms: Number((document.getElementById("balance-latency") || {}).value || 80),
+          cooldown_sec: Number((document.getElementById("balance-cooldown") || {}).value || 30),
+          weights,
+        }),
+      });
+      render({ status: st, history: (state.snapshot && state.snapshot.history) || [] });
+      if (status) {
+        status.hidden = false;
+        status.textContent = t("balanceSaved");
+        status.dataset.i18nStatus = "balanceSaved";
+      }
+    } catch (err) {
+      if (status) {
+        status.hidden = false;
+        status.textContent = err.message || String(err);
+      }
+    }
+  });
 }
 
 function bindLayout() {

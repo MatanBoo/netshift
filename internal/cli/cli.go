@@ -49,6 +49,8 @@ func Run(args []string) int {
 		return cmdProfile(args[1:])
 	case "nm", "network-manager":
 		return cmdNetworkManager(args[1:])
+	case "balance":
+		return cmdBalance(args[1:])
 	case "metrics":
 		return cmdMetrics(args[1:])
 	case "notify":
@@ -100,6 +102,7 @@ Usage:
   netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json] [--socket path] [--config path]
   netshift profile [set <balanced|gaming|server>] [--json] [--socket path] [--config path]
   netshift nm [status|mode <auto|enabled|disabled>] [--json] [--socket path] [--config path]
+  netshift balance [status|set <off|auto|on>|off|auto|on] [--allow-metered on|off] [--weight iface=N] [--overflow-mbps N] [--overflow-latency-ms N] [--cooldown N] [--json] [--socket path] [--config path]
   netshift metrics [--range 24h|7d] [--json] [--socket path] [--config path]
   netshift notify [list|on|off|test [channel]] [--json] [--socket path] [--config path]
   netshift notify <channel> [on|off|test] [--json]
@@ -431,6 +434,13 @@ func printStatus(st api.Status) {
 	}
 	if st.Profile.Current != "" {
 		fmt.Printf("Profile:     %s\n", st.Profile.Current)
+	}
+	if st.LoadBalance.Mode != "" && st.LoadBalance.Mode != "off" {
+		fmt.Printf("Load Balance: %s", st.LoadBalance.Mode)
+		if st.LoadBalance.Splitting {
+			fmt.Printf("  splitting")
+		}
+		fmt.Println()
 	}
 	if st.NetworkManager.Detected || st.NetworkManager.Mode == "enabled" || (st.NetworkManager.Mode != "" && st.NetworkManager.Mode != "auto") {
 		fmt.Printf("NetworkManager: detected=%s mode=%s active=%s reconciliations=%d",

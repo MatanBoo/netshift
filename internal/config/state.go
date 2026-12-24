@@ -27,6 +27,17 @@ type RuntimeState struct {
 	DNS            *DNSState            `json:"dns,omitempty"`
 	Profile        *string              `json:"profile,omitempty"`
 	NetworkManager *string              `json:"network_manager,omitempty"`
+	LoadBalance    *LoadBalanceState    `json:"load_balance,omitempty"`
+}
+
+// LoadBalanceState is the persisted local ECMP / Smart Overflow policy.
+type LoadBalanceState struct {
+	Mode              string         `json:"mode"`
+	AllowMetered      bool           `json:"allow_metered"`
+	OverflowMbps      float64        `json:"overflow_mbps"`
+	OverflowLatencyMs float64        `json:"overflow_latency_ms"`
+	CooldownSec       int            `json:"cooldown_sec"`
+	Weights           map[string]int `json:"weights,omitempty"`
 }
 
 // DNSState is the persisted automatic DNS failover policy.
@@ -167,6 +178,26 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 			cfg.ApplyProfile(name)
 		}
 	}
+	if st.LoadBalance != nil {
+		cfg.LoadBalance.Mode = st.LoadBalance.Mode
+		cfg.LoadBalance.AllowMetered = st.LoadBalance.AllowMetered
+		if st.LoadBalance.OverflowMbps > 0 {
+			cfg.LoadBalance.OverflowMbps = st.LoadBalance.OverflowMbps
+		}
+		if st.LoadBalance.OverflowLatencyMs > 0 {
+			cfg.LoadBalance.OverflowLatencyMs = st.LoadBalance.OverflowLatencyMs
+		}
+		if st.LoadBalance.CooldownSec > 0 {
+			cfg.LoadBalance.CooldownSec = st.LoadBalance.CooldownSec
+		}
+		if st.LoadBalance.Weights != nil {
+			cfg.LoadBalance.Weights = map[string]int{}
+			for name, weight := range st.LoadBalance.Weights {
+				cfg.LoadBalance.Weights[name] = weight
+			}
+		}
+		cfg.NormalizeLoadBalance()
+	}
 	cfg.RefreshProfile()
 	return cfg
 }
@@ -231,6 +262,23 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		DNS:            dnsSnapshot(cfg),
 		Profile:        profileSnapshot(cfg),
 		NetworkManager: networkManagerSnapshot(cfg),
+		LoadBalance:    loadBalanceSnapshot(cfg),
+	}
+}
+
+func loadBalanceSnapshot(cfg Config) *LoadBalanceState {
+	cfg.NormalizeLoadBalance()
+	weights := map[string]int{}
+	for name, weight := range cfg.LoadBalance.Weights {
+		weights[name] = weight
+	}
+	return &LoadBalanceState{
+		Mode:              cfg.LoadBalance.Mode,
+		AllowMetered:      cfg.LoadBalance.AllowMetered,
+		OverflowMbps:      cfg.LoadBalance.OverflowMbps,
+		OverflowLatencyMs: cfg.LoadBalance.OverflowLatencyMs,
+		CooldownSec:       cfg.LoadBalance.CooldownSec,
+		Weights:           weights,
 	}
 }
 

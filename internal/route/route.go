@@ -17,12 +17,14 @@ type Manager interface {
 
 // Memory is an in-process Manager used by unit tests.
 type Memory struct {
-	Active  Spec
-	Standby Spec
-	Specs   []Spec
-	Live    []Observed
-	Calls   int
-	Err     error
+	Active          Spec
+	Standby         Spec
+	Specs           []Spec
+	Live            []Observed
+	Multipath       []Hop
+	MultipathMetric int
+	Calls           int
+	Err             error
 }
 
 // Observe returns simulated live metrics. Tests can set Live to inject drift.
@@ -30,8 +32,16 @@ func (m *Memory) Observe() []Observed {
 	if m.Live != nil {
 		return append([]Observed(nil), m.Live...)
 	}
-	out := make([]Observed, 0, len(m.Specs))
+	out := make([]Observed, 0, len(m.Specs)+len(m.Multipath))
+	seen := map[string]bool{}
+	for _, hop := range m.Multipath {
+		out = append(out, Observed{Iface: hop.Iface, Metric: m.MultipathMetric})
+		seen[hop.Iface] = true
+	}
 	for _, spec := range m.Specs {
+		if seen[spec.Iface] {
+			continue
+		}
 		out = append(out, Observed{Iface: spec.Iface, Metric: spec.Metric})
 	}
 	return out
@@ -46,6 +56,8 @@ func (m *Memory) Reconcile(specs ...Spec) error {
 	if m.Err != nil {
 		return m.Err
 	}
+	m.Multipath = nil
+	m.MultipathMetric = 0
 	m.Specs = append([]Spec(nil), specs...)
 	m.Live = make([]Observed, 0, len(specs))
 	for _, spec := range specs {

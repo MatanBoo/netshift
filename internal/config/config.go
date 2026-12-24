@@ -47,6 +47,17 @@ type Config struct {
 	Prometheus     PrometheusConfig    `yaml:"prometheus"`
 	Profile        string              `yaml:"profile"`
 	NetworkManager string              `yaml:"network_manager"`
+	LoadBalance    LoadBalanceConfig   `yaml:"load_balance"`
+}
+
+// LoadBalanceConfig is the optional local ECMP / Smart Overflow policy.
+type LoadBalanceConfig struct {
+	Mode              string         `yaml:"mode" json:"mode"`
+	AllowMetered      bool           `yaml:"allow_metered" json:"allow_metered"`
+	OverflowMbps      float64        `yaml:"overflow_mbps" json:"overflow_mbps"`
+	OverflowLatencyMs float64        `yaml:"overflow_latency_ms" json:"overflow_latency_ms"`
+	CooldownSec       int            `yaml:"cooldown_sec" json:"cooldown_sec"`
+	Weights           map[string]int `yaml:"weights,omitempty" json:"weights,omitempty"`
 }
 
 // CellularSaverConfig is the user-facing Eco Standby / Cellular Saver policy.
@@ -365,6 +376,14 @@ func Defaults() Config {
 		StateFile:      DefaultStatePath,
 		Profile:        ProfileBalanced,
 		NetworkManager: NetworkManagerAuto,
+		LoadBalance: LoadBalanceConfig{
+			Mode:              "off",
+			AllowMetered:      false,
+			OverflowMbps:      40,
+			OverflowLatencyMs: 80,
+			CooldownSec:       30,
+			Weights:           map[string]int{},
+		},
 	}
 	cfg.Notifications.Normalize()
 	cfg.NormalizeCellularSaver()
@@ -372,6 +391,7 @@ func Defaults() Config {
 	cfg.NormalizeHooks()
 	cfg.NormalizeNetworkManager()
 	cfg.NormalizeProfile()
+	cfg.NormalizeLoadBalance()
 	return cfg
 }
 
@@ -408,6 +428,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeHooks()
 	cfg.NormalizeNetworkManager()
 	cfg.NormalizeProfile()
+	cfg.NormalizeLoadBalance()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -573,6 +594,7 @@ func (c Config) Validate() error {
 	if !ValidNetworkManagerMode(c.NetworkManager) {
 		errs = append(errs, "network_manager must be auto, enabled, or disabled")
 	}
+	errs = append(errs, validateLoadBalance(c.LoadBalance)...)
 
 	errs = append(errs, validateNotifications(c.Notifications)...)
 
@@ -907,6 +929,72 @@ func (c Config) EcoIntervalSeconds() int {
 		return 1
 	}
 	return secs
+}
+
+// NormalizeLoadBalance fills omitted load-balancing defaults.
+func (c *Config) NormalizeLoadBalance() {
+	mode := strings.ToLower(strings.TrimSpace(c.LoadBalance.Mode))
+	switch mode {
+	case "", "off", "false", "disabled":
+		c.LoadBalance.Mode = "off"
+	case "auto":
+		c.LoadBalance.Mode = "auto"
+	case "on", "true", "enabled":
+		c.LoadBalance.Mode = "on"
+	default:
+		c.LoadBalance.Mode = mode
+	}
+	if c.LoadBalance.OverflowMbps <= 0 {
+		c.LoadBalance.OverflowMbps = 40
+	}
+	if c.LoadBalance.OverflowLatencyMs <= 0 {
+		c.LoadBalance.OverflowLatencyMs = 80
+	}
+	if c.LoadBalance.CooldownSec <= 0 {
+		c.LoadBalance.CooldownSec = 30
+	}
+	if c.LoadBalance.Weights == nil {
+		c.LoadBalance.Weights = map[string]int{}
+	}
+	cleaned := map[string]int{}
+	for name, weight := range c.LoadBalance.Weights {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if weight < 1 {
+			weight = 1
+		}
+		cleaned[name] = weight
+	}
+	c.LoadBalance.Weights = cleaned
+}
+
+func validateLoadBalance(lb LoadBalanceConfig) []string {
+	var errs []string
+	switch strings.ToLower(strings.TrimSpace(lb.Mode)) {
+	case "off", "auto", "on":
+	default:
+		errs = append(errs, "load_balance.mode must be off, auto, or on")
+	}
+	if lb.OverflowMbps <= 0 {
+		errs = append(errs, "load_balance.overflow_mbps must be > 0")
+	}
+	if lb.OverflowLatencyMs <= 0 {
+		errs = append(errs, "load_balance.overflow_latency_ms must be > 0")
+	}
+	if lb.CooldownSec < 1 || lb.CooldownSec > 3600 {
+		errs = append(errs, "load_balance.cooldown_sec must be between 1 and 3600")
+	}
+	for name, weight := range lb.Weights {
+		if strings.TrimSpace(name) == "" {
+			errs = append(errs, "load_balance.weights keys must be interface names")
+		}
+		if weight < 1 {
+			errs = append(errs, "load_balance.weights values must be >= 1")
+		}
+	}
+	return errs
 }
 
 func uniqueNonEmpty(in []string) []string {

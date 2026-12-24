@@ -65,6 +65,14 @@ state_file: /var/lib/netshift/state.json
 profile: balanced
 # Desktop NetworkManager coexistence: auto (default), enabled, or disabled.
 network_manager: auto
+# Optional local load balancing: off (default), auto, or on.
+# Cellular and metered links stay excluded unless allow_metered is true.
+load_balance:
+  mode: off
+  allow_metered: false
+  overflow_mbps: 40
+  overflow_latency_ms: 80
+  cooldown_sec: 30
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

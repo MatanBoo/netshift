@@ -281,6 +281,82 @@ func (d *DemoController) SetProfile(name string) error {
 	return nil
 }
 
+func (d *DemoController) balanceViewLocked() api.LoadBalanceStatus {
+	st := d.balance
+	if st.Mode == "" {
+		st.Mode = "off"
+	}
+	if st.Weights == nil {
+		st.Weights = map[string]int{}
+	}
+	if st.Eligible == nil {
+		st.Eligible = []api.LoadBalanceLink{}
+	}
+	if st.Excluded == nil {
+		st.Excluded = []api.LoadBalanceExclusion{}
+	}
+	if st.Hops == nil {
+		st.Hops = []api.LoadBalanceHop{}
+	}
+	st.Splitting = st.Mode == "on" && len(st.Eligible) >= 2
+	if st.Splitting {
+		st.Hops = make([]api.LoadBalanceHop, 0, len(st.Eligible))
+		for _, link := range st.Eligible {
+			st.Hops = append(st.Hops, api.LoadBalanceHop{Iface: link.Name, Weight: link.Weight})
+		}
+	} else {
+		st.Hops = []api.LoadBalanceHop{}
+	}
+	return st
+}
+
+func (d *DemoController) UpdateLoadBalance(req api.LoadBalanceRequest) error {
+	if !req.HasUpdate() {
+		return errString("mode, allow_metered, overflow_mbps, overflow_latency_ms, cooldown_sec, or weights is required")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if req.Mode != nil {
+		mode := strings.ToLower(strings.TrimSpace(*req.Mode))
+		if mode != "off" && mode != "auto" && mode != "on" {
+			return errString("mode must be off, auto, or on")
+		}
+		d.balance.Mode = mode
+	}
+	if req.AllowMetered != nil {
+		d.balance.AllowMetered = *req.AllowMetered
+		if *req.AllowMetered {
+			d.balance.Eligible = []api.LoadBalanceLink{{Name: "eth0", Weight: 1}, {Name: "wlan0", Weight: 1}, {Name: "usb0", Weight: 1}}
+			d.balance.Excluded = []api.LoadBalanceExclusion{}
+		} else {
+			d.balance.Eligible = []api.LoadBalanceLink{{Name: "eth0", Weight: 1}, {Name: "wlan0", Weight: 1}}
+			d.balance.Excluded = []api.LoadBalanceExclusion{{Name: "usb0", Reason: "cellular_saver"}}
+		}
+	}
+	if req.OverflowMbps != nil {
+		d.balance.OverflowMbps = *req.OverflowMbps
+	}
+	if req.OverflowLatencyMs != nil {
+		d.balance.OverflowLatencyMs = *req.OverflowLatencyMs
+	}
+	if req.CooldownSec != nil {
+		d.balance.CooldownSec = *req.CooldownSec
+	}
+	if req.Weights != nil {
+		d.balance.Weights = map[string]int{}
+		for name, weight := range *req.Weights {
+			d.balance.Weights[name] = weight
+		}
+		for i := range d.balance.Eligible {
+			if w, ok := d.balance.Weights[d.balance.Eligible[i].Name]; ok {
+				d.balance.Eligible[i].Weight = w
+			}
+		}
+	}
+	d.balance = d.balanceViewLocked()
+	return nil
+}
+
 func (d *DemoController) SetNetworkManagerMode(mode string) error {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	switch mode {
