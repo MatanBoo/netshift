@@ -17,10 +17,12 @@ import (
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/metrics"
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/MatanBoo/netshift/internal/tether"
+	"github.com/MatanBoo/netshift/internal/usage"
 	"github.com/MatanBoo/netshift/internal/web"
 )
 
@@ -61,6 +63,16 @@ type Daemon struct {
 	backupWake       chan struct{}
 	primarySlowWait  bool
 	backupSlowWait   bool
+
+	usage            *usage.Tracker
+	usageReader      usage.Reader
+	metrics          *metrics.Store
+	dataCap          dataCapRuntime
+	test             failoverTestRuntime
+	authEnabled      bool
+	passwordHash     string
+	sessions         map[string]time.Time
+	lastUsagePersist time.Time
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -106,6 +118,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		primaryWake:      make(chan struct{}, 1),
 		backupWake:       make(chan struct{}, 1),
 	}
+	d.initRuntime()
 	return d
 }
 
@@ -128,6 +141,7 @@ func (d *Daemon) LoadRuntimeState() error {
 	if d.notify != nil {
 		d.notify.SetConfig(d.cfg.Notifications)
 	}
+	d.applyLoadedState(st)
 	return nil
 }
 
@@ -161,6 +175,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err := d.LoadRuntimeState(); err != nil {
 		d.log.Warn("failed to load runtime state; using config.yaml values", "err", err)
 	}
+	if d.metrics != nil {
+		if err := d.metrics.Load(); err != nil {
+			d.log.Warn("failed to load metrics history", "err", err)
+		}
+	}
 
 	probeCtx, cancelProbes := context.WithCancel(ctx)
 	defer cancelProbes()
@@ -185,7 +204,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer ticker.Stop()
 
 	d.maintainBackup()
+	d.sampleUsageAndCap()
 	d.evaluate(time.Now())
+
+	usageTick := time.NewTicker(2 * time.Second)
+	defer usageTick.Stop()
+	metricsTick := time.NewTicker(metricsPersistEvery)
+	defer metricsTick.Stop()
 
 	for {
 		select {
@@ -193,11 +218,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 			if d.maintainer != nil {
 				d.maintainer.Stop()
 			}
+			d.sampleUsageAndCap()
+			_ = d.persistRuntimeState()
+			d.persistMetrics()
 			return nil
 		case err := <-apiErr:
 			if d.maintainer != nil {
 				d.maintainer.Stop()
 			}
+			d.sampleUsageAndCap()
+			_ = d.persistRuntimeState()
+			d.persistMetrics()
 			if err != nil && ctx.Err() == nil {
 				return err
 			}
@@ -205,6 +236,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case now := <-ticker.C:
 			d.maintainBackup()
 			d.evaluate(now)
+		case <-usageTick.C:
+			d.sampleUsageAndCap()
+		case <-metricsTick.C:
+			d.persistMetrics()
 		}
 	}
 }
@@ -295,6 +330,8 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 	iface.ring.Add(health.Point{Time: now, Success: sample.Success, Latency: sample.Latency})
 	iface.stats = iface.window.Stats(now)
 	d.mu.Unlock()
+
+	d.recordMetric(name, sample.Success, sample.Latency, now)
 
 	d.escalateSlowProbes()
 	if inited {
@@ -463,8 +500,8 @@ func (d *Daemon) Status() api.Status {
 	}
 	if d.cfg.Web.Enabled {
 		st.WebListen = d.cfg.Web.Listen
-		st.WebAuth = d.cfg.Web.AuthRequired()
 	}
+	d.fillStatusLocked(&st)
 	if ev, ok := d.hist.Last(); ok {
 		st.LastSwitch = &api.LastSwitch{
 			Time:   ev.Time,
@@ -526,6 +563,12 @@ func (d *Daemon) Switch(target string) error {
 	if err != nil {
 		return err
 	}
+	d.mu.Lock()
+	if resolved == d.backup.cfg.Name && d.dataCap.reached {
+		d.dataCap.override = true
+		d.engine.SetBackupBlocked(false)
+	}
+	d.mu.Unlock()
 	if decision.Switch {
 		d.recordSwitch(now, decision, primary, backup)
 		d.runHook(decision)
@@ -733,21 +776,6 @@ func (d *Daemon) UpdateNotifications(upd notify.Update) (notify.View, error) {
 	}
 	view.PersistWarning = "runtime settings could not be written to disk; applied until restart"
 	return view, nil
-}
-
-func (d *Daemon) persistRuntimeState() error {
-	d.mu.Lock()
-	path := strings.TrimSpace(d.cfg.StateFile)
-	st := config.RuntimeStateFromConfig(d.cfg)
-	d.mu.Unlock()
-	if path == "" {
-		return nil
-	}
-	if err := config.SaveState(path, st); err != nil {
-		d.log.Warn("could not persist runtime state", "path", path, "err", err)
-		return err
-	}
-	return nil
 }
 
 func (d *Daemon) fastProbeInterval() time.Duration {

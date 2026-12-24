@@ -1,0 +1,732 @@
+package cli
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/notify"
+	"github.com/MatanBoo/netshift/internal/usage"
+)
+
+var cliValueFlags = map[string]bool{
+	"-socket": true, "--socket": true,
+	"-config": true, "--config": true,
+	"-interval": true, "--interval": true,
+	"-interfaces": true, "--interfaces": true,
+	"-limit": true, "--limit": true,
+	"-action": true, "--action": true,
+	"-duration": true, "--duration": true,
+	"-latency": true, "--latency": true,
+	"-loss": true, "--loss": true,
+	"-cooldown": true, "--cooldown": true,
+	"-recovery": true, "--recovery": true,
+	"-range": true, "--range": true,
+}
+
+func cmdCellularSaver(args []string) int {
+	fs := flag.NewFlagSet("cellular-saver", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	interval := fs.String("interval", "", "standby probe interval, such as 30s")
+	interfaces := fs.String("interfaces", "", "comma-separated interfaces")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	req := api.EcoStandbyRequest{}
+	if mode != "" {
+		enabled, ok := parseOnOff(mode)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: netshift cellular-saver [on|off] [--interval 30s] [--interfaces usb0,usb1]")
+			return 2
+		}
+		req.Enabled = &enabled
+	}
+	if strings.TrimSpace(*interval) != "" {
+		secs, err := parseIntervalSeconds(*interval)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 2
+		}
+		req.IntervalSeconds = &secs
+	}
+	if flagWasSet(fs, "interfaces") {
+		names := splitCSV(*interfaces)
+		req.Interfaces = &names
+	}
+	var st api.Status
+	if req.HasUpdate() {
+		if err := apiPOST(sock, "/v1/eco-standby", req, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/status", &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st.CellularSaver)
+	}
+	printCellularSaver(st)
+	return 0
+}
+
+func cmdUsage(args []string) int {
+	fs := flag.NewFlagSet("usage", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var st api.Status
+	switch strings.ToLower(mode) {
+	case "":
+		if err := apiGET(sock, "/v1/status", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	case "reset":
+		if err := apiPOST(sock, "/v1/usage/reset", map[string]any{}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift usage [reset]")
+		return 2
+	}
+	if *asJSON {
+		return printJSON(usageView(st))
+	}
+	if mode == "reset" {
+		fmt.Println("usage counters reset")
+	}
+	printUsageStatus(st)
+	return 0
+}
+
+func cmdDataCap(args []string) int {
+	fs := flag.NewFlagSet("data-cap", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	limit := fs.String("limit", "", "cap such as 5GB or 500MB")
+	action := fs.String("action", "", "alert or pause")
+	interfaces := fs.String("interfaces", "", "comma-separated interfaces")
+	override := fs.Bool("override", false, "allow automatic failover after the cap is reached")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	req := api.DataCapRequest{}
+	if mode != "" {
+		if strings.EqualFold(mode, "override") {
+			on := true
+			req.Override = &on
+		} else {
+			enabled, ok := parseOnOff(mode)
+			if !ok {
+				fmt.Fprintln(os.Stderr, "usage: netshift data-cap [on|off] [--limit 5GB|500MB] [--action alert|pause] [--interfaces usb0]")
+				return 2
+			}
+			req.Enabled = &enabled
+		}
+	}
+	if strings.TrimSpace(*limit) != "" {
+		value, unit, err := parseLimitFlag(*limit)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 2
+		}
+		req.LimitValue = &value
+		req.LimitUnit = &unit
+	}
+	if strings.TrimSpace(*action) != "" {
+		mapped, err := parseCapAction(*action)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 2
+		}
+		req.Action = &mapped
+	}
+	if flagWasSet(fs, "interfaces") {
+		names := splitCSV(*interfaces)
+		req.Interfaces = &names
+	}
+	if *override {
+		on := true
+		req.Override = &on
+	}
+	var st api.Status
+	if req.HasUpdate() {
+		if err := apiPOST(sock, "/v1/data-cap", req, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/status", &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st.DataCap)
+	}
+	printDataCap(st)
+	return 0
+}
+
+func cmdTestFailover(args []string) int {
+	fs := flag.NewFlagSet("test-failover", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	duration := fs.String("duration", "15s", "test duration, 1s to 60s")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	dur, err := parseFlexibleDuration(*duration)
+	if err != nil || dur < time.Second || dur > 60*time.Second {
+		fmt.Fprintln(os.Stderr, "duration must be between 1s and 60s")
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var st api.Status
+	req := api.FailoverTestRequest{DurationSeconds: int(dur.Round(time.Second) / time.Second)}
+	if err := apiPOST(sock, "/v1/failover/test", req, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if !*asJSON {
+		fmt.Printf("failover test started: active %s for %s\n", st.Active, dur)
+	}
+	deadline := time.Now().Add(dur + 5*time.Second)
+	for st.FailoverTest.Running && time.Now().Before(deadline) {
+		time.Sleep(500 * time.Millisecond)
+		if err := apiGET(sock, "/v1/status", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	}
+	if st.FailoverTest.Running {
+		fmt.Fprintln(os.Stderr, "failover test is still running; the daemon will restore primary on its own timer")
+		if *asJSON {
+			return printJSON(st)
+		}
+		return 1
+	}
+	if *asJSON {
+		return printJSON(map[string]any{
+			"result": "complete",
+			"status": st,
+		})
+	}
+	fmt.Printf("failover test complete: active %s (%s), mode %s\n", st.Active, st.ActiveRole, st.Mode)
+	return 0
+}
+
+func cmdThresholds(args []string) int {
+	fs := flag.NewFlagSet("thresholds", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	latency := fs.String("latency", "", "latency threshold, such as 150ms")
+	loss := fs.String("loss", "", "packet loss threshold percent")
+	interval := fs.String("interval", "", "probe interval, such as 2s")
+	cooldown := fs.String("cooldown", "", "failover cooldown, such as 30s")
+	recovery := fs.String("recovery", "", "recovery window, such as 60s")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	req := api.ThresholdsRequest{}
+	if strings.TrimSpace(*latency) != "" {
+		ms, err := parseLatencyMs(*latency)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 2
+		}
+		req.LatencyThresholdMs = &ms
+	}
+	if strings.TrimSpace(*loss) != "" {
+		pct, err := strconv.ParseFloat(strings.TrimSpace(*loss), 64)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "loss must be a percentage such as 20")
+			return 2
+		}
+		req.PacketLossThreshold = &pct
+	}
+	if strings.TrimSpace(*interval) != "" {
+		dur, err := parseFlexibleDuration(*interval)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "interval: %v\n", err)
+			return 2
+		}
+		s := dur.String()
+		req.ProbeInterval = &s
+	}
+	if strings.TrimSpace(*cooldown) != "" {
+		dur, err := parseFlexibleDuration(*cooldown)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cooldown: %v\n", err)
+			return 2
+		}
+		s := dur.String()
+		req.Cooldown = &s
+	}
+	if strings.TrimSpace(*recovery) != "" {
+		dur, err := parseFlexibleDuration(*recovery)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "recovery: %v\n", err)
+			return 2
+		}
+		s := dur.String()
+		req.RecoveryWindow = &s
+	}
+	var st api.Status
+	if req.HasUpdate() {
+		if err := apiPOST(sock, "/v1/thresholds", req, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/status", &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st.Thresholds)
+	}
+	printThresholds(st.Thresholds)
+	return 0
+}
+
+func cmdMetrics(args []string) int {
+	fs := flag.NewFlagSet("metrics", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	rangeName := fs.String("range", "24h", "24h or 7d")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var got api.MetricsResponse
+	if err := apiGET(sock, "/v1/metrics?range="+*rangeName, &got); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(got)
+	}
+	fmt.Printf("Metrics range %s (%s buckets)\n", got.Range, got.Interval)
+	for _, series := range got.Interfaces {
+		fmt.Printf("\n%s", series.Name)
+		if series.Role != "" {
+			fmt.Printf(" (%s)", series.Role)
+		}
+		fmt.Println()
+		if len(series.Points) == 0 {
+			fmt.Println("  no samples yet")
+			continue
+		}
+		last := series.Points[len(series.Points)-1]
+		fmt.Printf("  points: %d  latest avg %.1fms  loss %.1f%%\n", len(series.Points), last.AvgLatencyMs, last.LossPct)
+	}
+	return 0
+}
+
+func cmdNotify(args []string) int {
+	fs := flag.NewFlagSet("notify", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	switch strings.ToLower(mode) {
+	case "":
+		var view notify.View
+		if err := apiGET(sock, "/v1/notifications", &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(view)
+		}
+		printNotify(view)
+		return 0
+	case "on", "off", "true", "false", "enable", "disable", "enabled", "disabled":
+		enabled, _ := parseOnOff(mode)
+		var view notify.View
+		if err := apiPOST(sock, "/v1/notifications", notify.Update{Enabled: &enabled}, &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(view)
+		}
+		printNotify(view)
+		return 0
+	case "test":
+		var resp notify.TestResponse
+		if err := apiPOST(sock, "/v1/notifications/test", map[string]any{}, &resp); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(resp)
+		}
+		if len(resp.Results) == 0 {
+			fmt.Println("no notification channels were tested")
+			return 0
+		}
+		failed := false
+		for _, res := range resp.Results {
+			if res.OK {
+				fmt.Printf("%s: ok\n", res.Channel)
+				continue
+			}
+			failed = true
+			if res.Error != "" {
+				fmt.Printf("%s: failed (%s)\n", res.Channel, res.Error)
+			} else {
+				fmt.Printf("%s: failed\n", res.Channel)
+			}
+		}
+		if failed {
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift notify [on|off|test]")
+		return 2
+	}
+}
+
+func cmdWebAuth(args []string) int {
+	fs := flag.NewFlagSet("web-auth", flag.ContinueOnError)
+	passwordStdin := fs.Bool("password-stdin", false, "read the new password from stdin")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	if mode == "" {
+		mode = "status"
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	switch strings.ToLower(mode) {
+	case "status":
+		var st api.AuthStatus
+		if err := apiGET(sock, "/v1/auth", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		state := "off"
+		if st.Enabled {
+			state = "on"
+		}
+		fmt.Printf("web UI password protection is %s\n", state)
+		return 0
+	case "set":
+		password, err := readNewPassword(*passwordStdin)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		var st api.AuthStatus
+		if err := apiPOST(sock, "/v1/auth", api.AuthUpdateRequest{Action: "set", Password: password}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		fmt.Println("web UI password protection is on")
+		return 0
+	case "disable", "off":
+		var st api.AuthStatus
+		if err := apiPOST(sock, "/v1/auth", api.AuthUpdateRequest{Action: "disable"}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		fmt.Println("web UI password protection is off")
+		return 0
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift web-auth [status|set|disable]")
+		return 2
+	}
+}
+
+func readNewPassword(fromStdin bool) (string, error) {
+	if fromStdin {
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && len(line) == 0 {
+			return "", fmt.Errorf("could not read password from stdin")
+		}
+		password := strings.TrimRight(line, "\r\n")
+		if strings.TrimSpace(password) == "" {
+			return "", fmt.Errorf("password is required")
+		}
+		return password, nil
+	}
+	password, err := readPassword("New Web UI password: ")
+	if err != nil {
+		return "", err
+	}
+	confirm, err := readPassword("Confirm password: ")
+	if err != nil {
+		return "", err
+	}
+	if password != confirm {
+		return "", fmt.Errorf("passwords do not match")
+	}
+	return password, nil
+}
+
+func splitModeAndFlags(args []string) (string, []string) {
+	var mode string
+	var flags []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			if i+1 < len(args) && mode == "" {
+				mode = args[i+1]
+			}
+			break
+		}
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && cliValueFlags[a] && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		if mode == "" {
+			mode = a
+			continue
+		}
+		flags = append(flags, a)
+	}
+	return mode, flags
+}
+
+func flagWasSet(fs *flag.FlagSet, name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
+func parseOnOff(mode string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "on", "true", "enable", "enabled":
+		return true, true
+	case "off", "false", "disable", "disabled":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func parseIntervalSeconds(raw string) (int, error) {
+	dur, err := parseFlexibleDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("interval must be a duration such as 30s")
+	}
+	secs := int(dur.Round(time.Second) / time.Second)
+	if secs <= 0 {
+		return 0, fmt.Errorf("interval must be a duration such as 30s")
+	}
+	return secs, nil
+}
+
+func parseFlexibleDuration(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, fmt.Errorf("duration is required")
+	}
+	if n, err := strconv.Atoi(raw); err == nil {
+		return time.Duration(n) * time.Second, nil
+	}
+	dur, err := time.ParseDuration(raw)
+	if err != nil || dur < 0 {
+		return 0, fmt.Errorf("invalid duration %q", raw)
+	}
+	return dur, nil
+}
+
+func parseLatencyMs(raw string) (float64, error) {
+	raw = strings.TrimSpace(raw)
+	if n, err := strconv.ParseFloat(raw, 64); err == nil {
+		if n <= 0 {
+			return 0, fmt.Errorf("latency must be > 0")
+		}
+		return n, nil
+	}
+	dur, err := time.ParseDuration(raw)
+	if err != nil || dur <= 0 {
+		return 0, fmt.Errorf("latency must be a duration such as 150ms")
+	}
+	return float64(dur) / float64(time.Millisecond), nil
+}
+
+func parseLimitFlag(raw string) (float64, string, error) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	s = strings.ReplaceAll(s, " ", "")
+	unit := "GB"
+	switch {
+	case strings.HasSuffix(s, "GB"):
+		unit = "GB"
+		s = strings.TrimSuffix(s, "GB")
+	case strings.HasSuffix(s, "MB"):
+		unit = "MB"
+		s = strings.TrimSuffix(s, "MB")
+	case strings.HasSuffix(s, "G"):
+		unit = "GB"
+		s = strings.TrimSuffix(s, "G")
+	case strings.HasSuffix(s, "M"):
+		unit = "MB"
+		s = strings.TrimSuffix(s, "M")
+	}
+	value, err := strconv.ParseFloat(s, 64)
+	if err != nil || value <= 0 {
+		return 0, "", fmt.Errorf("limit must look like 5GB or 500MB")
+	}
+	return value, unit, nil
+}
+
+func parseCapAction(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "alert", "alert_only", "alert-only":
+		return "alert_only", nil
+	case "pause", "pause_failover", "pause-failover":
+		return "pause_failover", nil
+	default:
+		return "", fmt.Errorf("action must be alert or pause")
+	}
+}
+
+func splitCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func formatBytes(n uint64) string {
+	return usage.FormatBytes(n)
+}
+
+type usageJSON struct {
+	ResetAt    time.Time             `json:"reset_at"`
+	Interfaces []api.InterfaceStatus `json:"interfaces"`
+}
+
+func usageView(st api.Status) usageJSON {
+	return usageJSON{ResetAt: st.Usage.ResetAt, Interfaces: st.Interfaces}
+}
+
+func printCellularSaver(st api.Status) {
+	state := "off"
+	if st.CellularSaver.Enabled || st.EcoStandby {
+		state = "on"
+	}
+	fmt.Printf("cellular saver is %s\n", state)
+	if st.CellularSaver.IntervalSeconds > 0 {
+		fmt.Printf("interval: %ds\n", st.CellularSaver.IntervalSeconds)
+	}
+	ifaces := st.CellularSaver.Interfaces
+	if len(ifaces) == 0 && st.BackupInterface != "" {
+		ifaces = []string{st.BackupInterface}
+	}
+	if len(ifaces) > 0 {
+		fmt.Printf("interfaces: %s\n", strings.Join(ifaces, ", "))
+	}
+}
+
+func printUsageStatus(st api.Status) {
+	if !st.Usage.ResetAt.IsZero() {
+		fmt.Printf("reset at: %s\n", st.Usage.ResetAt.Local().Format(time.RFC3339))
+	}
+	for _, iface := range st.Interfaces {
+		role := iface.Role
+		if iface.Cellular {
+			role += ", cellular"
+		}
+		fmt.Printf("%s (%s): RX %s  TX %s  total %s\n",
+			iface.Name, role, formatBytes(iface.RXBytes), formatBytes(iface.TXBytes), formatBytes(iface.TotalBytes))
+	}
+}
+
+func printDataCap(st api.Status) {
+	state := "off"
+	if st.DataCap.Enabled {
+		state = "on"
+	}
+	fmt.Printf("data cap is %s\n", state)
+	if st.DataCap.LimitValue > 0 {
+		fmt.Printf("limit: %g %s\n", st.DataCap.LimitValue, st.DataCap.LimitUnit)
+	}
+	if st.DataCap.Action != "" {
+		fmt.Printf("action: %s\n", st.DataCap.Action)
+	}
+	if len(st.DataCap.Interfaces) > 0 {
+		fmt.Printf("interfaces: %s\n", strings.Join(st.DataCap.Interfaces, ", "))
+	}
+	fmt.Printf("used: %s", formatBytes(st.DataCap.UsedBytes))
+	if st.DataCap.LimitBytes > 0 {
+		fmt.Printf(" / %s (%.1f%%)", formatBytes(st.DataCap.LimitBytes), st.DataCap.UsedPercent)
+	}
+	fmt.Println()
+	reached := "no"
+	if st.DataCap.Reached {
+		reached = "yes"
+	}
+	fmt.Printf("reached: %s\n", reached)
+	if st.DataCap.Override {
+		fmt.Println("override: on")
+	}
+}
+
+func printThresholds(th api.ThresholdsStatus) {
+	fmt.Printf("latency: %g ms\n", th.LatencyThresholdMs)
+	fmt.Printf("loss: %g%%\n", th.PacketLossThreshold)
+	fmt.Printf("interval: %s\n", th.ProbeInterval)
+	fmt.Printf("cooldown: %s\n", th.Cooldown)
+	fmt.Printf("recovery: %s\n", th.RecoveryWindow)
+}
+
+func printNotify(view notify.View) {
+	state := "off"
+	if view.Enabled {
+		state = "on"
+	}
+	fmt.Printf("notifications are %s\n", state)
+	printNotifyChannel("discord", view.Discord.Enabled, view.Discord.WebhookURLSet)
+	printNotifyChannel("telegram", view.Telegram.Enabled, view.Telegram.BotTokenSet)
+	printNotifyChannel("ntfy", view.Ntfy.Enabled, view.Ntfy.Topic != "" || view.Ntfy.TokenSet)
+	printNotifyChannel("webhook", view.Webhook.Enabled, view.Webhook.URLSet)
+}
+
+func printNotifyChannel(name string, enabled, configured bool) {
+	state := "off"
+	if enabled {
+		state = "on"
+	}
+	cfg := "not configured"
+	if configured {
+		cfg = "configured"
+	}
+	fmt.Printf("%s: %s (%s)\n", name, state, cfg)
+}

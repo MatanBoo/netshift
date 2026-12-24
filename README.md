@@ -74,8 +74,12 @@ sudo netshift status --json
 - **Built-in Auto-DHCP for USB tethering.** Toggleable in the Web UI. Brings a backup tether UP and leases IPv4 with a built-in DHCPv4 client when NetworkManager is not already doing that job.
 - **Cellular Saver.** Eco standby slows backup cellular probes (30s by default) while primary is healthy, then escalates to the fast 2s cadence the moment primary degrades.
 - **Toggleable multi-channel notifications.** Discord, Telegram, ntfy, and a generic webhook, each with its own enable switch plus a master mute.
-- **Persistent runtime state.** Dashboard changes to Auto-DHCP, Cellular Saver, and notifications survive restarts in `/var/lib/netshift/state.json`.
-- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, and manual override, installable on Android and iPhone.
+- **Persistent runtime state.** Dashboard changes to Auto-DHCP, Cellular Saver, notifications, thresholds, data-cap policy, and usage counters survive restarts in `/var/lib/netshift/state.json`.
+- **Live interface counters and cellular data cap.** RX/TX usage is accumulated from sysfs, survives USB reconnects, and can alert or pause automatic failover when a cap is reached.
+- **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
+- **Safe failover self-test.** The dashboard can switch to backup for a few seconds and always returns to primary from a server-side timer.
+- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, English/Hebrew RTL, and optional password protection, installable on Android and iPhone.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: Cellular Saver, usage, data cap, failover test, thresholds, history metrics, notifications, and Web UI password recovery.
 
 ## Real-World Performance & Footprint
 
@@ -137,12 +141,22 @@ These figures come from a live test on Matan's home server.
 | `netshift switch <primary\|backup\|iface>` | Force traffic onto one WAN and enter manual mode |
 | `netshift auto` | Return to automatic failover |
 | `netshift auto-dhcp [on\|off]` | Show or toggle built-in backup DHCP / USB bring-up |
+| `netshift cellular-saver [on\|off] [--interval 30s] [--interfaces usb0,usb1] [--json]` | Show or update Cellular Saver |
+| `netshift usage [reset] [--json]` | Per-interface RX/TX/total usage, or reset the counters |
+| `netshift data-cap [on\|off] [--limit 5GB\|500MB] [--action alert\|pause] [--interfaces usb0] [--json]` | Show or update the cellular data cap |
+| `netshift test-failover [--duration 15s] [--json]` | Run the timed backup self-test and wait for primary to return |
+| `netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json]` | Show or update live failover / probe thresholds |
+| `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
+| `netshift notify [on\|off\|test] [--json]` | Master notification switch, channel summary, or a test send |
+| `netshift web-auth [status\|set\|disable]` | Show, set, or recover Web UI password protection |
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
 | `netshift init [--output path]` | Write a commented starter config |
 | `netshift validate [--config path]` | Strictly validate a config file |
 | `netshift version` | Print version and build info |
 
 Client commands talk to the daemon over `/run/netshift/netshift.sock` by default. Override with `--socket` or by pointing `--config` at a file that sets `api.socket`. After a packaged or one-line install, run client commands with `sudo` or add your user to the `netshift` group.
+
+`netshift status` prints live RX/TX/total usage and, when enabled, Cellular Saver and Data Cap state. `netshift web-auth set` prompts without echoing the password; use `--password-stdin` for scripts. `netshift web-auth disable` is the SSH recovery path if the dashboard password is forgotten. `netshift notify` never prints raw webhook URLs, bot tokens, or other secrets.
 
 ## Configuration
 
@@ -272,7 +286,7 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, an **Auto-DHCP** toggle, and a collapsible **Cellular Saver** section. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, data usage, a 24h/7d history chart, failover history, an **Auto-DHCP** toggle, **Cellular Data Cap**, **Test Failover**, collapsible **Cellular Saver** and **Advanced Settings**, and an `EN / עברית` switcher. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle. Hebrew switches the layout to RTL.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
@@ -364,8 +378,18 @@ Unix-socket control endpoints speak JSON.
 - `POST /v1/auto-dhcp` body `{"enabled":true}`
 - `POST /v1/eco-standby` body `{"enabled":true,"interfaces":["usb0"],"interval_seconds":30}`
 - `GET /v1/history?limit=20`
+- `POST /v1/usage/reset`
+- `GET /v1/metrics?range=24h` (`7d` also works)
+- `POST /v1/failover/test` body `{"duration_seconds":15}` (max 60)
+- `POST /v1/data-cap` body `{"enabled":true,"limit_value":20,"limit_unit":"GB","action":"alert_only"}`
+- `POST /v1/thresholds` body `{"latency_threshold_ms":150,"packet_loss_threshold":20,"probe_interval":"2s"}`
+- `GET /v1/notifications`
+- `POST /v1/notifications` body `{"enabled":false}`
+- `POST /v1/notifications/test`
+- `GET /v1/auth`
+- `POST /v1/auth` body `{"action":"set","password":"..."}` or `{"action":"disable"}`
 
-The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, and `backup_probe_interval`.
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE, `GET /api/v1/auth-status`, `POST /api/v1/login`, and `POST /api/v1/auth`. Dashboard password changes still require the current password; the Unix-socket `/v1/auth` recovery path does not. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, `backup_probe_interval`, per-interface usage, `data_cap`, and live `thresholds`.
 
 Example:
 

@@ -18,6 +18,49 @@ type RuntimeState struct {
 	EcoStandby    *bool                `json:"eco_standby,omitempty"`
 	CellularSaver *CellularSaverState  `json:"cellular_saver,omitempty"`
 	Notifications *NotificationsConfig `json:"notifications,omitempty"`
+	Usage         *UsageState          `json:"usage,omitempty"`
+	DataCap       *DataCapState        `json:"data_cap,omitempty"`
+	Thresholds    *ThresholdsState     `json:"thresholds,omitempty"`
+	Auth          *AuthState           `json:"auth,omitempty"`
+}
+
+// UsageState is cumulative per-interface traffic since the last reset.
+type UsageState struct {
+	ResetAt    time.Time              `json:"reset_at"`
+	Interfaces map[string]UsageCounts `json:"interfaces"`
+}
+
+// UsageCounts is RX/TX bytes since the last usage reset.
+type UsageCounts struct {
+	RXBytes uint64 `json:"rx_bytes"`
+	TXBytes uint64 `json:"tx_bytes"`
+}
+
+// DataCapState is the persisted cellular / backup data-cap policy.
+type DataCapState struct {
+	Enabled    bool     `json:"enabled"`
+	LimitValue float64  `json:"limit_value"`
+	LimitUnit  string   `json:"limit_unit"`
+	Interfaces []string `json:"interfaces"`
+	Action     string   `json:"action"`
+	Reached    bool     `json:"reached"`
+	Override   bool     `json:"override"`
+	Notified   bool     `json:"notified"`
+}
+
+// ThresholdsState is the live failover / probe policy edited from the Web UI.
+type ThresholdsState struct {
+	LatencyThresholdMs  float64 `json:"latency_threshold_ms"`
+	PacketLossThreshold float64 `json:"packet_loss_threshold"`
+	ProbeInterval       string  `json:"probe_interval"`
+	Cooldown            string  `json:"cooldown"`
+	RecoveryWindow      string  `json:"recovery_window"`
+}
+
+// AuthState stores a salted password hash for the Web UI. Plaintext is never saved.
+type AuthState struct {
+	Enabled      bool   `json:"enabled"`
+	PasswordHash string `json:"password_hash,omitempty"`
 }
 
 // CellularSaverState is the persisted Cellular Saver policy, including secrets-free
@@ -81,7 +124,42 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.Notifications = st.Notifications.Clone()
 		cfg.Notifications.Normalize()
 	}
+	if st.Thresholds != nil {
+		cfg = ApplyThresholds(cfg, *st.Thresholds)
+	}
 	return cfg
+}
+
+// ApplyThresholds overlays validated UI thresholds onto cfg. Invalid values
+// are ignored so a corrupt state file cannot prevent the daemon from starting.
+func ApplyThresholds(cfg Config, th ThresholdsState) Config {
+	if th.PacketLossThreshold > 0 && th.PacketLossThreshold <= 100 {
+		cfg.Failover.PacketLossThreshold = th.PacketLossThreshold
+	}
+	if th.LatencyThresholdMs > 0 {
+		cfg.Failover.LatencyThreshold = Duration(time.Duration(th.LatencyThresholdMs * float64(time.Millisecond)))
+	}
+	if d, err := time.ParseDuration(th.ProbeInterval); err == nil && d > 0 {
+		cfg.Probes.Interval = Duration(d)
+	}
+	if d, err := time.ParseDuration(th.Cooldown); err == nil && d >= 0 {
+		cfg.Failover.Cooldown = Duration(d)
+	}
+	if d, err := time.ParseDuration(th.RecoveryWindow); err == nil && d > 0 {
+		cfg.Failover.RecoveryWindow = Duration(d)
+	}
+	return cfg
+}
+
+// ThresholdsFromConfig snapshots the live policy for state.json and the API.
+func ThresholdsFromConfig(cfg Config) ThresholdsState {
+	return ThresholdsState{
+		LatencyThresholdMs:  float64(cfg.Failover.LatencyThreshold.Duration()) / float64(time.Millisecond),
+		PacketLossThreshold: cfg.Failover.PacketLossThreshold,
+		ProbeInterval:       cfg.Probes.Interval.String(),
+		Cooldown:            cfg.Failover.Cooldown.String(),
+		RecoveryWindow:      cfg.Failover.RecoveryWindow.String(),
+	}
 }
 
 // OverlayStateFile loads cfg.StateFile when present and applies the overlay.

@@ -35,6 +35,22 @@ func Run(args []string) int {
 		return cmdAuto(args[1:])
 	case "auto-dhcp":
 		return cmdAutoDHCP(args[1:])
+	case "cellular-saver":
+		return cmdCellularSaver(args[1:])
+	case "usage":
+		return cmdUsage(args[1:])
+	case "data-cap":
+		return cmdDataCap(args[1:])
+	case "test-failover":
+		return cmdTestFailover(args[1:])
+	case "thresholds":
+		return cmdThresholds(args[1:])
+	case "metrics":
+		return cmdMetrics(args[1:])
+	case "notify":
+		return cmdNotify(args[1:])
+	case "web-auth":
+		return cmdWebAuth(args[1:])
 	case "history":
 		return cmdHistory(args[1:])
 	case "init":
@@ -63,6 +79,14 @@ Usage:
   netshift switch <primary|backup|interface> [--socket path] [--config path]
   netshift auto [--socket path] [--config path]
   netshift auto-dhcp [on|off] [--socket path] [--config path]
+  netshift cellular-saver [on|off] [--interval 30s] [--interfaces usb0,usb1] [--json] [--socket path] [--config path]
+  netshift usage [reset] [--json] [--socket path] [--config path]
+  netshift data-cap [on|off] [--limit 5GB|500MB] [--action alert|pause] [--interfaces usb0] [--override] [--json] [--socket path] [--config path]
+  netshift test-failover [--duration 15s] [--json] [--socket path] [--config path]
+  netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json] [--socket path] [--config path]
+  netshift metrics [--range 24h|7d] [--json] [--socket path] [--config path]
+  netshift notify [on|off|test] [--json] [--socket path] [--config path]
+  netshift web-auth [status|set|disable] [--password-stdin] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
   netshift init [--output path]
   netshift validate [--config path]
@@ -356,6 +380,28 @@ func printStatus(st api.Status) {
 	if len(st.CellularSaver.Interfaces) > 0 {
 		fmt.Printf("Saver links: %s\n", strings.Join(st.CellularSaver.Interfaces, ", "))
 	}
+	if st.DataCap.Enabled {
+		fmt.Printf("Data Cap:    on  %s / %s", formatBytes(st.DataCap.UsedBytes), formatBytes(st.DataCap.LimitBytes))
+		if st.DataCap.LimitBytes > 0 {
+			fmt.Printf(" (%.1f%%)", st.DataCap.UsedPercent)
+		}
+		if st.DataCap.Action != "" {
+			fmt.Printf("  %s", st.DataCap.Action)
+		}
+		if st.DataCap.Reached {
+			fmt.Printf("  reached")
+		}
+		if st.DataCap.Override {
+			fmt.Printf("  override")
+		}
+		fmt.Println()
+	}
+	if !st.Usage.ResetAt.IsZero() {
+		fmt.Printf("Usage reset: %s\n", st.Usage.ResetAt.Local().Format(time.RFC3339))
+	}
+	if st.FailoverTest.Running {
+		fmt.Printf("Failover test: running (%.0fs left)\n", st.FailoverTest.RemainingSeconds)
+	}
 	if st.BackupInterface != "" {
 		fmt.Printf("Backup:      %s\n", st.BackupInterface)
 	}
@@ -369,7 +415,7 @@ func printStatus(st api.Status) {
 	}
 	fmt.Println()
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "INTERFACE\tROLE\tSTATE\tLOSS\tAVG\tP95\tLINK\tIP\tGATEWAY")
+	fmt.Fprintln(w, "INTERFACE\tROLE\tSTATE\tLOSS\tAVG\tP95\tLINK\tIP\tGATEWAY\tRX\tTX\tTOTAL")
 	for _, iface := range st.Interfaces {
 		link := "down"
 		if iface.LinkUp {
@@ -383,8 +429,9 @@ func printStatus(st api.Status) {
 		if gw == "" {
 			gw = "-"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%.1f%%\t%s\t%s\t%s\t%s\t%s\n",
-			iface.Name, iface.Role, iface.State, iface.LossPct, iface.AvgLatency, iface.P95Latency, link, ip, gw)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%.1f%%\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			iface.Name, iface.Role, iface.State, iface.LossPct, iface.AvgLatency, iface.P95Latency, link, ip, gw,
+			formatBytes(iface.RXBytes), formatBytes(iface.TXBytes), formatBytes(iface.TotalBytes))
 	}
 	_ = w.Flush()
 }

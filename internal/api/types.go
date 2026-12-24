@@ -24,6 +24,10 @@ type InterfaceStatus struct {
 	Address          string        `json:"address,omitempty"`
 	Gateway          string        `json:"gateway,omitempty"`
 	Samples          []ProbeSample `json:"samples,omitempty"`
+	RXBytes          uint64        `json:"rx_bytes"`
+	TXBytes          uint64        `json:"tx_bytes"`
+	TotalBytes       uint64        `json:"total_bytes"`
+	Cellular         bool          `json:"cellular,omitempty"`
 }
 
 type LastSwitch struct {
@@ -49,6 +53,51 @@ type Status struct {
 	EcoStandby          bool                `json:"eco_standby"`
 	CellularSaver       CellularSaverStatus `json:"cellular_saver"`
 	BackupProbeInterval string              `json:"backup_probe_interval,omitempty"`
+	Usage               UsageStatus         `json:"usage"`
+	DataCap             DataCapStatus       `json:"data_cap"`
+	Thresholds          ThresholdsStatus    `json:"thresholds"`
+	FailoverTest        FailoverTestStatus  `json:"failover_test"`
+	Auth                AuthStatus          `json:"auth"`
+}
+
+// UsageStatus is cumulative traffic since the last reset.
+type UsageStatus struct {
+	ResetAt time.Time `json:"reset_at"`
+}
+
+// DataCapStatus is the live cellular data-cap policy.
+type DataCapStatus struct {
+	Enabled     bool     `json:"enabled"`
+	LimitValue  float64  `json:"limit_value"`
+	LimitUnit   string   `json:"limit_unit"`
+	LimitBytes  uint64   `json:"limit_bytes"`
+	Interfaces  []string `json:"interfaces"`
+	Action      string   `json:"action"`
+	Reached     bool     `json:"reached"`
+	Override    bool     `json:"override"`
+	UsedBytes   uint64   `json:"used_bytes"`
+	UsedPercent float64  `json:"used_percent"`
+}
+
+// ThresholdsStatus is the live failover / probe policy.
+type ThresholdsStatus struct {
+	LatencyThresholdMs  float64 `json:"latency_threshold_ms"`
+	PacketLossThreshold float64 `json:"packet_loss_threshold"`
+	ProbeInterval       string  `json:"probe_interval"`
+	Cooldown            string  `json:"cooldown"`
+	RecoveryWindow      string  `json:"recovery_window"`
+}
+
+// FailoverTestStatus reports an in-flight simulated failover.
+type FailoverTestStatus struct {
+	Running          bool      `json:"running"`
+	RemainingSeconds float64   `json:"remaining_seconds,omitempty"`
+	Until            time.Time `json:"until,omitempty"`
+}
+
+// AuthStatus is the public password-protection state. Hashes are never exposed.
+type AuthStatus struct {
+	Enabled bool `json:"enabled"`
 }
 
 // CellularSaverStatus is the live Cellular Saver policy exposed to the UI.
@@ -81,6 +130,74 @@ type HistoryResponse struct {
 	Events any `json:"events"`
 }
 
+// DataCapRequest updates the cellular data-cap policy.
+type DataCapRequest struct {
+	Enabled    *bool     `json:"enabled"`
+	LimitValue *float64  `json:"limit_value"`
+	LimitUnit  *string   `json:"limit_unit"`
+	Interfaces *[]string `json:"interfaces"`
+	Action     *string   `json:"action"`
+	Override   *bool     `json:"override"`
+}
+
+// HasUpdate reports whether the request changes at least one data-cap field.
+func (r DataCapRequest) HasUpdate() bool {
+	return r.Enabled != nil || r.LimitValue != nil || r.LimitUnit != nil || r.Interfaces != nil || r.Action != nil || r.Override != nil
+}
+
+// ThresholdsRequest updates live failover / probe thresholds.
+type ThresholdsRequest struct {
+	LatencyThresholdMs  *float64 `json:"latency_threshold_ms"`
+	PacketLossThreshold *float64 `json:"packet_loss_threshold"`
+	ProbeInterval       *string  `json:"probe_interval"`
+	Cooldown            *string  `json:"cooldown"`
+	RecoveryWindow      *string  `json:"recovery_window"`
+}
+
+// HasUpdate reports whether the request changes at least one threshold.
+func (r ThresholdsRequest) HasUpdate() bool {
+	return r.LatencyThresholdMs != nil || r.PacketLossThreshold != nil || r.ProbeInterval != nil || r.Cooldown != nil || r.RecoveryWindow != nil
+}
+
+// FailoverTestRequest starts a timed backup switch that always reverts.
+type FailoverTestRequest struct {
+	DurationSeconds int `json:"duration_seconds"`
+}
+
+// MetricsPoint is one aggregated latency / loss bucket.
+type MetricsPoint struct {
+	Time         time.Time `json:"time"`
+	AvgLatencyMs float64   `json:"avg_latency_ms"`
+	LossPct      float64   `json:"loss_pct"`
+	Samples      int       `json:"samples"`
+}
+
+// MetricsSeries is historical points for one interface.
+type MetricsSeries struct {
+	Name   string         `json:"name"`
+	Role   string         `json:"role,omitempty"`
+	Points []MetricsPoint `json:"points"`
+}
+
+// MetricsResponse is returned by GET /api/v1/metrics.
+type MetricsResponse struct {
+	Range      string          `json:"range"`
+	Interval   string          `json:"interval"`
+	Interfaces []MetricsSeries `json:"interfaces"`
+}
+
+// AuthUpdateRequest enables, changes, or disables the Web UI password.
+type AuthUpdateRequest struct {
+	Action          string `json:"action"`
+	Password        string `json:"password"`
+	CurrentPassword string `json:"current_password"`
+}
+
+// LoginRequest is the in-app login body.
+type LoginRequest struct {
+	Password string `json:"password"`
+}
+
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
@@ -93,4 +210,9 @@ type Controller interface {
 	SetAutoDHCP(enabled bool) error
 	UpdateEcoStandby(EcoStandbyRequest) error
 	History(limit int) any
+	ResetUsage() error
+	Metrics(rangeName string) (MetricsResponse, error)
+	TestFailover(duration time.Duration) error
+	UpdateDataCap(DataCapRequest) error
+	UpdateThresholds(ThresholdsRequest) error
 }
