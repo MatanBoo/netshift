@@ -654,6 +654,39 @@ func (d *Daemon) DropSession(id string) {
 	d.mu.Unlock()
 }
 
+// SetAuthPassword enables or replaces the Web UI password without the current
+// secret. The Unix-socket CLI uses this for local SSH administration.
+func (d *Daemon) SetAuthPassword(password string) error {
+	password = strings.TrimSpace(password)
+	if password == "" {
+		return fmt.Errorf("password is required")
+	}
+	if len(password) < 8 {
+		return fmt.Errorf("password must be at least 8 characters")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	d.authEnabled = true
+	d.passwordHash = string(hash)
+	d.sessions = map[string]time.Time{}
+	d.mu.Unlock()
+	return d.persistRuntimeState()
+}
+
+// DisableAuth turns off Web UI password protection without the current secret.
+func (d *Daemon) DisableAuth() error {
+	d.mu.Lock()
+	d.authEnabled = false
+	d.passwordHash = ""
+	d.sessions = map[string]time.Time{}
+	d.cfg.Web.Password = ""
+	d.mu.Unlock()
+	return d.persistRuntimeState()
+}
+
 func (d *Daemon) UpdateAuth(req api.AuthUpdateRequest) error {
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	password := req.Password

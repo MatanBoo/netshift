@@ -199,6 +199,19 @@ func TestLiveThresholdsAndPasswordHash(t *testing.T) {
 	if restarted.Status().Thresholds.PacketLossThreshold != 12.5 {
 		t.Fatalf("thresholds not restored: %+v", restarted.Status().Thresholds)
 	}
+
+	if err := restarted.SetAuthPassword("recovered-pass"); err != nil {
+		t.Fatal(err)
+	}
+	if !restarted.AuthRequired() || !restarted.CheckPassword("recovered-pass") {
+		t.Fatal("local password set should enable protection")
+	}
+	if err := restarted.DisableAuth(); err != nil {
+		t.Fatal(err)
+	}
+	if restarted.AuthRequired() {
+		t.Fatal("local disable should turn password protection off")
+	}
 }
 
 func testConfigWithState(path string) config.Config {

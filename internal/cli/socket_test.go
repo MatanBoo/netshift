@@ -1,0 +1,209 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/notify"
+)
+
+type socketCtrl struct {
+	status   api.Status
+	saverOn  bool
+	notifyOn bool
+	authOn   bool
+	password string
+	cap      api.DataCapRequest
+	reset    bool
+}
+
+func (s *socketCtrl) Status() api.Status {
+	st := s.status
+	st.CellularSaver.Enabled = s.saverOn
+	st.EcoStandby = s.saverOn
+	st.Auth.Enabled = s.authOn
+	return st
+}
+func (s *socketCtrl) Switch(string) error { return nil }
+func (s *socketCtrl) Auto() error         { return nil }
+func (s *socketCtrl) SetAutoDHCP(bool) error {
+	return nil
+}
+func (s *socketCtrl) UpdateEcoStandby(req api.EcoStandbyRequest) error {
+	if req.Enabled != nil {
+		s.saverOn = *req.Enabled
+		s.status.CellularSaver.Enabled = *req.Enabled
+	}
+	if req.IntervalSeconds != nil {
+		s.status.CellularSaver.IntervalSeconds = *req.IntervalSeconds
+	}
+	if req.Interfaces != nil {
+		s.status.CellularSaver.Interfaces = append([]string(nil), (*req.Interfaces)...)
+	}
+	return nil
+}
+func (s *socketCtrl) History(int) any { return []any{} }
+func (s *socketCtrl) ResetUsage() error {
+	s.reset = true
+	s.status.Usage.ResetAt = time.Now().UTC()
+	return nil
+}
+func (s *socketCtrl) Metrics(rangeName string) (api.MetricsResponse, error) {
+	if rangeName == "" {
+		rangeName = "24h"
+	}
+	return api.MetricsResponse{Range: rangeName, Interval: "1m"}, nil
+}
+func (s *socketCtrl) TestFailover(time.Duration) error { return nil }
+func (s *socketCtrl) UpdateDataCap(req api.DataCapRequest) error {
+	s.cap = req
+	if req.Enabled != nil {
+		s.status.DataCap.Enabled = *req.Enabled
+	}
+	if req.LimitValue != nil {
+		s.status.DataCap.LimitValue = *req.LimitValue
+	}
+	if req.LimitUnit != nil {
+		s.status.DataCap.LimitUnit = *req.LimitUnit
+	}
+	if req.Action != nil {
+		s.status.DataCap.Action = *req.Action
+	}
+	return nil
+}
+func (s *socketCtrl) UpdateThresholds(req api.ThresholdsRequest) error {
+	if req.LatencyThresholdMs != nil {
+		s.status.Thresholds.LatencyThresholdMs = *req.LatencyThresholdMs
+	}
+	if req.PacketLossThreshold != nil {
+		s.status.Thresholds.PacketLossThreshold = *req.PacketLossThreshold
+	}
+	return nil
+}
+func (s *socketCtrl) Notifications() notify.View { return notify.View{Enabled: s.notifyOn} }
+func (s *socketCtrl) UpdateNotifications(upd notify.Update) (notify.View, error) {
+	if upd.Enabled != nil {
+		s.notifyOn = *upd.Enabled
+	}
+	return s.Notifications(), nil
+}
+func (s *socketCtrl) TestNotifications(context.Context, string) notify.TestResponse {
+	return notify.TestResponse{Results: []notify.ChannelResult{{Channel: "discord", OK: true}}}
+}
+func (s *socketCtrl) AuthRequired() bool { return s.authOn }
+func (s *socketCtrl) SetAuthPassword(password string) error {
+	s.password = password
+	s.authOn = true
+	return nil
+}
+func (s *socketCtrl) DisableAuth() error {
+	s.authOn = false
+	s.password = ""
+	return nil
+}
+
+func TestCLICommandsOverUnixSocket(t *testing.T) {
+	ctrl := &socketCtrl{
+		status: api.Status{
+			Mode: "auto", Active: "eth0", ActiveRole: "primary",
+			CellularSaver: api.CellularSaverStatus{IntervalSeconds: 30, Interfaces: []string{"usb0"}},
+			Interfaces: []api.InterfaceStatus{
+				{Name: "eth0", Role: "primary", RXBytes: 2048, TXBytes: 1024, TotalBytes: 3072},
+			},
+			Thresholds: api.ThresholdsStatus{LatencyThresholdMs: 150, PacketLossThreshold: 20, ProbeInterval: "2s", Cooldown: "30s", RecoveryWindow: "1m0s"},
+		},
+	}
+	sock := filepath.Join(t.TempDir(), "netshift.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errCh := make(chan error, 1)
+	go func() { errCh <- api.ListenAndServe(ctx, ctrl, sock, "") }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(sock); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("unix socket did not appear")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	if code := Run([]string{"cellular-saver", "on", "--interval", "45s", "--interfaces", "usb0,usb1", "--socket", sock}); code != 0 {
+		t.Fatalf("cellular-saver exit %d", code)
+	}
+	if !ctrl.saverOn || ctrl.status.CellularSaver.IntervalSeconds != 45 || len(ctrl.status.CellularSaver.Interfaces) != 2 {
+		t.Fatalf("saver not updated: %+v", ctrl.status.CellularSaver)
+	}
+
+	if code := Run([]string{"usage", "--socket", sock}); code != 0 {
+		t.Fatalf("usage exit %d", code)
+	}
+	if code := Run([]string{"usage", "reset", "--socket", sock}); code != 0 || !ctrl.reset {
+		t.Fatalf("usage reset exit %d reset=%v", code, ctrl.reset)
+	}
+
+	if code := Run([]string{"data-cap", "on", "--limit", "5GB", "--action", "pause", "--interfaces", "usb0", "--socket", sock}); code != 0 {
+		t.Fatalf("data-cap exit %d", code)
+	}
+	if ctrl.cap.Enabled == nil || !*ctrl.cap.Enabled || ctrl.cap.LimitValue == nil || *ctrl.cap.LimitValue != 5 || ctrl.cap.Action == nil || *ctrl.cap.Action != "pause_failover" {
+		t.Fatalf("data cap request=%+v", ctrl.cap)
+	}
+
+	if code := Run([]string{"thresholds", "--latency", "90ms", "--loss", "12", "--socket", sock}); code != 0 {
+		t.Fatalf("thresholds exit %d", code)
+	}
+	if ctrl.status.Thresholds.LatencyThresholdMs != 90 || ctrl.status.Thresholds.PacketLossThreshold != 12 {
+		t.Fatalf("thresholds=%+v", ctrl.status.Thresholds)
+	}
+
+	if code := Run([]string{"notify", "on", "--socket", sock}); code != 0 || !ctrl.notifyOn {
+		t.Fatalf("notify on exit %d enabled=%v", code, ctrl.notifyOn)
+	}
+	if code := Run([]string{"notify", "test", "--socket", sock}); code != 0 {
+		t.Fatalf("notify test exit %d", code)
+	}
+
+	if code := Run([]string{"web-auth", "status", "--socket", sock}); code != 0 {
+		t.Fatalf("web-auth status exit %d", code)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(w, "correct-horse\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	oldStdin := os.Stdin
+	os.Stdin = r
+	code := Run([]string{"web-auth", "set", "--password-stdin", "--socket", sock})
+	os.Stdin = oldStdin
+	_ = r.Close()
+	if code != 0 || !ctrl.authOn || ctrl.password != "correct-horse" {
+		t.Fatalf("web-auth set exit %d auth=%v", code, ctrl.authOn)
+	}
+	if code := Run([]string{"web-auth", "disable", "--socket", sock}); code != 0 || ctrl.authOn {
+		t.Fatalf("web-auth disable exit %d auth=%v", code, ctrl.authOn)
+	}
+
+	if code := Run([]string{"metrics", "--range", "7d", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("metrics exit %d", code)
+	}
+	if code := Run([]string{"test-failover", "--duration", "1s", "--socket", sock}); code != 0 {
+		t.Fatalf("test-failover exit %d", code)
+	}
+
+	cancel()
+	select {
+	case <-errCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("api server did not stop")
+	}
+}

@@ -79,6 +79,7 @@ sudo netshift status --json
 - **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
 - **Safe failover self-test.** The dashboard can switch to backup for a few seconds and always returns to primary from a server-side timer.
 - **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, English/Hebrew RTL, and optional password protection, installable on Android and iPhone.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: Cellular Saver, usage, data cap, failover test, thresholds, history metrics, notifications, and Web UI password recovery.
 
 ## Real-World Performance & Footprint
 
@@ -140,12 +141,22 @@ These figures come from a live test on Matan's home server.
 | `netshift switch <primary\|backup\|iface>` | Force traffic onto one WAN and enter manual mode |
 | `netshift auto` | Return to automatic failover |
 | `netshift auto-dhcp [on\|off]` | Show or toggle built-in backup DHCP / USB bring-up |
+| `netshift cellular-saver [on\|off] [--interval 30s] [--interfaces usb0,usb1] [--json]` | Show or update Cellular Saver |
+| `netshift usage [reset] [--json]` | Per-interface RX/TX/total usage, or reset the counters |
+| `netshift data-cap [on\|off] [--limit 5GB\|500MB] [--action alert\|pause] [--interfaces usb0] [--json]` | Show or update the cellular data cap |
+| `netshift test-failover [--duration 15s] [--json]` | Run the timed backup self-test and wait for primary to return |
+| `netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json]` | Show or update live failover / probe thresholds |
+| `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
+| `netshift notify [on\|off\|test] [--json]` | Master notification switch, channel summary, or a test send |
+| `netshift web-auth [status\|set\|disable]` | Show, set, or recover Web UI password protection |
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
 | `netshift init [--output path]` | Write a commented starter config |
 | `netshift validate [--config path]` | Strictly validate a config file |
 | `netshift version` | Print version and build info |
 
 Client commands talk to the daemon over `/run/netshift/netshift.sock` by default. Override with `--socket` or by pointing `--config` at a file that sets `api.socket`. After a packaged or one-line install, run client commands with `sudo` or add your user to the `netshift` group.
+
+`netshift status` prints live RX/TX/total usage and, when enabled, Cellular Saver and Data Cap state. `netshift web-auth set` prompts without echoing the password; use `--password-stdin` for scripts. `netshift web-auth disable` is the SSH recovery path if the dashboard password is forgotten. `netshift notify` never prints raw webhook URLs, bot tokens, or other secrets.
 
 ## Configuration
 
@@ -372,8 +383,13 @@ Unix-socket control endpoints speak JSON.
 - `POST /v1/failover/test` body `{"duration_seconds":15}` (max 60)
 - `POST /v1/data-cap` body `{"enabled":true,"limit_value":20,"limit_unit":"GB","action":"alert_only"}`
 - `POST /v1/thresholds` body `{"latency_threshold_ms":150,"packet_loss_threshold":20,"probe_interval":"2s"}`
+- `GET /v1/notifications`
+- `POST /v1/notifications` body `{"enabled":false}`
+- `POST /v1/notifications/test`
+- `GET /v1/auth`
+- `POST /v1/auth` body `{"action":"set","password":"..."}` or `{"action":"disable"}`
 
-The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE, `GET /api/v1/auth-status`, `POST /api/v1/login`, and `POST /api/v1/auth`. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, `backup_probe_interval`, per-interface usage, `data_cap`, and live `thresholds`.
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE, `GET /api/v1/auth-status`, `POST /api/v1/login`, and `POST /api/v1/auth`. Dashboard password changes still require the current password; the Unix-socket `/v1/auth` recovery path does not. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, `backup_probe_interval`, per-interface usage, `data_cap`, and live `thresholds`.
 
 Example:
 

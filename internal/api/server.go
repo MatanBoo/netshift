@@ -11,7 +11,25 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MatanBoo/netshift/internal/notify"
 )
+
+// NotificationController is implemented by the daemon so the Unix-socket API
+// can read, mute, and test outbound alerts without the Web UI.
+type NotificationController interface {
+	Notifications() notify.View
+	UpdateNotifications(notify.Update) (notify.View, error)
+	TestNotifications(context.Context, string) notify.TestResponse
+}
+
+// LocalAuthController lets the privileged Unix-socket CLI set or recover the
+// Web UI password without the current secret.
+type LocalAuthController interface {
+	AuthRequired() bool
+	SetAuthPassword(password string) error
+	DisableAuth() error
+}
 
 type Server struct {
 	ctrl       Controller
@@ -178,6 +196,84 @@ func NewMux(ctrl Controller) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, ctrl.Status())
 	})
+	mux.HandleFunc("/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
+		nctrl, ok := ctrl.(NotificationController)
+		if !ok {
+			writeError(w, http.StatusNotFound, "notifications are unavailable")
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, nctrl.Notifications())
+		case http.MethodPost:
+			var upd notify.Update
+			if err := json.NewDecoder(r.Body).Decode(&upd); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			view, err := nctrl.UpdateNotifications(upd)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, view)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	mux.HandleFunc("/v1/notifications/test", func(w http.ResponseWriter, r *http.Request) {
+		nctrl, ok := ctrl.(NotificationController)
+		if !ok {
+			writeError(w, http.StatusNotFound, "notifications are unavailable")
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req struct {
+			Channel string `json:"channel"`
+		}
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&req)
+		}
+		writeJSON(w, http.StatusOK, nctrl.TestNotifications(r.Context(), req.Channel))
+	})
+	mux.HandleFunc("/v1/auth", func(w http.ResponseWriter, r *http.Request) {
+		actrl, ok := ctrl.(LocalAuthController)
+		if !ok {
+			writeError(w, http.StatusNotFound, "password protection is unavailable")
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, AuthStatus{Enabled: actrl.AuthRequired()})
+		case http.MethodPost:
+			var req AuthUpdateRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			switch strings.ToLower(strings.TrimSpace(req.Action)) {
+			case "set", "enable", "change":
+				if err := actrl.SetAuthPassword(req.Password); err != nil {
+					writeError(w, http.StatusBadRequest, err.Error())
+					return
+				}
+			case "disable":
+				if err := actrl.DisableAuth(); err != nil {
+					writeError(w, http.StatusBadRequest, err.Error())
+					return
+				}
+			default:
+				writeError(w, http.StatusBadRequest, "action must be set or disable")
+				return
+			}
+			writeJSON(w, http.StatusOK, AuthStatus{Enabled: actrl.AuthRequired()})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
 	mux.HandleFunc("/v1/history", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -271,7 +367,7 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 // UnixClient returns an HTTP client that talks to the daemon Unix socket.
 func UnixClient(socket string) *http.Client {
 	return &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout: 20 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				var d net.Dialer

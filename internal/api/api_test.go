@@ -2,11 +2,14 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/MatanBoo/netshift/internal/notify"
 )
 
 type fakeCtrl struct {
@@ -198,6 +201,79 @@ func TestAutoDHCPRequiresEnabled(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}
+
+type fakeAdminCtrl struct {
+	fakeCtrl
+	notifyOn bool
+	authOn   bool
+	password string
+}
+
+func (f *fakeAdminCtrl) Notifications() notify.View {
+	return notify.View{Enabled: f.notifyOn}
+}
+func (f *fakeAdminCtrl) UpdateNotifications(upd notify.Update) (notify.View, error) {
+	if upd.Enabled != nil {
+		f.notifyOn = *upd.Enabled
+	}
+	return f.Notifications(), nil
+}
+func (f *fakeAdminCtrl) TestNotifications(context.Context, string) notify.TestResponse {
+	return notify.TestResponse{Results: []notify.ChannelResult{{Channel: "discord", OK: true}}}
+}
+func (f *fakeAdminCtrl) AuthRequired() bool { return f.authOn }
+func (f *fakeAdminCtrl) SetAuthPassword(password string) error {
+	f.password = password
+	f.authOn = true
+	return nil
+}
+func (f *fakeAdminCtrl) DisableAuth() error {
+	f.authOn = false
+	f.password = ""
+	return nil
+}
+
+func TestUnixNotificationsAndAuthRecovery(t *testing.T) {
+	ctrl := &fakeAdminCtrl{}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/notifications")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("notifications GET=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/notifications", "application/json", bytes.NewReader([]byte(`{"enabled":true}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !ctrl.notifyOn {
+		t.Fatal("notifications were not enabled")
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/auth", "application/json", bytes.NewReader([]byte(`{"action":"set","password":"correct-horse"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !ctrl.authOn || ctrl.password != "correct-horse" {
+		t.Fatal("password was not set")
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/auth", "application/json", bytes.NewReader([]byte(`{"action":"disable"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ctrl.authOn {
+		t.Fatal("password protection was not disabled")
 	}
 }
 
