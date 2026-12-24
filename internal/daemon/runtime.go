@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -213,7 +214,11 @@ func (d *Daemon) evaluateDataCapLocked() bool {
 	used := d.usage.Total(d.capInterfacesLocked())
 	if used < d.dataCap.limitBytes {
 		d.dataCap.reached = false
-		d.dataCap.notified = false
+		// Keep the notification latch until usage drops clearly below the cap
+		// so sysfs jitter around the threshold cannot spam alerts.
+		if d.dataCap.limitBytes == 0 || used*100 < d.dataCap.limitBytes*95 {
+			d.dataCap.notified = false
+		}
 		return false
 	}
 	d.dataCap.reached = true
@@ -616,7 +621,18 @@ func (d *Daemon) CheckPassword(password string) bool {
 	if enabled && hash != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
 		return true
 	}
-	return cfgPass != "" && password == cfgPass
+	return secretEqual(password, cfgPass)
+}
+
+func secretEqual(got, want string) bool {
+	if got == "" || want == "" {
+		return false
+	}
+	if len(got) != len(want) {
+		subtle.ConstantTimeCompare([]byte(got), []byte(got))
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 func (d *Daemon) CheckBearer(token string) bool {
@@ -628,10 +644,10 @@ func (d *Daemon) CheckBearer(token string) bool {
 	if token == "" {
 		return false
 	}
-	if cfgToken != "" && token == cfgToken {
+	if secretEqual(token, cfgToken) {
 		return true
 	}
-	if cfgPass != "" && token == cfgPass {
+	if secretEqual(token, cfgPass) {
 		return true
 	}
 	return d.CheckPassword(token)
@@ -652,6 +668,16 @@ func (d *Daemon) CreateSession() (string, error) {
 		if now.After(exp) {
 			delete(d.sessions, sid)
 		}
+	}
+	for len(d.sessions) >= 32 {
+		var oldest string
+		var oldestExp time.Time
+		for sid, exp := range d.sessions {
+			if oldest == "" || exp.Before(oldestExp) {
+				oldest, oldestExp = sid, exp
+			}
+		}
+		delete(d.sessions, oldest)
 	}
 	d.sessions[id] = now.Add(sessionTTL)
 	d.mu.Unlock()

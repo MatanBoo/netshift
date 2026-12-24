@@ -177,6 +177,8 @@ func (d *Daemon) buildRoutePlanLocked(active string, snaps []failover.Snapshot) 
 }
 
 func (d *Daemon) applyRoutePlan(plan route.Plan) error {
+	d.routeMu.Lock()
+	defer d.routeMu.Unlock()
 	return route.ReconcilePlan(d.routes, plan)
 }
 

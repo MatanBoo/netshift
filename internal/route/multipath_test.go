@@ -84,3 +84,71 @@ func TestNeedsReconcileDetectsMultipathDrift(t *testing.T) {
 		t.Fatal("NM metric rewrite must trigger reconcile")
 	}
 }
+
+func TestHopsEqualIgnoresNexthopOrder(t *testing.T) {
+	a := []Hop{
+		{Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Weight: 1},
+		{Iface: "wlan0", Gateway: net.ParseIP("192.168.2.1"), Weight: 2},
+	}
+	b := []Hop{
+		{Iface: "wlan0", Gateway: net.ParseIP("192.168.2.1"), Weight: 2},
+		{Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Weight: 1},
+	}
+	if !HopsEqual(a, b) {
+		t.Fatal("ECMP hop comparison must ignore kernel nexthop order")
+	}
+}
+
+func TestPlanDriftedDetectsMissingECMP(t *testing.T) {
+	mem := &Memory{}
+	plan := Plan{
+		Metric: 100,
+		Multipath: []Hop{
+			{Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Weight: 1},
+			{Iface: "wlan0", Gateway: net.ParseIP("192.168.2.1"), Weight: 2},
+		},
+		Specs: []Spec{
+			{Iface: "eth0", Metric: 100},
+			{Iface: "wlan0", Metric: 100},
+		},
+	}
+	if err := mem.Reconcile(
+		Spec{Iface: "eth0", Metric: 100},
+		Spec{Iface: "wlan0", Metric: 100},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !PlanDrifted(mem, plan) {
+		t.Fatal("unicast defaults at the ECMP metric must count as drift")
+	}
+	if err := mem.ReconcilePlan(plan); err != nil {
+		t.Fatal(err)
+	}
+	if PlanDrifted(mem, plan) {
+		t.Fatal("matching multipath plan should be stable")
+	}
+}
+
+func TestPlanDriftedIgnoresForeignMetricMultipath(t *testing.T) {
+	mem := &Memory{
+		Multipath: []Hop{
+			{Iface: "tun0", Gateway: net.ParseIP("10.8.0.1"), Weight: 1},
+			{Iface: "tun1", Gateway: net.ParseIP("10.9.0.1"), Weight: 1},
+		},
+		MultipathMetric: 50,
+		Specs: []Spec{
+			{Iface: "eth0", Metric: 100},
+			{Iface: "usb0", Metric: 500},
+		},
+	}
+	plan := Plan{
+		Metric: 100,
+		Specs: []Spec{
+			{Iface: "eth0", Metric: 100},
+			{Iface: "usb0", Metric: 500},
+		},
+	}
+	if PlanDrifted(mem, plan) {
+		t.Fatal("a foreign multipath default at another metric must not look like netshift drift")
+	}
+}

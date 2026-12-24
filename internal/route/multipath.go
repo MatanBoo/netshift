@@ -59,12 +59,52 @@ func HopsEqual(a, b []Hop) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	for i := range a {
-		if a[i].Iface != b[i].Iface || a[i].Weight != b[i].Weight || !gwEqualGeneric(a[i].Gateway, b[i].Gateway) {
+	byIface := make(map[string]Hop, len(a))
+	for _, hop := range a {
+		byIface[hop.Iface] = hop
+	}
+	for _, hop := range b {
+		got, ok := byIface[hop.Iface]
+		if !ok || got.Weight != hop.Weight || !gwEqualGeneric(got.Gateway, hop.Gateway) {
 			return false
 		}
 	}
 	return true
+}
+
+// MultipathInspector reports the live ECMP default route, if any.
+type MultipathInspector interface {
+	ObserveMultipath() (metric int, hops []Hop)
+}
+
+// MultipathAtInspector reports the ECMP default at one metric. Optional.
+type MultipathAtInspector interface {
+	ObserveMultipathAt(metric int) []Hop
+}
+
+// PlanDrifted reports whether live defaults differ from the desired plan,
+// including ECMP shape. Metric-only checks miss NetworkManager replacing a
+// multipath default with per-interface unicast routes at the same metrics.
+func PlanDrifted(mgr Manager, plan Plan) bool {
+	if Drifted(mgr, plan.Specs...) {
+		return true
+	}
+	insp, ok := mgr.(MultipathInspector)
+	if !ok {
+		return MultipathReady(plan.Multipath)
+	}
+	if at, ok := mgr.(MultipathAtInspector); ok && plan.Metric > 0 {
+		hops := at.ObserveMultipathAt(plan.Metric)
+		if MultipathReady(plan.Multipath) {
+			return !HopsEqual(hops, plan.Multipath)
+		}
+		return len(hops) > 0
+	}
+	metric, hops := insp.ObserveMultipath()
+	if MultipathReady(plan.Multipath) {
+		return metric != plan.Metric || !HopsEqual(hops, plan.Multipath)
+	}
+	return len(hops) > 0
 }
 
 func gwEqualGeneric(a, b net.IP) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/MatanBoo/netshift/internal/config"
@@ -18,7 +19,7 @@ func (m *Manager) sendNtfy(ctx context.Context, cfg config.NotificationsConfig, 
 	if topic == "" {
 		return fmt.Errorf("ntfy topic is empty")
 	}
-	url := server + "/" + topic
+	url := server + "/" + url.PathEscape(topic)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(ntfyBody(ev)))
 	if err != nil {
 		return err
@@ -27,12 +28,12 @@ func (m *Manager) sendNtfy(ctx context.Context, cfg config.NotificationsConfig, 
 	req.Header.Set("Tags", ntfyTags(ev.Kind))
 	req.Header.Set("User-Agent", "netshift")
 	if p := strings.TrimSpace(cfg.Ntfy.Priority); p != "" {
-		req.Header.Set("Priority", p)
+		req.Header.Set("Priority", sanitizeHeader(p))
 	} else {
 		req.Header.Set("Priority", defaultNtfyPriority(ev.Kind))
 	}
 	if tok := strings.TrimSpace(cfg.Ntfy.Token); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Authorization", "Bearer "+sanitizeHeader(tok))
 	}
 	return doRequest(m.client, req)
 }

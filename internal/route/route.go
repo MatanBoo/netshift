@@ -27,6 +27,22 @@ type Memory struct {
 	Err             error
 }
 
+// ObserveMultipath returns the simulated ECMP default, if one is installed.
+func (m *Memory) ObserveMultipath() (int, []Hop) {
+	if m == nil || len(m.Multipath) == 0 {
+		return 0, nil
+	}
+	return m.MultipathMetric, append([]Hop(nil), m.Multipath...)
+}
+
+// ObserveMultipathAt returns the simulated ECMP default at metric.
+func (m *Memory) ObserveMultipathAt(metric int) []Hop {
+	if m == nil || len(m.Multipath) == 0 || m.MultipathMetric != metric {
+		return nil
+	}
+	return append([]Hop(nil), m.Multipath...)
+}
+
 // Observe returns simulated live metrics. Tests can set Live to inject drift.
 func (m *Memory) Observe() []Observed {
 	if m.Live != nil {

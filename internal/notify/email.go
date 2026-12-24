@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -14,8 +15,14 @@ import (
 
 func (m *Manager) sendEmail(ctx context.Context, cfg config.NotificationsConfig, ev Event) error {
 	host := strings.TrimSpace(cfg.Email.Host)
-	from := strings.TrimSpace(cfg.Email.From)
-	recipients := splitEmails(cfg.Email.To)
+	from, err := sanitizeMailbox(cfg.Email.From)
+	if err != nil {
+		return fmt.Errorf("email from: %w", err)
+	}
+	recipients, err := sanitizeMailboxes(cfg.Email.To)
+	if err != nil {
+		return fmt.Errorf("email to: %w", err)
+	}
 	if host == "" || from == "" || len(recipients) == 0 {
 		return fmt.Errorf("email host, from, and to are required")
 	}
@@ -38,12 +45,18 @@ func (m *Manager) sendEmail(ctx context.Context, cfg config.NotificationsConfig,
 	tlsCfg := m.emailTLSConfig(host)
 	implicitTLS := port == 465 || m.emailImplicitTLS
 
-	var (
-		conn net.Conn
-		err  error
-	)
+	var conn net.Conn
 	if implicitTLS {
-		conn, err = tls.DialWithDialer(&dialer, "tcp", addr, tlsCfg)
+		raw, dialErr := dialer.DialContext(ctx, "tcp", addr)
+		if dialErr != nil {
+			return dialErr
+		}
+		tlsConn := tls.Client(raw, tlsCfg)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = raw.Close()
+			return err
+		}
+		conn = tlsConn
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
@@ -64,6 +77,8 @@ func (m *Manager) sendEmail(ctx context.Context, cfg config.NotificationsConfig,
 			if err := client.StartTLS(tlsCfg); err != nil {
 				return err
 			}
+		} else if strings.TrimSpace(cfg.Email.Username) != "" || strings.TrimSpace(cfg.Email.Password) != "" {
+			return fmt.Errorf("SMTP STARTTLS is required before authentication")
 		}
 	}
 	if user := strings.TrimSpace(cfg.Email.Username); user != "" {
@@ -106,21 +121,42 @@ func (m *Manager) emailTLSConfig(host string) *tls.Config {
 	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 }
 
-func splitEmails(raw string) []string {
+func sanitizeMailboxes(raw string) ([]string, error) {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
-		return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\t'
+		return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\t' || r == '\r'
 	})
 	out := make([]string, 0, len(parts))
 	seen := map[string]bool{}
 	for _, part := range parts {
-		addr := strings.TrimSpace(part)
+		addr, err := sanitizeMailbox(part)
+		if err != nil {
+			return nil, err
+		}
 		if addr == "" || seen[strings.ToLower(addr)] {
 			continue
 		}
 		seen[strings.ToLower(addr)] = true
 		out = append(out, addr)
 	}
-	return out
+	return out, nil
+}
+
+func sanitizeMailbox(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(raw, "\r\n") {
+		return "", fmt.Errorf("address contains CR or LF")
+	}
+	parsed, err := mail.ParseAddress(raw)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(parsed.Address, "\r\n") {
+		return "", fmt.Errorf("address contains CR or LF")
+	}
+	return parsed.Address, nil
 }
 
 func emailBody(ev Event) string {
@@ -151,9 +187,9 @@ func emailBody(ev Event) string {
 func emailMessage(from string, to []string, subject, body string) string {
 	var b strings.Builder
 	b.WriteString("From: ")
-	b.WriteString(from)
+	b.WriteString(sanitizeHeader(from))
 	b.WriteString("\r\nTo: ")
-	b.WriteString(strings.Join(to, ", "))
+	b.WriteString(sanitizeHeader(strings.Join(to, ", ")))
 	b.WriteString("\r\nSubject: ")
 	b.WriteString(sanitizeHeader(subject))
 	b.WriteString("\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n")

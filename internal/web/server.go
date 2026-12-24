@@ -65,7 +65,7 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.Handle("/api/", protected)
 	mux.Handle("/v1/", protected)
 	mux.Handle("/healthz", apiMux)
-	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/metrics", AuthLive(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -79,7 +79,7 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(w2.PrometheusText()))
-	})
+	})))
 
 	static, err := fs.Sub(assets, "static")
 	if err != nil {
@@ -698,6 +698,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

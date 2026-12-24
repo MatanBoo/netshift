@@ -236,6 +236,7 @@ type Manager struct {
 	timeout          time.Duration
 	smtpTLS          *tls.Config
 	emailImplicitTLS bool
+	deliverSem       chan struct{}
 }
 
 func NewManager(cfg config.NotificationsConfig, log *slog.Logger) *Manager {
@@ -253,6 +254,9 @@ func NewManager(cfg config.NotificationsConfig, log *slog.Logger) *Manager {
 		log: log,
 		client: &http.Client{
 			Timeout: DefaultTimeout,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
 				IdleConnTimeout:       30 * time.Second,
@@ -265,6 +269,7 @@ func NewManager(cfg config.NotificationsConfig, log *slog.Logger) *Manager {
 		telegramAPI: telegramAPI,
 		pushoverAPI: config.DefaultPushoverAPI,
 		timeout:     DefaultTimeout,
+		deliverSem:  make(chan struct{}, 4),
 	}
 }
 
@@ -312,7 +317,20 @@ func (m *Manager) Notify(ev Event) {
 		return
 	}
 	ev = m.prepare(ev)
-	go m.deliver(cfg, ev)
+	if m.deliverSem != nil {
+		select {
+		case m.deliverSem <- struct{}{}:
+		default:
+			m.log.Warn("notification dropped because the delivery queue is full", "event", ev.Kind)
+			return
+		}
+	}
+	go func() {
+		if m.deliverSem != nil {
+			defer func() { <-m.deliverSem }()
+		}
+		m.deliver(cfg, ev)
+	}()
 }
 
 // Test sends a real notification and waits for per-channel results.
@@ -664,6 +682,9 @@ func Merge(dst *config.NotificationsConfig, upd Update) error {
 				if config.IsMaskedOrEmpty(v) {
 					continue
 				}
+				if strings.ContainsAny(k, "\r\n") || strings.ContainsAny(v, "\r\n") {
+					return fmt.Errorf("webhook header %q contains CR or LF", k)
+				}
 				merged[k] = v
 			}
 			dst.Webhook.Headers = merged
@@ -793,7 +814,8 @@ func postJSON(ctx context.Context, client *http.Client, rawURL string, headers m
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "netshift")
 	for k, v := range headers {
-		if strings.TrimSpace(k) == "" {
+		k = strings.TrimSpace(k)
+		if k == "" || strings.ContainsAny(k, "\r\n") || strings.ContainsAny(v, "\r\n") {
 			continue
 		}
 		req.Header.Set(k, v)

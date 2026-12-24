@@ -96,9 +96,9 @@ func printUsage() {
 Usage:
   netshift daemon [--config path]
   netshift status [--json] [--socket path] [--config path]
-  netshift switch <primary|backup|interface> [--socket path] [--config path]
-  netshift auto [--socket path] [--config path]
-  netshift auto-dhcp [on|off] [--socket path] [--config path]
+  netshift switch <primary|backup|interface> [--json] [--socket path] [--config path]
+  netshift auto [--json] [--socket path] [--config path]
+  netshift auto-dhcp [on|off] [--json] [--socket path] [--config path]
   netshift cellular-saver [on|off] [--interval 30s] [--interfaces usb0,usb1] [--json] [--socket path] [--config path]
   netshift usage [reset] [--json] [--socket path] [--config path]
   netshift data-cap [on|off] [--limit 5GB|500MB] [--action alert|pause] [--interfaces usb0] [--override] [--json] [--socket path] [--config path]
@@ -111,6 +111,7 @@ Usage:
   netshift notify [list|on|off|test [channel]] [--json] [--socket path] [--config path]
   netshift notify <channel> [on|off|test] [--json]
   netshift notify <channel> set [channel flags] [--json]
+  netshift notify events [--failover on|off] [--failback on|off] [--manual on|off] [--link-down on|off] [--link-up on|off] [--json]
   netshift web-auth [status|set|disable] [--password-stdin] [--socket path] [--config path]
   netshift web lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [--json] [--socket path] [--config path]
   netshift web-lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [--json] [--socket path] [--config path]
@@ -180,6 +181,7 @@ func cmdStatus(args []string) int {
 
 func cmdSwitch(args []string) int {
 	fs := flag.NewFlagSet("switch", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
 	socket, cfgPath := clientFlags(fs)
 	target, flagArgs := splitTargetAndFlags(args)
 	if err := fs.Parse(flagArgs); err != nil {
@@ -194,6 +196,9 @@ func cmdSwitch(args []string) int {
 	if err := apiPOST(sock, "/v1/switch", api.SwitchRequest{Target: target}, &st); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
+	}
+	if *asJSON {
+		return printJSON(st)
 	}
 	fmt.Printf("manual override: active interface is %s\n", st.Active)
 	return 0
@@ -233,6 +238,7 @@ func splitTargetAndFlags(args []string) (string, []string) {
 
 func cmdAuto(args []string) int {
 	fs := flag.NewFlagSet("auto", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
 	socket, cfgPath := clientFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -243,12 +249,16 @@ func cmdAuto(args []string) int {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
+	if *asJSON {
+		return printJSON(st)
+	}
 	fmt.Printf("automatic mode: active interface is %s\n", st.Active)
 	return 0
 }
 
 func cmdAutoDHCP(args []string) int {
 	fs := flag.NewFlagSet("auto-dhcp", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
 	socket, cfgPath := clientFlags(fs)
 	mode, flagArgs := splitTargetAndFlags(args)
 	if err := fs.Parse(flagArgs); err != nil {
@@ -260,6 +270,9 @@ func cmdAutoDHCP(args []string) int {
 		if err := apiGET(sock, "/v1/status", &st); err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
 		}
 		state := "off"
 		if st.AutoDHCP {
@@ -286,6 +299,9 @@ func cmdAutoDHCP(args []string) int {
 	if err := apiPOST(sock, "/v1/auto-dhcp", api.AutoDHCPRequest{Enabled: &enabled}, &st); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
+	}
+	if *asJSON {
+		return printJSON(st)
 	}
 	state := "off"
 	if st.AutoDHCP {

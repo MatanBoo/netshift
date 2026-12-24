@@ -105,6 +105,17 @@ func TestDataCapPauseFailover(t *testing.T) {
 	if d.Status().Active != "usb0" {
 		t.Fatal("manual override should still reach backup")
 	}
+	if !d.Status().DataCap.Override {
+		t.Fatal("manual switch onto a capped backup must record the override")
+	}
+	restarted, _, _, _ := wave1Daemon(t)
+	restarted.cfg.StateFile = d.cfg.StateFile
+	if err := restarted.LoadRuntimeState(); err != nil {
+		t.Fatal(err)
+	}
+	if !restarted.Status().DataCap.Override {
+		t.Fatal("data-cap override must survive a daemon restart")
+	}
 }
 
 func TestFailoverTestRevertsToPrimary(t *testing.T) {

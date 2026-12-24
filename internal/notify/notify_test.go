@@ -293,3 +293,58 @@ func TestChannelTestReportsStatus(t *testing.T) {
 		t.Fatalf("expected webhook failure, got %+v", res)
 	}
 }
+
+func TestNotifyHTTPDoesNotFollowRedirects(t *testing.T) {
+	var leaked atomic.Int32
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer sink.Close()
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, sink.URL, http.StatusFound)
+	}))
+	defer redirect.Close()
+
+	cfg := config.Defaults().Notifications
+	cfg.Enabled = config.BoolPtr(true)
+	cfg.Discord = config.DiscordNotifyConfig{Enabled: true, WebhookURL: redirect.URL}
+	m := NewManager(cfg, nil)
+	res := m.Test(context.Background(), "discord")
+	if len(res.Results) != 1 || res.Results[0].OK {
+		t.Fatalf("redirecting webhook must fail closed: %+v", res)
+	}
+	if leaked.Load() != 0 {
+		t.Fatal("notification client followed a redirect and leaked the payload")
+	}
+}
+
+func TestNtfyEscapesTopicPath(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	cfg := config.Defaults().Notifications
+	cfg.Ntfy = config.NtfyNotifyConfig{Enabled: true, ServerURL: srv.URL, Topic: "ops/alerts"}
+	m := NewManager(cfg, nil)
+	res := m.Test(context.Background(), "ntfy")
+	if len(res.Results) != 1 || !res.Results[0].OK {
+		t.Fatalf("ntfy test=%+v", res)
+	}
+	if gotPath != "/ops%2Falerts" {
+		t.Fatalf("ntfy topic path=%q", gotPath)
+	}
+}
+
+func TestWebhookRejectsHeaderCRLF(t *testing.T) {
+	cfg := config.Defaults().Notifications
+	m := NewManager(cfg, nil)
+	headers := map[string]string{"X-Test": "ok\r\nX-Injected: 1"}
+	_, err := m.Apply(Update{Webhook: &WebhookUpdate{Headers: &headers}})
+	if err == nil {
+		t.Fatal("expected CRLF webhook header to be rejected")
+	}
+}

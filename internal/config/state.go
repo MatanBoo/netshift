@@ -147,6 +147,12 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.Notifications = st.Notifications.Clone()
 		cfg.Notifications.Normalize()
 	}
+	if st.Profile != nil {
+		name := *st.Profile
+		if _, ok := LookupProfile(name); ok {
+			cfg.ApplyProfile(name)
+		}
+	}
 	if st.Thresholds != nil {
 		cfg = ApplyThresholds(cfg, *st.Thresholds)
 	}
@@ -172,12 +178,6 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 	if st.NetworkManager != nil && ValidNetworkManagerMode(*st.NetworkManager) {
 		cfg.NetworkManager = *st.NetworkManager
 		cfg.NormalizeNetworkManager()
-	}
-	if st.Profile != nil {
-		name := *st.Profile
-		if _, ok := LookupProfile(name); ok {
-			cfg.ApplyProfile(name)
-		}
 	}
 	if st.LoadBalance != nil {
 		cfg.LoadBalance.Mode = st.LoadBalance.Mode
