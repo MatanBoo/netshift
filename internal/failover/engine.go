@@ -136,6 +136,18 @@ func (e *Engine) LastSwitch() time.Time {
 
 func (e *Engine) Settings() Settings { return e.settings }
 
+// SetBackupName updates the live backup interface after USB re-enumeration.
+func (e *Engine) SetBackupName(name string) {
+	old := e.settings.BackupName
+	if name == "" || name == old {
+		return
+	}
+	e.settings.BackupName = name
+	if e.active == old {
+		e.active = name
+	}
+}
+
 // SelectInitial chooses the starting interface from the first usable snapshots.
 func (e *Engine) SelectInitial(now time.Time, primary, backup Snapshot) {
 	e.started = true

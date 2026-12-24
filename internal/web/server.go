@@ -69,6 +69,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/auto", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleAuto(w, r, ctrl)
 	}))
+	mux.HandleFunc("/api/v1/auto-dhcp", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleAutoDHCP(w, r, ctrl)
+	}))
+	mux.HandleFunc("/v1/auto-dhcp", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		handleAutoDHCP(w, r, ctrl)
+	}))
 	mux.HandleFunc("/api/v1/history", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
 		handleHistory(w, r, ctrl)
 	}))
@@ -105,6 +111,23 @@ func handleSwitch(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 
 func handleAuto(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	if err := ctrl.Auto(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleAutoDHCP(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	var req api.AutoDHCPRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if req.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "enabled is required")
+		return
+	}
+	if err := ctrl.SetAutoDHCP(*req.Enabled); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

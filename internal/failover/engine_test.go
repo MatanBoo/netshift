@@ -253,6 +253,25 @@ func TestResolveTargetAliases(t *testing.T) {
 	}
 }
 
+func TestSetBackupNameFollowsUSBReenumeration(t *testing.T) {
+	e := New(testSettings())
+	p := healthy("eth0", RolePrimary)
+	p.LinkUp = false
+	b := healthy("usb0", RoleBackup)
+	e.SelectInitial(time.Unix(1, 0), p, b)
+	if e.Active() != "usb0" {
+		t.Fatalf("active=%s", e.Active())
+	}
+	e.SetBackupName("enxda0c7573d807")
+	if e.Active() != "enxda0c7573d807" {
+		t.Fatalf("active after rename=%s", e.Active())
+	}
+	got, err := e.ResolveTarget("backup")
+	if err != nil || got != "enxda0c7573d807" {
+		t.Fatalf("resolve backup=%s err=%v", got, err)
+	}
+}
+
 func TestInitialSelectionPrefersBackupWhenPrimaryDown(t *testing.T) {
 	e := New(testSettings())
 	p := healthy("eth0", RolePrimary)
