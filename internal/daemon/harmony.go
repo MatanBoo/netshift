@@ -183,6 +183,29 @@ func (d *Daemon) SetProfile(name string) error {
 	return d.persistRuntimeState()
 }
 
+// WebLanguage returns the configured default dashboard language.
+func (d *Daemon) WebLanguage() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return config.NormalizeWebLanguage(d.cfg.Web.Language)
+}
+
+// SetWebLanguage updates the default dashboard language and persists it.
+func (d *Daemon) SetWebLanguage(code string) error {
+	raw := strings.TrimSpace(code)
+	lang := config.NormalizeWebLanguage(raw)
+	if raw != "" && lang == "" && !strings.EqualFold(raw, "auto") {
+		return fmt.Errorf("web.language must be empty, auto, or one of en, he, ar, ru, es, pt, fr, de, zh")
+	}
+	if lang != "" && !config.ValidWebLanguage(lang) {
+		return fmt.Errorf("web.language must be empty, auto, or one of en, he, ar, ru, es, pt, fr, de, zh")
+	}
+	d.mu.Lock()
+	d.cfg.Web.Language = lang
+	d.mu.Unlock()
+	return d.persistRuntimeState()
+}
+
 // SetNetworkManagerMode updates auto/enabled/disabled and persists it.
 func (d *Daemon) SetNetworkManagerMode(mode string) error {
 	mode = strings.ToLower(strings.TrimSpace(mode))

@@ -53,6 +53,13 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.HandleFunc("/api/v1/logout", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleLogout(w, r, auth)
 	}))
+	mux.HandleFunc("/api/v1/ui", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		st := api.LanguageStatus(ctrl)
+		if st.Language == "" {
+			st.Language = config.NormalizeWebLanguage(cfg.Language)
+		}
+		writeJSON(w, http.StatusOK, st)
+	}))
 
 	protected := AuthLive(auth, apiMux)
 	mux.Handle("/api/", protected)
@@ -180,6 +187,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	})
 	mux.HandleFunc("/v1/balance", func(w http.ResponseWriter, r *http.Request) {
 		handleLoadBalance(w, r, ctrl)
+	})
+	mux.HandleFunc("/api/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
+		handleWebLanguageAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
+		handleWebLanguageAPI(w, r, ctrl)
 	})
 	if live, ok := ctrl.(LiveAuth); ok {
 		mux.HandleFunc("/api/v1/auth", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
@@ -466,6 +479,31 @@ func handleProfile(w http.ResponseWriter, r *http.Request, ctrl api.Controller) 
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleWebLanguageAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	c, ok := ctrl.(api.WebLanguageController)
+	if !ok {
+		writeError(w, http.StatusNotFound, "web language is unavailable")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, api.LanguageStatus(ctrl))
+	case http.MethodPost:
+		var req api.WebLanguageRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := c.SetWebLanguage(req.Language); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, api.LanguageStatus(ctrl))
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

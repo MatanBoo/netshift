@@ -28,6 +28,7 @@ type RuntimeState struct {
 	Profile        *string              `json:"profile,omitempty"`
 	NetworkManager *string              `json:"network_manager,omitempty"`
 	LoadBalance    *LoadBalanceState    `json:"load_balance,omitempty"`
+	WebLanguage    *string              `json:"web_language,omitempty"`
 }
 
 // LoadBalanceState is the persisted local ECMP / Smart Overflow policy.
@@ -198,6 +199,12 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		}
 		cfg.NormalizeLoadBalance()
 	}
+	if st.WebLanguage != nil {
+		lang := NormalizeWebLanguage(*st.WebLanguage)
+		if lang == "" || ValidWebLanguage(lang) {
+			cfg.Web.Language = lang
+		}
+	}
 	cfg.RefreshProfile()
 	return cfg
 }
@@ -263,7 +270,13 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		Profile:        profileSnapshot(cfg),
 		NetworkManager: networkManagerSnapshot(cfg),
 		LoadBalance:    loadBalanceSnapshot(cfg),
+		WebLanguage:    webLanguageSnapshot(cfg),
 	}
+}
+
+func webLanguageSnapshot(cfg Config) *string {
+	lang := NormalizeWebLanguage(cfg.Web.Language)
+	return &lang
 }
 
 func loadBalanceSnapshot(cfg Config) *LoadBalanceState {

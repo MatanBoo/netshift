@@ -56,6 +56,7 @@ type DemoController struct {
 	nmReconcile    uint64
 	nmLast         time.Time
 	balance        api.LoadBalanceStatus
+	webLanguage    string
 }
 
 func NewDemoController() *DemoController {
@@ -223,6 +224,7 @@ func (d *DemoController) Status() api.Status {
 		Profile:             d.profileStatusLocked(),
 		NetworkManager:      d.nmStatusLocked(),
 		LoadBalance:         d.balanceViewLocked(),
+		WebLanguage:         d.webLanguage,
 	}
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets

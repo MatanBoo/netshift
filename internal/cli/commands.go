@@ -737,6 +737,95 @@ func notifyChannelSet(channel string, f notifySetFlags) (notify.Update, error) {
 	}
 }
 
+func cmdWeb(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|<code>]")
+		return 2
+	}
+	switch strings.ToLower(args[0]) {
+	case "lang", "language":
+		return cmdWebLang(args[1:])
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|<code>]")
+		return 2
+	}
+}
+
+func cmdWebLang(args []string) int {
+	fs := flag.NewFlagSet("web-lang", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "status":
+		var st api.WebLanguageStatus
+		if err := apiGET(sock, "/v1/web-lang", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printWebLanguage(st)
+		return 0
+	case "list":
+		var st api.WebLanguageStatus
+		if err := apiGET(sock, "/v1/web-lang", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printWebLanguage(st)
+		fmt.Println("supported:")
+		fmt.Println("  auto  browser language, then English")
+		for _, lang := range st.Languages {
+			fmt.Printf("  %-4s  %s\n", lang.Code, lang.Name)
+		}
+		return 0
+	default:
+		lang := config.NormalizeWebLanguage(mode)
+		if mode != "" && lang == "" && !strings.EqualFold(mode, "auto") {
+			fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh]")
+			return 2
+		}
+		if lang != "" && !config.ValidWebLanguage(lang) {
+			fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh]")
+			return 2
+		}
+		var st api.WebLanguageStatus
+		if err := apiPOST(sock, "/v1/web-lang", api.WebLanguageRequest{Language: mode}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printWebLanguage(st)
+		return 0
+	}
+}
+
+func printWebLanguage(st api.WebLanguageStatus) {
+	if strings.TrimSpace(st.Language) == "" {
+		fmt.Println("Web UI language: auto")
+		return
+	}
+	name := st.Language
+	for _, lang := range st.Languages {
+		if lang.Code == st.Language {
+			name = lang.Name
+			break
+		}
+	}
+	fmt.Printf("Web UI language: %s (%s)\n", st.Language, name)
+}
+
 func cmdWebAuth(args []string) int {
 	fs := flag.NewFlagSet("web-auth", flag.ContinueOnError)
 	passwordStdin := fs.Bool("password-stdin", false, "read the new password from stdin")

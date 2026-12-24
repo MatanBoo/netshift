@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/notify"
 )
 
@@ -264,6 +265,9 @@ func NewMux(ctrl Controller) http.Handler {
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+	})
+	mux.HandleFunc("/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
+		handleWebLanguage(w, r, ctrl)
 	})
 	mux.HandleFunc("/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
 		nctrl, ok := ctrl.(NotificationController)
@@ -553,6 +557,58 @@ func (s *Server) Close() error {
 		_ = s.tcpLn.Close()
 	}
 	return err
+}
+
+// WebLanguageController is implemented by the daemon and demo UI so the
+// dashboard default language can be read and changed live.
+type WebLanguageController interface {
+	WebLanguage() string
+	SetWebLanguage(code string) error
+}
+
+func languageOptions() []WebLanguageOption {
+	src := config.WebLanguages()
+	out := make([]WebLanguageOption, 0, len(src))
+	for _, item := range src {
+		out = append(out, WebLanguageOption{Code: item.Code, Name: item.Name, Dir: item.Dir})
+	}
+	return out
+}
+
+// LanguageStatus returns the configured default language and supported list.
+func LanguageStatus(ctrl Controller) WebLanguageStatus {
+	lang := ""
+	if c, ok := ctrl.(WebLanguageController); ok {
+		lang = c.WebLanguage()
+	} else if ctrl != nil {
+		lang = ctrl.Status().WebLanguage
+	}
+	return WebLanguageStatus{Language: lang, Languages: languageOptions()}
+}
+
+func handleWebLanguage(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	c, ok := ctrl.(WebLanguageController)
+	if !ok {
+		writeError(w, http.StatusNotFound, "web language is unavailable")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, LanguageStatus(ctrl))
+	case http.MethodPost:
+		var req WebLanguageRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := c.SetWebLanguage(req.Language); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, LanguageStatus(ctrl))
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

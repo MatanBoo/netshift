@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/history"
 	"github.com/MatanBoo/netshift/internal/usage"
 )
@@ -354,6 +355,27 @@ func (d *DemoController) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 		}
 	}
 	d.balance = d.balanceViewLocked()
+	return nil
+}
+
+func (d *DemoController) WebLanguage() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.webLanguage
+}
+
+func (d *DemoController) SetWebLanguage(code string) error {
+	raw := strings.TrimSpace(code)
+	lang := config.NormalizeWebLanguage(raw)
+	if raw != "" && lang == "" && !strings.EqualFold(raw, "auto") {
+		return errString("web.language must be empty, auto, or one of en, he, ar, ru, es, pt, fr, de, zh")
+	}
+	if lang != "" && !config.ValidWebLanguage(lang) {
+		return errString("web.language must be empty, auto, or one of en, he, ar, ru, es, pt, fr, de, zh")
+	}
+	d.mu.Lock()
+	d.webLanguage = lang
+	d.mu.Unlock()
 	return nil
 }
 

@@ -131,6 +131,7 @@ type WebConfig struct {
 	Listen   string `yaml:"listen"`
 	Password string `yaml:"password"`
 	Token    string `yaml:"token"`
+	Language string `yaml:"language"`
 }
 
 func (w WebConfig) AuthRequired() bool {
@@ -392,6 +393,7 @@ func Defaults() Config {
 	cfg.NormalizeNetworkManager()
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
+	cfg.NormalizeWebLanguage()
 	return cfg
 }
 
@@ -429,6 +431,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeNetworkManager()
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
+	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -569,6 +572,9 @@ func (c Config) Validate() error {
 				errs = append(errs, "web.listen host must be an IP address, localhost, or empty for all interfaces")
 			}
 		}
+	}
+	if lang := strings.TrimSpace(c.Web.Language); lang != "" && !ValidWebLanguage(lang) {
+		errs = append(errs, "web.language must be empty, auto, or one of en, he, ar, ru, es, pt, fr, de, zh")
 	}
 
 	if c.History.Size < 1 {

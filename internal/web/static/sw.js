@@ -1,9 +1,19 @@
-const CACHE = "netshift-shell-v14";
+const CACHE = "netshift-shell-v15";
 const SHELL = [
   "/",
   "/index.html",
   "/app.css",
+  "/i18n.js",
   "/app.js",
+  "/i18n/en.json",
+  "/i18n/he.json",
+  "/i18n/ar.json",
+  "/i18n/ru.json",
+  "/i18n/es.json",
+  "/i18n/pt.json",
+  "/i18n/fr.json",
+  "/i18n/de.json",
+  "/i18n/zh.json",
   "/manifest.json",
   "/icons/icon.svg",
   "/icons/icon-192.png",
