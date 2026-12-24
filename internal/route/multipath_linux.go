@@ -4,7 +4,6 @@ package route
 
 import (
 	"fmt"
-	"net"
 
 	"github.com/vishvananda/netlink"
 )
@@ -25,10 +24,12 @@ func (NetlinkManager) ReconcilePlan(plan Plan) error {
 		}
 		return nil
 	}
-	if err := deleteMultipathDefaults(); err != nil {
+	// Restore per-interface unicast defaults before deleting the ECMP route so
+	// nexthop gateways remain discoverable during the transition.
+	if err := (NetlinkManager{}).Reconcile(plan.Specs...); err != nil {
 		return err
 	}
-	return NetlinkManager{}.Reconcile(plan.Specs...)
+	return deleteMultipathDefaults()
 }
 
 func installMultipath(metric int, hops []Hop) error {
@@ -44,8 +45,12 @@ func installMultipath(metric int, hops []Hop) error {
 			gw = lookupGateway(link)
 		}
 		if gw == nil {
+			gw = CachedGateway(hop.Iface)
+		}
+		if gw == nil {
 			continue
 		}
+		RememberGateway(hop.Iface, gw)
 		weight := hop.Weight
 		if weight < 1 {
 			weight = 1
@@ -127,19 +132,6 @@ func deleteMultipathDefaults() error {
 		}
 		if err := netlink.RouteDel(&r); err != nil {
 			return fmt.Errorf("delete multipath default: %w", err)
-		}
-	}
-	return nil
-}
-
-func lookupGateway(link netlink.Link) (gw net.IP) {
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
-	if err != nil {
-		return nil
-	}
-	for _, r := range routes {
-		if isDefault(r) && r.Gw != nil {
-			return r.Gw
 		}
 	}
 	return nil

@@ -34,6 +34,7 @@ type ifaceRuntime struct {
 	link     probe.LinkStatus
 	stats    health.Stats
 	linkInit bool
+	lastGW   net.IP
 }
 
 // Daemon owns probing, failover decisions, routing, history, and the control API.
@@ -383,6 +384,14 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 	}
 
 	now := time.Now()
+	d.mu.Lock()
+	if iface.cfg.Name != name {
+		d.mu.Unlock()
+		return
+	}
+	link = d.rememberGatewayLocked(iface, link)
+	d.mu.Unlock()
+
 	sample := health.Sample{Time: now}
 	if link.Exists && link.LinkUp && link.HasIP && link.HasGW {
 		pctx, cancel := context.WithTimeout(ctx, timeout)
@@ -426,6 +435,38 @@ func (d *Daemon) ifaceTarget(iface *ifaceRuntime) (string, string) {
 	return iface.cfg.Name, iface.cfg.Gateway
 }
 
+func (d *Daemon) rememberGatewayLocked(iface *ifaceRuntime, link probe.LinkStatus) probe.LinkStatus {
+	if iface == nil {
+		return link
+	}
+	if link.HasGW && link.Gateway != nil {
+		if gw := cloneIPv4(link.Gateway); gw != nil {
+			iface.lastGW = gw
+			route.RememberGateway(iface.cfg.Name, gw)
+		}
+		return link
+	}
+	if link.Exists && link.LinkUp && link.HasIP {
+		gw := cloneIPv4(iface.lastGW)
+		if gw == nil {
+			gw = cloneIPv4(route.CachedGateway(iface.cfg.Name))
+		}
+		if gw == nil && iface.cfg.Gateway != "" {
+			gw = cloneIPv4(parseIP(iface.cfg.Gateway))
+		}
+		if gw != nil {
+			link.Gateway = gw
+			link.HasGW = true
+			iface.lastGW = gw
+			route.RememberGateway(iface.cfg.Name, gw)
+		}
+		return link
+	}
+	iface.lastGW = nil
+	route.ForgetGateway(iface.cfg.Name)
+	return link
+}
+
 func (d *Daemon) evaluate(now time.Time) {
 	d.mu.Lock()
 	snaps := d.snapshotsLocked(now)
@@ -464,6 +505,14 @@ func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Sna
 	}
 	if link.Gateway != nil {
 		gw = link.Gateway.String()
+		if cloned := cloneIPv4(link.Gateway); cloned != nil {
+			iface.lastGW = cloned
+			route.RememberGateway(iface.cfg.Name, cloned)
+		}
+	} else if iface.lastGW != nil && link.Exists && link.LinkUp && link.HasIP {
+		gw = iface.lastGW.String()
+	} else if gwIP := route.CachedGateway(iface.cfg.Name); gwIP != nil && link.Exists && link.LinkUp && link.HasIP {
+		gw = gwIP.String()
 	}
 	connectivity := stats.LastSuccess || (stats.Samples > 0 && stats.LossPct < 100)
 	return failover.Snapshot{
@@ -471,7 +520,7 @@ func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Sna
 		Role:         iface.role,
 		LinkUp:       link.Exists && link.LinkUp,
 		HasIP:        link.HasIP,
-		HasGateway:   link.HasGW,
+		HasGateway:   link.HasGW || (gw != "" && link.Exists && link.LinkUp && link.HasIP),
 		Address:      addr,
 		Gateway:      gw,
 		Samples:      stats.Samples,
@@ -519,7 +568,11 @@ func routeSpecs(active string, snaps []failover.Snapshot, chain []string, active
 		} else {
 			standbyIdx++
 		}
-		specs = append(specs, route.Spec{Iface: s.Name, Gateway: parseIP(s.Gateway), Metric: metric})
+		gw := parseIP(s.Gateway)
+		if gw == nil {
+			gw = route.CachedGateway(s.Name)
+		}
+		specs = append(specs, route.Spec{Iface: s.Name, Gateway: gw, Metric: metric})
 	}
 	return specs
 }
@@ -529,6 +582,17 @@ func parseIP(s string) net.IP {
 		return nil
 	}
 	return net.ParseIP(s)
+}
+
+func cloneIPv4(ip net.IP) net.IP {
+	if ip == nil {
+		return nil
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return nil
+	}
+	return append(net.IP(nil), v4...)
 }
 
 func (d *Daemon) recordSwitch(now time.Time, decision failover.Decision, primary, backup failover.Snapshot) {
@@ -846,6 +910,9 @@ func (d *Daemon) maintainBackup() {
 		d.backup.link = probe.LinkStatus{}
 		d.backup.linkInit = false
 		d.backup.stats = health.Stats{}
+		d.backup.lastGW = nil
+		route.ForgetGateway(old)
+		route.ForgetGateway(live)
 	}
 	d.mu.Unlock()
 

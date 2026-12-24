@@ -161,6 +161,9 @@ func (d *Daemon) buildRoutePlanLocked(active string, snaps []failover.Snapshot) 
 				gw = parseIP(snap.Gateway)
 			}
 		}
+		if gw == nil {
+			gw = route.CachedGateway(hop.Iface)
+		}
 		hops = append(hops, route.Hop{Iface: hop.Iface, Gateway: gw, Weight: hop.Weight})
 		pool[hop.Iface] = true
 	}

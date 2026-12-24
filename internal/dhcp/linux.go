@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -39,19 +40,9 @@ func (LinuxAdmin) Inspect(iface string) (LinkView, error) {
 		break
 	}
 
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
-	if err != nil {
-		return view, fmt.Errorf("list routes on %s: %w", iface, err)
-	}
-	for _, r := range routes {
-		if r.Gw == nil || r.Gw.To4() == nil {
-			continue
-		}
-		if r.Dst == nil || isDefaultDst(r.Dst) {
-			view.HasDefaultRoute = true
-			view.Gateway = r.Gw.To4().String()
-			break
-		}
+	if gw := route.LookupDefaultGateway(link.Attrs().Index); gw != nil {
+		view.HasDefaultRoute = true
+		view.Gateway = gw.To4().String()
 	}
 	return view, nil
 }
@@ -205,14 +196,6 @@ func (u *udpTransport) Close() error {
 		return nil
 	}
 	return u.conn.Close()
-}
-
-func isDefaultDst(dst *net.IPNet) bool {
-	if dst == nil {
-		return true
-	}
-	ones, bits := dst.Mask.Size()
-	return bits == 32 && ones == 0
 }
 
 // NewLinuxMaintainer returns a production Auto-DHCP maintainer.

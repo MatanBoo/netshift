@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/vishvananda/netlink"
 )
 
@@ -76,21 +77,11 @@ func Interfaces() Result {
 }
 
 func defaultGateway(link netlink.Link) string {
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
-	if err != nil {
+	if link == nil || link.Attrs() == nil {
 		return ""
 	}
-	for _, r := range routes {
-		if r.Gw == nil {
-			continue
-		}
-		if r.Dst == nil {
-			return r.Gw.String()
-		}
-		ones, bits := r.Dst.Mask.Size()
-		if bits == 32 && ones == 0 {
-			return r.Gw.String()
-		}
+	if gw := route.LookupDefaultGateway(link.Attrs().Index); gw != nil {
+		return gw.String()
 	}
 	return ""
 }

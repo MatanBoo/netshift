@@ -51,7 +51,10 @@ func TestMemoryReconcilePlanMultipathAndFallback(t *testing.T) {
 		t.Fatalf("observe=%v", found)
 	}
 
-	if err := mem.ReconcilePlan(Plan{Specs: []Spec{{Iface: "eth0", Metric: 100}, {Iface: "usb0", Metric: 500}}}); err != nil {
+	if err := mem.ReconcilePlan(Plan{Specs: []Spec{
+		{Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Metric: 100},
+		{Iface: "usb0", Gateway: net.ParseIP("192.168.42.1"), Metric: 500},
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(mem.Multipath) != 0 {
@@ -59,6 +62,16 @@ func TestMemoryReconcilePlanMultipathAndFallback(t *testing.T) {
 	}
 	if mem.Active.Iface != "eth0" || mem.Active.Metric != 100 {
 		t.Fatalf("single active=%+v", mem.Active)
+	}
+	got := map[string]Spec{}
+	for _, spec := range mem.Specs {
+		got[spec.Iface] = spec
+	}
+	if got["eth0"].Gateway == nil || got["eth0"].Gateway.String() != "192.168.1.1" || got["eth0"].Metric != 100 {
+		t.Fatalf("primary restore=%+v", got["eth0"])
+	}
+	if got["usb0"].Gateway == nil || got["usb0"].Gateway.String() != "192.168.42.1" || got["usb0"].Metric != 500 {
+		t.Fatalf("backup restore=%+v", got["usb0"])
 	}
 }
 
