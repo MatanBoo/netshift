@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Vet, race tests, and static builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race ./...
+
+      - name: Cross-build stripped static binaries
+        run: |
+          set -eu
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath -ldflags="-s -w" -o "dist/netshift-linux-${arch}" ./cmd/netshift
+            file "dist/netshift-linux-${arch}"
+            file "dist/netshift-linux-${arch}" | grep -q 'statically linked'
+            file "dist/netshift-linux-${arch}" | grep -q 'stripped'
+          done
+
+      - name: Syntax-check shell scripts
+        run: |
+          set -eu
+          sh -n scripts/install.sh
+          for script in packaging/*.sh; do
+            sh -n "$script"
+          done

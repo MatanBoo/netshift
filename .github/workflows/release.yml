@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install nfpm
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.3
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -eu
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          case "$tag" in
+            v*) ;;
+            *)
+              echo "tag must look like vX.Y.Z, got: ${tag}" >&2
+              exit 1
+              ;;
+          esac
+          version="${tag#v}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${tag}"
+
+      - name: Build stripped static binaries
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -eu
+          mkdir -p dist/release
+          commit=$(git rev-parse --short HEAD)
+          date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          ldflags="-s -w -X github.com/MatanBoo/netshift/internal/version.Version=${TAG} -X github.com/MatanBoo/netshift/internal/version.Commit=${commit} -X github.com/MatanBoo/netshift/internal/version.Date=${date}"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath -ldflags="${ldflags}" -o "dist/netshift-linux-${arch}" ./cmd/netshift
+            file "dist/netshift-linux-${arch}" | grep -q 'statically linked'
+            file "dist/netshift-linux-${arch}" | grep -q 'stripped'
+          done
+
+      - name: Package tarballs, .deb, and .rpm
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          for arch in amd64 arm64; do
+            stage="dist/stage-${arch}"
+            mkdir -p "$stage"
+            cp "dist/netshift-linux-${arch}" "${stage}/netshift"
+            cp LICENSE README.md "$stage/"
+            tar -C "$stage" -czf "dist/release/netshift_${VERSION}_linux_${arch}.tar.gz" netshift LICENSE README.md
+
+            cp "dist/netshift-linux-${arch}" dist/netshift
+            GOARCH="${arch}" nfpm package -f packaging/nfpm.yaml -p deb -t dist/release
+            GOARCH="${arch}" nfpm package -f packaging/nfpm.yaml -p rpm -t dist/release
+          done
+
+      - name: Generate checksums
+        working-directory: dist/release
+        run: |
+          set -eu
+          sha256sum -- * > checksums.txt
+          cat checksums.txt
+          ls -l
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          files: dist/release/*
+          fail_on_unmatched_files: true

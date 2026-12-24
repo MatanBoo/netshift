@@ -1,13 +1,95 @@
 # netshift
 
-Lightweight Linux dual-WAN failover daemon and CLI. `netshift` keeps two uplinks online at the same time, probes each one independently, and moves the IPv4 default route when the primary WAN disconnects or stays unstable.
+Lightweight Linux dual-WAN failover daemon, CLI, and embedded Web UI / mobile PWA. `netshift` keeps two uplinks online at the same time, probes each one independently, and moves the IPv4 default route when the primary WAN disconnects or stays unstable.
 
-Typical home-server layout:
+It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi with Android or iPhone USB tethering. One static binary serves the daemon, the SSH-friendly CLI, and the dashboard. No Node.js, extra frontend server, or separate dashboard package is required.
+
+Typical layout:
 
 - **Primary:** Ethernet or Wi-Fi (for example a TP-Link Archer T4U)
-- **Backup:** Android USB tethering (`usb0` or `enx…`)
+- **Backup:** Android or iPhone USB tethering (`usb0`, `enx…`, or another secondary NIC)
 
-The same binary serves a crisp CLI over SSH and an embedded Web UI / mobile PWA. No Node.js, extra frontend server, or separate dashboard package is required.
+## Quick Start / Installation
+
+### 1. Headless servers (one-line install)
+
+On a systemd Linux host, this downloads the latest public GitHub Release, verifies the SHA256 checksum, installs `/usr/local/bin/netshift`, writes a first-run config if needed, and starts the service:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh
+```
+
+Pin a version or remove the service later:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --version v0.1.0
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --uninstall
+```
+
+The installer never overwrites an existing `/etc/netshift/config.yaml`. Uninstall leaves that file and `/var/lib/netshift` in place.
+
+After a successful install, open the Web UI at `http://<server-lan-ip>:8085` and confirm health with `netshift status`.
+
+### 2. Desktop Linux (`.deb` / `.rpm`)
+
+Download the matching package from [GitHub Releases](https://github.com/MatanBoo/netshift/releases):
+
+- Debian, Ubuntu, or Mint: double-click `netshift_*.deb`, or run `sudo apt install ./netshift_*.deb`
+- Fedora, RHEL, or Rocky: double-click `netshift_*.rpm`, or run `sudo dnf install ./netshift_*.rpm`
+
+The package installs the same systemd service, creates the `netshift` user, and starts the daemon. If `/etc/netshift/config.yaml` is still the unedited packaged template, post-install detects the current default-route interface as primary and a secondary USB, Ethernet, or Wi-Fi NIC as backup. Upgrades never clobber an edited config.
+
+### 3. Build from source
+
+```bash
+sudo apt update
+sudo apt install -y git golang-go make
+
+git clone https://github.com/MatanBoo/netshift.git
+cd netshift
+make build
+sudo install -m 0755 bin/netshift /usr/local/bin/netshift
+
+# Generate a starter config. Detects live interfaces and gateways when possible.
+sudo mkdir -p /etc/netshift
+sudo netshift init --output /etc/netshift/config.yaml
+sudoedit /etc/netshift/config.yaml   # confirm primary/backup names
+
+sudo netshift validate --config /etc/netshift/config.yaml
+```
+
+Run in the foreground while testing:
+
+```bash
+sudo netshift daemon --config /etc/netshift/config.yaml
+# another terminal
+sudo netshift status
+sudo netshift status --json
+```
+
+## Key Features
+
+- **Instability-based failover.** Each WAN is probed on its own sockets. Failover triggers on link, address, or gateway loss **or** sustained packet loss and latency, not only a down cable.
+- **Hysteresis and cooldown.** After a switch, `failover.cooldown` holds the new path. Failback waits until primary stays healthy for `failover.recovery_window`.
+- **Built-in Auto-DHCP for USB tethering.** Toggleable in the Web UI. Brings a backup tether UP and leases IPv4 with a built-in DHCPv4 client when NetworkManager is not already doing that job.
+- **Cellular Saver.** Eco standby slows backup cellular probes (30s by default) while primary is healthy, then escalates to the fast 2s cadence the moment primary degrades.
+- **Toggleable multi-channel notifications.** Discord, Telegram, ntfy, and a generic webhook, each with its own enable switch plus a master mute.
+- **Persistent runtime state.** Dashboard changes to Auto-DHCP, Cellular Saver, and notifications survive restarts in `/var/lib/netshift/state.json`.
+- **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, and manual override, installable on Android and iPhone.
+
+## Real-World Performance & Footprint
+
+These figures come from a live test on Matan's home server.
+
+| Item | Measurement |
+| --- | --- |
+| Hardware | **HP Compaq Elite 8300 MT** (Intel Core i7-3770 @ 3.40 GHz, 16 GB DDR3-1600 RAM, Debian 13 trixie, kernel 6.12) |
+| Stripped static binary | **8.8 MiB** |
+| Memory | **~14 MB RAM** (peak 16.2 MB) |
+| CPU | **~0.5%** |
+| Live failover | **~9.2s** automatic switchover to USB tethering under simulated packet loss |
+| Cellular Saver escalate | Backup probing rose from 30s → 2s in **4.1s** |
+| Automatic failback | Clean return after the 60s recovery window (**~82.6s** total) |
 
 ## Architecture
 
@@ -42,37 +124,9 @@ The same binary serves a crisp CLI over SSH and an embedded Web UI / mobile PWA.
 
 ## Requirements
 
-- Linux with netlink routing (Debian 13 or another current distro)
-- Go 1.24+ to build (the version shipped in Debian 13)
+- Linux with netlink routing and systemd (Debian 13 or another current distro)
+- Go 1.24+ to build from source (the version shipped in Debian 13)
 - `CAP_NET_ADMIN`, `CAP_NET_RAW`, and `CAP_NET_BIND_SERVICE` for the daemon (provided by the systemd unit)
-
-## Quickstart
-
-```bash
-sudo apt update
-sudo apt install -y git golang-go make
-
-git clone https://github.com/MatanBoo/netshift.git
-cd netshift
-make build
-sudo install -m 0755 bin/netshift /usr/local/bin/netshift
-
-# Generate a starter config. Detects live interfaces and gateways when possible.
-sudo mkdir -p /etc/netshift
-sudo netshift init --output /etc/netshift/config.yaml
-sudoedit /etc/netshift/config.yaml   # confirm primary/backup names
-
-sudo netshift validate --config /etc/netshift/config.yaml
-```
-
-Run in the foreground while testing:
-
-```bash
-sudo netshift daemon --config /etc/netshift/config.yaml
-# another terminal
-sudo netshift status
-sudo netshift status --json
-```
 
 ## CLI
 
@@ -88,11 +142,13 @@ sudo netshift status --json
 | `netshift validate [--config path]` | Strictly validate a config file |
 | `netshift version` | Print version and build info |
 
-Client commands talk to the daemon over `/run/netshift/netshift.sock` by default. Override with `--socket` or by pointing `--config` at a file that sets `api.socket`.
+Client commands talk to the daemon over `/run/netshift/netshift.sock` by default. Override with `--socket` or by pointing `--config` at a file that sets `api.socket`. After a packaged or one-line install, run client commands with `sudo` or add your user to the `netshift` group.
 
 ## Configuration
 
 Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packaging/config.yaml).
+
+One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init` still writes the loopback default `127.0.0.1:8080`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -122,7 +178,7 @@ Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packagi
 | `api.socket` | `/run/netshift/netshift.sock` | CLI / API socket |
 | `api.tcp_listen` | empty | Optional loopback `host:port` for the raw JSON API |
 | `web.enabled` | `true` | Serve the embedded dashboard and PWA |
-| `web.listen` | `127.0.0.1:8080` | Web UI bind address (`0.0.0.0:8080` for LAN / Tailscale) |
+| `web.listen` | `127.0.0.1:8080` | Web UI bind address (`0.0.0.0:8085` after the installer or package) |
 | `web.password` | empty | Optional password for HTTP Basic, Bearer, or the in-app login |
 | `web.token` | empty | Optional separate bearer token |
 | `history.path` | `/var/lib/netshift/history.jsonl` | Optional JSONL event log |
@@ -142,7 +198,9 @@ Unknown YAML fields are rejected. Durations must include units (`30s`, `150ms`).
 
 A single dead probe target does not fail a round: with the default three targets, two must succeed.
 
-## systemd (Debian 13)
+## systemd
+
+The one-line installer and the `.deb` / `.rpm` packages install `/etc/systemd/system/netshift.service`, enable it, and start it. For a source build:
 
 ```bash
 sudo useradd --system --home /var/lib/netshift --shell /usr/sbin/nologin netshift
@@ -156,9 +214,9 @@ sudo systemctl status netshift
 sudo netshift status
 ```
 
-The unit runs as `netshift` with `CAP_NET_ADMIN`, `CAP_NET_RAW`, and `CAP_NET_BIND_SERVICE` (the last is needed to bind the DHCPv4 client port). Port `8080` does not need extra bind capabilities. Client commands need permission to open the socket; use `sudo` or add your user to the `netshift` group and ensure `/run/netshift` is group-accessible.
+The unit runs as `netshift` with `User=netshift`, `StateDirectory=netshift`, `CAP_NET_ADMIN`, `CAP_NET_RAW`, and `CAP_NET_BIND_SERVICE` (the last is needed to bind the DHCPv4 client port). Port `8085` does not need extra bind capabilities. Client commands need permission to open the socket; use `sudo` or add your user to the `netshift` group and ensure `/run/netshift` is group-accessible.
 
-Useful checks on Debian 13:
+Useful checks:
 
 ```bash
 # Confirm both WANs are up before starting the daemon
@@ -176,6 +234,14 @@ sudo ip link set eth0 up
 ```
 
 USB tethering interfaces often disappear and return as the same name with a new address. The daemon re-inspects link, address, and gateway on every probe round and reconciles default-route metrics if NetworkManager or `systemd-networkd` renews DHCP routes.
+
+To remove a one-line install while keeping config and state:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --uninstall
+# optional cleanup:
+# sudo rm -rf /etc/netshift /var/lib/netshift
+```
 
 ## Auto-DHCP and USB tethering
 
@@ -206,31 +272,30 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, an **Auto-DHCP** toggle, and a collapsible **Cellular Saver** section. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+After a one-line or package install, open `http://<server-lan-ip>:8085`. A source `netshift init` config listens on `http://127.0.0.1:8080` until you change `web.listen`. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, an **Auto-DHCP** toggle, and a collapsible **Cellular Saver** section. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
 ### Reach it from a phone on the LAN or Tailscale
 
-1. Edit `/etc/netshift/config.yaml`:
+Installer and package configs already bind `0.0.0.0:8085`. For a source install, edit `/etc/netshift/config.yaml`:
 
 ```yaml
 web:
   enabled: true
-  listen: 0.0.0.0:8080
+  listen: 0.0.0.0:8085
   password: "choose-a-long-password"
   token: ""
 ```
 
-2. Restart the daemon: `sudo systemctl restart netshift`
-3. From a phone or laptop, open `http://<server-lan-ip>:8080` or `http://<tailscale-name>:8080`
+Then restart the daemon: `sudo systemctl restart netshift`. From a phone or laptop, open `http://<server-lan-ip>:8085` or `http://<tailscale-name>:8085`.
 
 Leave `password` empty only on a trusted network. When a password or token is set, `/api/` requires HTTP Basic Auth, `Authorization: Bearer …`, or the in-app login form. The Unix-socket CLI is unchanged.
 
-To keep the UI local-only, leave `listen: 127.0.0.1:8080` and use an SSH tunnel:
+To keep the UI local-only, set `listen: 127.0.0.1:8085` and use an SSH tunnel:
 
 ```bash
-ssh -L 8080:127.0.0.1:8080 user@homelab
+ssh -L 8085:127.0.0.1:8085 user@homelab
 ```
 
 ### Install the PWA
@@ -318,7 +383,7 @@ make build
 make dist               # linux/amd64 and linux/arm64
 ```
 
-Cross-compiled binaries are written to `dist/`.
+Cross-compiled binaries are written to `dist/`. Tagged releases also publish `.tar.gz`, `.deb`, and `.rpm` assets plus `checksums.txt`.
 
 ## License
 
