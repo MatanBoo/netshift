@@ -4,6 +4,8 @@ const state = {
   pollTimer: null,
   secret: sessionStorage.getItem("netshift.secret") || "",
   theme: localStorage.getItem("netshift.theme") || "system",
+  notifications: null,
+  notifyLoaded: false,
 };
 
 const els = {
@@ -222,7 +224,275 @@ function toast(msg) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => {
     els.toast.hidden = true;
-  }, 2200);
+  }, 2800);
+}
+
+function setSwitch(input, on) {
+  if (!input) return;
+  input.checked = !!on;
+  const label = input.parentElement && input.parentElement.querySelector("span:last-child");
+  if (label) label.textContent = on ? "On" : "Off";
+}
+
+function channelStatus(channel, ok, msg) {
+  const el = document.getElementById(channel + "-status");
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || "";
+  el.className = "channel-status " + (ok ? "ok" : "bad");
+}
+
+function secretValue(input, alreadySet) {
+  const v = (input.value || "").trim();
+  if (!v) return alreadySet ? "********" : "";
+  return v;
+}
+
+function parseHeaders(text) {
+  const headers = {};
+  String(text || "").split(/\n/).forEach((line) => {
+    const raw = line.trim();
+    if (!raw) return;
+    const idx = raw.indexOf(":");
+    if (idx < 1) return;
+    const key = raw.slice(0, idx).trim();
+    const value = raw.slice(idx + 1).trim();
+    if (key) headers[key] = value || "********";
+  });
+  return headers;
+}
+
+function formatHeaders(headers) {
+  if (!headers) return "";
+  return Object.keys(headers).map((k) => k + ": " + (headers[k] || "")).join("\n");
+}
+
+function fillNotifications(cfg) {
+  state.notifications = cfg;
+  state.notifyLoaded = true;
+  setSwitch(document.getElementById("notify-master"), !!cfg.enabled);
+  const events = cfg.events || {};
+  document.querySelectorAll("[data-event]").forEach((box) => {
+    box.checked = events[box.dataset.event] !== false;
+  });
+
+  const discord = cfg.discord || {};
+  setSwitch(document.getElementById("discord-enabled"), !!discord.enabled);
+  document.getElementById("discord-url").value = "";
+  document.getElementById("discord-url").placeholder = discord.webhook_url_set ? "Saved webhook URL" : "https://discord.com/api/webhooks/…";
+  document.getElementById("discord-url-hint").hidden = !discord.webhook_url_set;
+
+  const telegram = cfg.telegram || {};
+  setSwitch(document.getElementById("telegram-enabled"), !!telegram.enabled);
+  document.getElementById("telegram-token").value = "";
+  document.getElementById("telegram-token").placeholder = telegram.bot_token_set ? "Saved bot token" : "123456:ABC…";
+  document.getElementById("telegram-token-hint").hidden = !telegram.bot_token_set;
+  document.getElementById("telegram-chat").value = telegram.chat_id || "";
+
+  const ntfy = cfg.ntfy || {};
+  setSwitch(document.getElementById("ntfy-enabled"), !!ntfy.enabled);
+  document.getElementById("ntfy-server").value = ntfy.server_url || "https://ntfy.sh";
+  document.getElementById("ntfy-topic").value = ntfy.topic || "";
+  document.getElementById("ntfy-token").value = "";
+  document.getElementById("ntfy-token").placeholder = ntfy.token_set ? "Saved token" : "Bearer token";
+  document.getElementById("ntfy-token-hint").hidden = !ntfy.token_set;
+  document.getElementById("ntfy-priority").value = ntfy.priority || "";
+
+  const webhook = cfg.webhook || {};
+  setSwitch(document.getElementById("webhook-enabled"), !!webhook.enabled);
+  document.getElementById("webhook-url").value = "";
+  document.getElementById("webhook-url").placeholder = webhook.url_set ? "Saved webhook URL" : "https://example.com/hooks/netshift";
+  document.getElementById("webhook-url-hint").hidden = !webhook.url_set;
+  document.getElementById("webhook-headers").value = formatHeaders(webhook.headers);
+  document.getElementById("webhook-headers-hint").hidden = !webhook.headers_set;
+}
+
+async function loadNotifications() {
+  try {
+    const cfg = await api("/api/v1/notifications");
+    fillNotifications(cfg);
+  } catch (err) {
+    if (err.message !== "auth") {
+      toast(err.message);
+    }
+  }
+}
+
+async function saveNotifications(body, okMsg) {
+  const cfg = await api("/api/v1/notifications", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  fillNotifications(cfg);
+  if (cfg.persist_warning && cfg.persisted === false) {
+    toast(okMsg ? okMsg + ". " + cfg.persist_warning : cfg.persist_warning);
+  } else if (okMsg) {
+    toast(okMsg);
+  }
+  return cfg;
+}
+
+function channelPayload(channel) {
+  const cfg = state.notifications || {};
+  if (channel === "discord") {
+    return {
+      discord: {
+        enabled: document.getElementById("discord-enabled").checked,
+        webhook_url: secretValue(document.getElementById("discord-url"), cfg.discord && cfg.discord.webhook_url_set),
+      },
+    };
+  }
+  if (channel === "telegram") {
+    return {
+      telegram: {
+        enabled: document.getElementById("telegram-enabled").checked,
+        bot_token: secretValue(document.getElementById("telegram-token"), cfg.telegram && cfg.telegram.bot_token_set),
+        chat_id: document.getElementById("telegram-chat").value.trim(),
+      },
+    };
+  }
+  if (channel === "ntfy") {
+    return {
+      ntfy: {
+        enabled: document.getElementById("ntfy-enabled").checked,
+        server_url: document.getElementById("ntfy-server").value.trim() || "https://ntfy.sh",
+        topic: document.getElementById("ntfy-topic").value.trim(),
+        token: secretValue(document.getElementById("ntfy-token"), cfg.ntfy && cfg.ntfy.token_set),
+        priority: document.getElementById("ntfy-priority").value.trim(),
+      },
+    };
+  }
+  return {
+    webhook: {
+      enabled: document.getElementById("webhook-enabled").checked,
+      url: secretValue(document.getElementById("webhook-url"), cfg.webhook && cfg.webhook.url_set),
+      headers: parseHeaders(document.getElementById("webhook-headers").value),
+    },
+  };
+}
+
+function bindNotifications() {
+  const expand = document.getElementById("notify-expand");
+  const body = document.getElementById("notify-body");
+  expand.addEventListener("click", () => {
+    const open = body.hidden;
+    body.hidden = !open;
+    expand.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+
+  document.querySelectorAll(".channel-tabs .tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".channel-tabs .tab").forEach((t) => t.classList.toggle("is-active", t === tab));
+      document.querySelectorAll("[data-channel-panel]").forEach((panel) => {
+        panel.classList.toggle("is-active", panel.dataset.channelPanel === tab.dataset.channel);
+      });
+    });
+  });
+
+  document.getElementById("notify-master").addEventListener("change", async (ev) => {
+    const on = ev.target.checked;
+    setSwitch(ev.target, on);
+    try {
+      await saveNotifications({ enabled: on }, on ? "Notifications unmuted" : "Notifications muted");
+    } catch (err) {
+      setSwitch(ev.target, !on);
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+
+  document.querySelectorAll("[data-event]").forEach((box) => {
+    box.addEventListener("change", async () => {
+      const events = {};
+      document.querySelectorAll("[data-event]").forEach((item) => {
+        events[item.dataset.event] = item.checked;
+      });
+      try {
+        await saveNotifications({ events }, "Event triggers saved");
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+        loadNotifications();
+      }
+    });
+  });
+
+  ["discord", "telegram", "ntfy", "webhook"].forEach((channel) => {
+    const toggle = document.getElementById(channel + "-enabled");
+    toggle.addEventListener("change", async () => {
+      setSwitch(toggle, toggle.checked);
+      try {
+        const body = channelPayload(channel);
+        await saveNotifications(body, channel + " " + (toggle.checked ? "enabled" : "disabled"));
+      } catch (err) {
+        setSwitch(toggle, !toggle.checked);
+        channelStatus(channel, false, err.message);
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-save]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const channel = btn.dataset.save;
+      btn.disabled = true;
+      try {
+        await saveNotifications(channelPayload(channel), channel + " settings saved");
+        channelStatus(channel, true, "Saved");
+      } catch (err) {
+        channelStatus(channel, false, err.message);
+        if (err.message !== "auth") toast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-test]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const channel = btn.dataset.test;
+      btn.disabled = true;
+      channelStatus(channel, true, "Sending test…");
+      try {
+        await saveNotifications(channelPayload(channel));
+        const res = await api("/api/v1/notifications/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel }),
+        });
+        const result = (res.results || [])[0] || {};
+        if (result.ok) {
+          channelStatus(channel, true, "Test notification sent");
+          toast(channel + " test sent");
+        } else {
+          channelStatus(channel, false, result.error || "Test failed");
+          toast(result.error || "Test failed");
+        }
+      } catch (err) {
+        channelStatus(channel, false, err.message);
+        if (err.message !== "auth") toast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-clear]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const channel = btn.dataset.clear;
+      const body = {};
+      if (channel === "discord") body.discord = { webhook_url: "__clear__" };
+      if (channel === "telegram") body.telegram = { bot_token: "__clear__" };
+      if (channel === "ntfy") body.ntfy = { token: "__clear__" };
+      if (channel === "webhook") body.webhook = { url: "__clear__" };
+      try {
+        await saveNotifications(body, "Saved secret cleared");
+        channelStatus(channel, true, "Cleared");
+      } catch (err) {
+        channelStatus(channel, false, err.message);
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
 }
 
 async function refresh() {
@@ -237,6 +507,7 @@ function startPolling() {
   if (state.pollTimer) return;
   setLive("poll");
   refresh().catch(() => {});
+  if (!state.notifyLoaded) loadNotifications();
   state.pollTimer = setInterval(() => refresh().catch(() => {}), 2000);
 }
 
@@ -257,6 +528,7 @@ function startSSE() {
       hideLogin();
       stopPolling();
       setLive("sse");
+      if (!state.notifyLoaded) loadNotifications();
     } catch (_) {}
   });
   es.onerror = () => {
@@ -303,6 +575,7 @@ els.loginForm.addEventListener("submit", async (ev) => {
     await api("/api/v1/status");
     hideLogin();
     startSSE();
+    loadNotifications();
   } catch (_) {
     els.loginError.hidden = false;
   }
@@ -313,7 +586,9 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
 });
 
 applyTheme();
+bindNotifications();
 startSSE();
+loadNotifications();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -255,6 +255,103 @@ func TestAuthMiddleware(t *testing.T) {
 	}
 }
 
+func TestNotificationsAPIMaskingUpdateAndAuth(t *testing.T) {
+	ctrl := NewDemoController()
+	h := Handler(ctrl, config.WebConfig{Password: "secret"})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/v1/notifications")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated GET notifications=%d", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/notifications", bytes.NewReader([]byte(`{"enabled":true}`)))
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST notifications=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/v1/notifications/test", bytes.NewReader([]byte(`{"channel":"discord"}`)))
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST test=%d", resp.StatusCode)
+	}
+
+	auth := func(method, path, body string) *http.Response {
+		var rdr io.Reader
+		if body != "" {
+			rdr = strings.NewReader(body)
+		}
+		req, _ := http.NewRequest(method, srv.URL+path, rdr)
+		req.SetBasicAuth("netshift", "secret")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	resp = auth(http.MethodPost, "/api/v1/notifications", `{"discord":{"webhook_url":"https://discord.example/hook-secret","enabled":true},"enabled":true}`)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("update status=%d body=%s", resp.StatusCode, body)
+	}
+	if bytes.Contains(body, []byte("hook-secret")) {
+		t.Fatalf("secret leaked in update response: %s", body)
+	}
+	if !bytes.Contains(body, []byte(`"webhook_url_set":true`)) {
+		t.Fatalf("expected webhook_url_set: %s", body)
+	}
+	if !bytes.Contains(body, []byte(`"failover":true`)) {
+		t.Fatalf("events should use lowercase JSON keys: %s", body)
+	}
+
+	resp = auth(http.MethodGet, "/api/v1/notifications", "")
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if bytes.Contains(body, []byte("hook-secret")) {
+		t.Fatalf("secret leaked in GET: %s", body)
+	}
+
+	resp = auth(http.MethodPost, "/api/v1/notifications", `{"enabled":false,"discord":{"webhook_url":"********"}}`)
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("mute status=%d body=%s", resp.StatusCode, body)
+	}
+	view := ctrl.Notifications()
+	if view.Enabled {
+		t.Fatal("master switch should mute")
+	}
+	if !view.Discord.Enabled || !view.Discord.WebhookURLSet {
+		t.Fatalf("mute dropped channel settings: %+v", view.Discord)
+	}
+
+	resp = auth(http.MethodPost, "/api/v1/notifications/test", `{"channel":"ntfy"}`)
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("test status=%d body=%s", resp.StatusCode, body)
+	}
+}
+
 func TestDemoControllerHasDualWANAndHistory(t *testing.T) {
 	d := NewDemoController()
 	st := d.Status()

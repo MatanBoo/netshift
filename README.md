@@ -116,6 +116,7 @@ Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packagi
 | `web.token` | empty | Optional separate bearer token |
 | `history.path` | `/var/lib/netshift/history.jsonl` | Optional JSONL event log |
 | `hooks.on_switch` | empty | Optional executable run after a switch |
+| `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, and webhook alerts |
 
 Unknown YAML fields are rejected. Durations must include units (`30s`, `150ms`).
 
@@ -206,6 +207,47 @@ ssh -L 8080:127.0.0.1:8080 user@homelab
 - **iPhone / Safari:** open the dashboard, tap Share → Add to Home Screen.
 
 The installed app caches the shell (HTML, CSS, JS, icons). Live `/api/` responses are never cached.
+
+## Notifications
+
+`netshift` can send failover, failback, manual-switch, and link up/down alerts to Discord, Telegram, ntfy, or a generic JSON webhook. Delivery is asynchronous with a short HTTP timeout, so a slow endpoint never delays routing.
+
+Configure channels in `/etc/netshift/config.yaml` or from the dashboard **Notifications** card:
+
+```yaml
+notifications:
+  enabled: true          # master mute switch; saved URLs/tokens stay in place
+  events:
+    failover: true
+    failback: true
+    manual: true
+    link_down: true
+    link_up: true
+  discord:
+    enabled: true
+    webhook_url: "https://discord.com/api/webhooks/..."
+  telegram:
+    enabled: false
+    bot_token: ""
+    chat_id: ""
+  ntfy:
+    enabled: false
+    server_url: https://ntfy.sh
+    topic: ""
+    token: ""
+  webhook:
+    enabled: false
+    url: ""
+    headers: {}
+```
+
+Each channel has its own `enabled` flag, so you can turn Discord off without deleting the webhook URL. The Web UI master toggle mutes every channel in one click.
+
+- `GET /api/v1/notifications` returns the live settings with secrets masked
+- `POST /api/v1/notifications` updates the master switch, event triggers, and channel settings
+- `POST /api/v1/notifications/test` sends a real test (`{"channel":"discord"}` or all enabled channels)
+
+When `web.password` or `web.token` is set, those endpoints use the same auth as the rest of `/api/`. If the daemon cannot write `config.yaml` (typical for the unprivileged systemd unit), the change still applies in memory and the API reports that it was not persisted.
 
 ### Preview without a dual-WAN lab
 

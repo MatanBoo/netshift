@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -17,18 +18,22 @@ const (
 	DefaultActiveMetric  = 100
 	DefaultStandbyMetric = 500
 	DefaultWebListen     = "127.0.0.1:8080"
+	DefaultNtfyServer    = "https://ntfy.sh"
+	MaskedSecret         = "********"
+	ClearSecret          = "__clear__"
 )
 
 type Config struct {
-	Interfaces InterfacesConfig `yaml:"interfaces"`
-	Probes     ProbesConfig     `yaml:"probes"`
-	Failover   FailoverConfig   `yaml:"failover"`
-	Routing    RoutingConfig    `yaml:"routing"`
-	API        APIConfig        `yaml:"api"`
-	Web        WebConfig        `yaml:"web"`
-	History    HistoryConfig    `yaml:"history"`
-	Hooks      HooksConfig      `yaml:"hooks"`
-	Log        LogConfig        `yaml:"log"`
+	Interfaces    InterfacesConfig    `yaml:"interfaces"`
+	Probes        ProbesConfig        `yaml:"probes"`
+	Failover      FailoverConfig      `yaml:"failover"`
+	Routing       RoutingConfig       `yaml:"routing"`
+	API           APIConfig           `yaml:"api"`
+	Web           WebConfig           `yaml:"web"`
+	History       HistoryConfig       `yaml:"history"`
+	Hooks         HooksConfig         `yaml:"hooks"`
+	Notifications NotificationsConfig `yaml:"notifications"`
+	Log           LogConfig           `yaml:"log"`
 }
 
 type InterfacesConfig struct {
@@ -95,8 +100,106 @@ type LogConfig struct {
 	Level string `yaml:"level"`
 }
 
+// NotificationsConfig controls outbound alerts for failover and link events.
+// Enabled is a pointer so an omitted YAML key can default to on when any
+// channel is already enabled, while an explicit false mutes every channel
+// without discarding saved credentials.
+type NotificationsConfig struct {
+	Enabled  *bool                    `yaml:"enabled"`
+	Events   NotificationEventsConfig `yaml:"events"`
+	Discord  DiscordNotifyConfig      `yaml:"discord"`
+	Telegram TelegramNotifyConfig     `yaml:"telegram"`
+	Ntfy     NtfyNotifyConfig         `yaml:"ntfy"`
+	Webhook  WebhookNotifyConfig      `yaml:"webhook"`
+}
+
+type NotificationEventsConfig struct {
+	Failover bool `yaml:"failover" json:"failover"`
+	Failback bool `yaml:"failback" json:"failback"`
+	Manual   bool `yaml:"manual" json:"manual"`
+	LinkDown bool `yaml:"link_down" json:"link_down"`
+	LinkUp   bool `yaml:"link_up" json:"link_up"`
+}
+
+type DiscordNotifyConfig struct {
+	Enabled    bool   `yaml:"enabled"`
+	WebhookURL string `yaml:"webhook_url"`
+}
+
+type TelegramNotifyConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	BotToken string `yaml:"bot_token"`
+	ChatID   string `yaml:"chat_id"`
+}
+
+type NtfyNotifyConfig struct {
+	Enabled   bool   `yaml:"enabled"`
+	ServerURL string `yaml:"server_url"`
+	Topic     string `yaml:"topic"`
+	Token     string `yaml:"token"`
+	Priority  string `yaml:"priority"`
+}
+
+type WebhookNotifyConfig struct {
+	Enabled bool              `yaml:"enabled"`
+	URL     string            `yaml:"url"`
+	Headers map[string]string `yaml:"headers"`
+}
+
+func BoolPtr(v bool) *bool { return &v }
+
+func defaultNotifications() NotificationsConfig {
+	return NotificationsConfig{
+		Events: NotificationEventsConfig{
+			Failover: true,
+			Failback: true,
+			Manual:   true,
+			LinkDown: true,
+			LinkUp:   true,
+		},
+		Ntfy: NtfyNotifyConfig{
+			ServerURL: DefaultNtfyServer,
+		},
+	}
+}
+
+func (n NotificationsConfig) MasterEnabled() bool {
+	return n.Enabled != nil && *n.Enabled
+}
+
+func (n NotificationsConfig) AnyChannelEnabled() bool {
+	return n.Discord.Enabled || n.Telegram.Enabled || n.Ntfy.Enabled || n.Webhook.Enabled
+}
+
+func (n NotificationsConfig) Clone() NotificationsConfig {
+	out := n
+	if n.Enabled != nil {
+		out.Enabled = BoolPtr(*n.Enabled)
+	}
+	if n.Webhook.Headers != nil {
+		out.Webhook.Headers = make(map[string]string, len(n.Webhook.Headers))
+		for k, v := range n.Webhook.Headers {
+			out.Webhook.Headers[k] = v
+		}
+	}
+	return out
+}
+
+// Normalize fills omitted notification defaults after YAML load.
+func (n *NotificationsConfig) Normalize() {
+	if strings.TrimSpace(n.Ntfy.ServerURL) == "" {
+		n.Ntfy.ServerURL = DefaultNtfyServer
+	}
+	if n.Enabled == nil {
+		n.Enabled = BoolPtr(n.AnyChannelEnabled())
+	}
+	if n.Webhook.Headers == nil {
+		n.Webhook.Headers = map[string]string{}
+	}
+}
+
 func Defaults() Config {
-	return Config{
+	cfg := Config{
 		Interfaces: InterfacesConfig{
 			Primary: InterfaceConfig{Name: "eth0"},
 			Backup:  InterfaceConfig{Name: "usb0"},
@@ -135,14 +238,20 @@ func Defaults() Config {
 		Hooks: HooksConfig{
 			OnSwitchTimeout: Duration(10 * time.Second),
 		},
+		Notifications: defaultNotifications(),
 		Log: LogConfig{
 			Level: "info",
 		},
 	}
+	cfg.Notifications.Normalize()
+	return cfg
 }
 
 func Load(path string) (Config, error) {
 	cfg := Defaults()
+	// Leave master unset so an omitted notifications.enabled key can turn on
+	// automatically when a channel is already enabled in the file.
+	cfg.Notifications.Enabled = nil
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -152,6 +261,7 @@ func Load(path string) (Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
+	cfg.Notifications.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -295,6 +405,8 @@ func (c Config) Validate() error {
 		errs = append(errs, "log.level must be debug, info, warn, or error")
 	}
 
+	errs = append(errs, validateNotifications(c.Notifications)...)
+
 	if len(errs) > 0 {
 		return fmt.Errorf("invalid config:\n  - %s", strings.Join(errs, "\n  - "))
 	}
@@ -312,4 +424,72 @@ func (c Config) HasMethod(name string) bool {
 
 func (c Config) InterfaceNames() (primary, backup string) {
 	return c.Interfaces.Primary.Name, c.Interfaces.Backup.Name
+}
+
+func validateNotifications(n NotificationsConfig) []string {
+	var errs []string
+	if n.Discord.Enabled && strings.TrimSpace(n.Discord.WebhookURL) == "" {
+		errs = append(errs, "notifications.discord.webhook_url is required when Discord is enabled")
+	}
+	if u := strings.TrimSpace(n.Discord.WebhookURL); u != "" && !validHTTPURL(u) {
+		errs = append(errs, "notifications.discord.webhook_url must be an http or https URL")
+	}
+	if n.Telegram.Enabled {
+		if strings.TrimSpace(n.Telegram.BotToken) == "" {
+			errs = append(errs, "notifications.telegram.bot_token is required when Telegram is enabled")
+		}
+		if strings.TrimSpace(n.Telegram.ChatID) == "" {
+			errs = append(errs, "notifications.telegram.chat_id is required when Telegram is enabled")
+		}
+	}
+	if n.Ntfy.Enabled && strings.TrimSpace(n.Ntfy.Topic) == "" {
+		errs = append(errs, "notifications.ntfy.topic is required when ntfy is enabled")
+	}
+	if u := strings.TrimSpace(n.Ntfy.ServerURL); u != "" && !validHTTPURL(u) {
+		errs = append(errs, "notifications.ntfy.server_url must be an http or https URL")
+	}
+	if p := strings.TrimSpace(n.Ntfy.Priority); p != "" && !validNtfyPriority(p) {
+		errs = append(errs, "notifications.ntfy.priority must be 1-5 or min, low, default, high, max")
+	}
+	if n.Webhook.Enabled && strings.TrimSpace(n.Webhook.URL) == "" {
+		errs = append(errs, "notifications.webhook.url is required when the generic webhook is enabled")
+	}
+	if u := strings.TrimSpace(n.Webhook.URL); u != "" && !validHTTPURL(u) {
+		errs = append(errs, "notifications.webhook.url must be an http or https URL")
+	}
+	return errs
+}
+
+func validHTTPURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	return u.Host != ""
+}
+
+func validNtfyPriority(p string) bool {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case "1", "2", "3", "4", "5", "min", "low", "default", "high", "max":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsMaskedOrEmpty reports whether a submitted secret should keep the stored value.
+func IsMaskedOrEmpty(v string) bool {
+	v = strings.TrimSpace(v)
+	if v == "" || v == MaskedSecret {
+		return true
+	}
+	return strings.Trim(v, "*") == ""
+}
+
+// WantsClearSecret reports whether the caller asked to wipe a stored secret.
+func WantsClearSecret(v string) bool {
+	return strings.TrimSpace(v) == ClearSecret
 }

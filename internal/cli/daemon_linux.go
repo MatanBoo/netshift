@@ -36,6 +36,7 @@ func cmdDaemon(args []string) int {
 		probe.NewLinuxProber(cfg.HasMethod("tcp"), cfg.HasMethod("icmp"), cfg.Probes.TCPPorts),
 		route.NetlinkManager{},
 	)
+	d.SetConfigPath(*cfgPath)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -66,6 +66,120 @@
       </div>
       <ol id="history" class="timeline"></ol>
     </section>
+
+    <section class="card notify" id="notify-card">
+      <div class="section-head notify-head">
+        <button class="notify-toggle-head" id="notify-expand" type="button" aria-expanded="true" aria-controls="notify-body">
+          <h2>Notifications</h2>
+          <span class="muted">Discord, Telegram, ntfy, webhook</span>
+        </button>
+        <label class="switch master-switch">
+          <input id="notify-master" type="checkbox">
+          <span class="switch-ui" aria-hidden="true"></span>
+          <span id="notify-master-label">Off</span>
+        </label>
+      </div>
+      <div id="notify-body" class="notify-body">
+        <p class="muted notify-help">Mute everything in one click without deleting saved URLs or tokens. Each channel can also be turned off on its own.</p>
+        <div class="event-grid" id="notify-events">
+          <label class="check"><input type="checkbox" data-event="failover" checked> Failover</label>
+          <label class="check"><input type="checkbox" data-event="failback" checked> Failback</label>
+          <label class="check"><input type="checkbox" data-event="manual" checked> Manual switch</label>
+          <label class="check"><input type="checkbox" data-event="link_down" checked> Link down</label>
+          <label class="check"><input type="checkbox" data-event="link_up" checked> Link up</label>
+        </div>
+        <div class="channel-tabs" role="tablist">
+          <button class="tab is-active" type="button" data-channel="discord" role="tab">Discord</button>
+          <button class="tab" type="button" data-channel="telegram" role="tab">Telegram</button>
+          <button class="tab" type="button" data-channel="ntfy" role="tab">ntfy</button>
+          <button class="tab" type="button" data-channel="webhook" role="tab">Webhook</button>
+        </div>
+
+        <article class="channel is-active" data-channel-panel="discord">
+          <div class="channel-head">
+            <h3>Discord webhook</h3>
+            <label class="switch"><input id="discord-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+          </div>
+          <label>Webhook URL
+            <input id="discord-url" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…">
+          </label>
+          <p class="secret-hint" id="discord-url-hint" hidden>A webhook URL is saved. Leave blank to keep it.</p>
+          <div class="channel-actions">
+            <button class="btn btn-primary" type="button" data-save="discord">Save</button>
+            <button class="btn" type="button" data-test="discord">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="discord">Clear URL</button>
+          </div>
+          <p class="channel-status" id="discord-status" hidden></p>
+        </article>
+
+        <article class="channel" data-channel-panel="telegram">
+          <div class="channel-head">
+            <h3>Telegram bot</h3>
+            <label class="switch"><input id="telegram-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+          </div>
+          <label>Bot token
+            <input id="telegram-token" type="password" autocomplete="off" placeholder="123456:ABC…">
+          </label>
+          <p class="secret-hint" id="telegram-token-hint" hidden>A bot token is saved. Leave blank to keep it.</p>
+          <label>Chat ID
+            <input id="telegram-chat" type="text" autocomplete="off" placeholder="123456789">
+          </label>
+          <div class="channel-actions">
+            <button class="btn btn-primary" type="button" data-save="telegram">Save</button>
+            <button class="btn" type="button" data-test="telegram">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="telegram">Clear token</button>
+          </div>
+          <p class="channel-status" id="telegram-status" hidden></p>
+        </article>
+
+        <article class="channel" data-channel-panel="ntfy">
+          <div class="channel-head">
+            <h3>ntfy</h3>
+            <label class="switch"><input id="ntfy-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+          </div>
+          <label>Server URL
+            <input id="ntfy-server" type="url" autocomplete="off" placeholder="https://ntfy.sh">
+          </label>
+          <label>Topic
+            <input id="ntfy-topic" type="text" autocomplete="off" placeholder="netshift-alerts">
+          </label>
+          <label>Access token <span class="muted">(optional)</span>
+            <input id="ntfy-token" type="password" autocomplete="off" placeholder="Bearer token">
+          </label>
+          <p class="secret-hint" id="ntfy-token-hint" hidden>A token is saved. Leave blank to keep it.</p>
+          <label>Priority <span class="muted">(optional)</span>
+            <input id="ntfy-priority" type="text" autocomplete="off" placeholder="default, high, 4…">
+          </label>
+          <div class="channel-actions">
+            <button class="btn btn-primary" type="button" data-save="ntfy">Save</button>
+            <button class="btn" type="button" data-test="ntfy">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="ntfy">Clear token</button>
+          </div>
+          <p class="channel-status" id="ntfy-status" hidden></p>
+        </article>
+
+        <article class="channel" data-channel-panel="webhook">
+          <div class="channel-head">
+            <h3>Generic webhook</h3>
+            <label class="switch"><input id="webhook-enabled" type="checkbox"><span class="switch-ui" aria-hidden="true"></span><span>Off</span></label>
+          </div>
+          <label>URL
+            <input id="webhook-url" type="password" autocomplete="off" placeholder="https://example.com/hooks/netshift">
+          </label>
+          <p class="secret-hint" id="webhook-url-hint" hidden>A webhook URL is saved. Leave blank to keep it.</p>
+          <label>Custom headers <span class="muted">(optional, one per line)</span>
+            <textarea id="webhook-headers" rows="3" placeholder="Authorization: Bearer …"></textarea>
+          </label>
+          <p class="secret-hint" id="webhook-headers-hint" hidden>Saved header values are hidden. Leave a value blank or ******** to keep it.</p>
+          <div class="channel-actions">
+            <button class="btn btn-primary" type="button" data-save="webhook">Save</button>
+            <button class="btn" type="button" data-test="webhook">Send Test</button>
+            <button class="btn btn-ghost" type="button" data-clear="webhook">Clear URL</button>
+          </div>
+          <p class="channel-status" id="webhook-status" hidden></p>
+        </article>
+      </div>
+    </section>
   </main>
 
   <div id="toast" class="toast" hidden></div>

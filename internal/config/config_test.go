@@ -111,6 +111,94 @@ func TestValidateWebListenAndAuth(t *testing.T) {
 	}
 }
 
+func TestNotificationsDefaultsAndLoad(t *testing.T) {
+	cfg := Defaults()
+	if cfg.Notifications.MasterEnabled() {
+		t.Fatal("notifications should default to muted")
+	}
+	if !cfg.Notifications.Events.Failover || !cfg.Notifications.Events.LinkDown {
+		t.Fatalf("expected default event triggers: %+v", cfg.Notifications.Events)
+	}
+	if cfg.Notifications.Ntfy.ServerURL != DefaultNtfyServer {
+		t.Fatalf("ntfy default=%s", cfg.Notifications.Ntfy.ServerURL)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0"}, DetectedLink{Name: "usb0"})
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Notifications.MasterEnabled() {
+		t.Fatal("starter config should keep notifications muted")
+	}
+
+	auto := `
+interfaces:
+  primary: {name: eth0}
+  backup: {name: usb0}
+notifications:
+  discord:
+    enabled: true
+    webhook_url: https://discord.example/hook
+`
+	if err := os.WriteFile(path, []byte(auto), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.Notifications.MasterEnabled() {
+		t.Fatal("omitted master switch should turn on when a channel is enabled")
+	}
+
+	muted := auto + "  enabled: false\n"
+	if err := os.WriteFile(path, []byte(muted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Notifications.MasterEnabled() {
+		t.Fatal("explicit enabled:false should mute even if a channel is enabled")
+	}
+	if !loaded.Notifications.Discord.Enabled || loaded.Notifications.Discord.WebhookURL == "" {
+		t.Fatal("mute must keep saved channel settings")
+	}
+}
+
+func TestSaveNotificationsPreservesOtherKeys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0"}, DetectedLink{Name: "usb0"})
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := Defaults().Notifications
+	n.Enabled = BoolPtr(true)
+	n.Discord.Enabled = true
+	n.Discord.WebhookURL = "https://discord.example/hook"
+	if err := SaveNotifications(path, n); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Interfaces.Primary.Name != "eth0" {
+		t.Fatal("persist rewrote unrelated config")
+	}
+	if !loaded.Notifications.MasterEnabled() || loaded.Notifications.Discord.WebhookURL != "https://discord.example/hook" {
+		t.Fatalf("notifications not saved: %+v", loaded.Notifications)
+	}
+}
+
 func TestWriteStarterRefusesOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
