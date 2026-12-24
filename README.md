@@ -36,6 +36,8 @@ The same binary serves a crisp CLI over SSH and an embedded Web UI / mobile PWA.
 - Failback waits for a cooldown and a continuous primary recovery window
 - Default-route metrics are rewritten with netlink; the primary WAN is never taken down
 - Optional Auto-DHCP brings a USB tethering / backup link UP and leases IPv4 with a built-in DHCPv4 client
+- Eco Standby slows backup probes while the primary WAN is healthy, then snaps back to the fast interval on any primary degradation
+- Runtime Web UI settings persist in `/var/lib/netshift/state.json` so they survive daemon restarts
 - Routing and probing sit behind Go interfaces so the state machine is unit-tested without root
 
 ## Requirements
@@ -99,8 +101,13 @@ Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packagi
 | `interfaces.*.gateway` | empty | Optional static IPv4 gateway; empty means auto-detect |
 | `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
 | `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
+| `eco_standby` | `true` | Cellular Saver master switch |
+| `cellular_saver.interfaces` | empty (backup) | Standby interfaces Cellular Saver may slow down |
+| `cellular_saver.interval_seconds` | `30` | Slow probe cadence in seconds (`5`–`300`) |
+| `state_file` | `/var/lib/netshift/state.json` | Runtime UI/API overrides that survive restarts |
 | `probes.targets` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Probe IPs (hostnames are rejected) |
 | `probes.interval` | `2s` | Time between probe rounds |
+| `probes.standby_probe_interval` | `30s` | Same slow cadence as `cellular_saver.interval_seconds` |
 | `probes.timeout` | `1s` | Per-round timeout |
 | `probes.methods` | `tcp`, `icmp` | Probe methods; no `ping` shell-outs |
 | `probes.tcp_ports` | `443`, `53` | TCP ports tried in order |
@@ -181,7 +188,15 @@ On a headless server, plugging in an Android phone often creates a predictable n
 
 If the backup interface already has an IPv4 address and default route, Auto-DHCP leaves it alone. Disable the feature with `auto_dhcp: false`, `netshift auto-dhcp off`, or the **Auto-DHCP** switch in the Web UI when NetworkManager or dhcpcd already manages DHCP.
 
-The systemd service runs as `netshift`, so `/etc/netshift/config.yaml` is usually read-only. Toggling Auto-DHCP from the UI or CLI still updates the running daemon; a warning is logged if the file cannot be rewritten.
+The systemd service runs as `netshift`, so `/etc/netshift/config.yaml` is usually read-only. Toggling Auto-DHCP, Eco Standby, or notifications from the UI still updates the running daemon and writes `/var/lib/netshift/state.json` (`0600`). On the next start, those runtime overrides are loaded after `config.yaml`. Delete `state.json` to fall back to the YAML file.
+
+## Cellular Saver (Eco Standby)
+
+USB-tethered phones keep their cellular radio awake when a standby link is probed every 2 seconds. Cellular Saver is **on by default**. While the active WAN is healthy, selected standby interfaces are probed every `cellular_saver.interval_seconds` (`30` by default, `5`–`300`). An empty interface list means the backup WAN.
+
+The active link always stays on `probes.interval`. The moment that active link drops or degrades, selected interfaces immediately return to full-speed probing. The health window expands to cover the slower cadence so the UI does not mark a healthy standby link as stale or degraded.
+
+Configure it in `config.yaml` or from the collapsible **Cellular Saver** section in the dashboard. `POST /api/v1/eco-standby` accepts `enabled`, `interfaces`, and `interval_seconds`, including the older `{"enabled":true}` body.
 
 ## Web UI and mobile PWA
 
@@ -191,7 +206,7 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, and an **Auto-DHCP** toggle. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, an **Auto-DHCP** toggle, and a collapsible **Cellular Saver** section. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
@@ -264,7 +279,7 @@ Each channel has its own `enabled` flag, so you can turn Discord off without del
 - `POST /api/v1/notifications` updates the master switch, event triggers, and channel settings
 - `POST /api/v1/notifications/test` sends a real test (`{"channel":"discord"}` or all enabled channels)
 
-When `web.password` or `web.token` is set, those endpoints use the same auth as the rest of `/api/`. If the daemon cannot write `config.yaml` (typical for the unprivileged systemd unit), the change still applies in memory and the API reports that it was not persisted.
+When `web.password` or `web.token` is set, those endpoints use the same auth as the rest of `/api/`. Notification changes persist to `state.json` even when `config.yaml` is read-only.
 
 ### Preview without a dual-WAN lab
 
@@ -282,9 +297,10 @@ Unix-socket control endpoints speak JSON.
 - `POST /v1/switch` body `{"target":"primary"}` (`backup` or an interface name also work)
 - `POST /v1/auto`
 - `POST /v1/auto-dhcp` body `{"enabled":true}`
+- `POST /v1/eco-standby` body `{"enabled":true,"interfaces":["usb0"],"interval_seconds":30}`
 - `GET /v1/history?limit=20`
 
-The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE.
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, and `backup_probe_interval`.
 
 Example:
 

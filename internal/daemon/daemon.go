@@ -52,10 +52,15 @@ type Daemon struct {
 	cfgPath   string
 
 	autoDHCP         bool
+	ecoStandby       bool
 	configuredBackup string
 	liveBackup       string
 	detector         tether.Detector
 	maintainer       *dhcp.Maintainer
+	primaryWake      chan struct{}
+	backupWake       chan struct{}
+	primarySlowWait  bool
+	backupSlowWait   bool
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -93,12 +98,37 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 			ring:   health.NewRing(health.DefaultRingSize),
 		},
 		autoDHCP:         cfg.AutoDHCP,
+		ecoStandby:       cfg.EcoStandby,
 		configuredBackup: cfg.Interfaces.Backup.Name,
 		liveBackup:       cfg.Interfaces.Backup.Name,
 		detector:         defaultDetector(),
 		maintainer:       defaultMaintainer(log),
+		primaryWake:      make(chan struct{}, 1),
+		backupWake:       make(chan struct{}, 1),
 	}
 	return d
+}
+
+// LoadRuntimeState overlays /var/lib/netshift/state.json (or cfg.StateFile)
+// on top of config.yaml values already stored on the daemon.
+func (d *Daemon) LoadRuntimeState() error {
+	d.mu.Lock()
+	path := d.cfg.StateFile
+	d.mu.Unlock()
+	st, err := config.LoadState(path)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cfg = config.ApplyState(d.cfg, st)
+	d.autoDHCP = d.cfg.AutoDHCP
+	d.ecoStandby = d.cfg.EcoStandby
+	d.cfg.EcoStandby = d.ecoStandby
+	if d.notify != nil {
+		d.notify.SetConfig(d.cfg.Notifications)
+	}
+	return nil
 }
 
 // SetConfigPath records the loaded config file so Auto-DHCP and notification
@@ -128,11 +158,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err := d.hist.Load(); err != nil {
 		d.log.Warn("failed to load history", "err", err)
 	}
+	if err := d.LoadRuntimeState(); err != nil {
+		d.log.Warn("failed to load runtime state; using config.yaml values", "err", err)
+	}
 
 	probeCtx, cancelProbes := context.WithCancel(ctx)
 	defer cancelProbes()
 	go d.probeLoop(probeCtx, d.primary)
-	go d.probeLoop(probeCtx, d.backup)
+	go d.backupProbeLoop(probeCtx)
 
 	apiErr := make(chan error, 2)
 	go func() {
@@ -177,20 +210,57 @@ func (d *Daemon) Run(ctx context.Context) error {
 }
 
 func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
-	interval := d.cfg.Probes.Interval.Duration()
-	timeout := d.cfg.Probes.Timeout.Duration()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	d.dynamicProbeLoop(ctx, iface, d.primaryWake, func(slow bool) {
+		d.mu.Lock()
+		d.primarySlowWait = slow
+		d.mu.Unlock()
+	})
+}
 
+func (d *Daemon) backupProbeLoop(ctx context.Context) {
+	d.dynamicProbeLoop(ctx, d.backup, d.backupWake, func(slow bool) {
+		d.mu.Lock()
+		d.backupSlowWait = slow
+		d.mu.Unlock()
+	})
+}
+
+func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
+	timeout := d.cfg.Probes.Timeout.Duration()
 	d.probeOnce(ctx, iface, timeout)
 	for {
+		interval := d.probeInterval(iface)
+		fast := d.fastProbeInterval()
+		setSlow(interval > fast)
+		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
+			setSlow(false)
 			return
-		case <-ticker.C:
+		case <-wake:
+			timer.Stop()
+			setSlow(false)
+			d.probeOnce(ctx, iface, timeout)
+		case <-timer.C:
+			setSlow(false)
 			d.probeOnce(ctx, iface, timeout)
 		}
 	}
+}
+
+func (d *Daemon) wakeProbe(ch chan struct{}) {
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (d *Daemon) wakeBackupProbe() {
+	d.wakeProbe(d.backupWake)
 }
 
 func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout time.Duration) {
@@ -220,11 +290,13 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 	inited := iface.linkInit
 	iface.link = link
 	iface.linkInit = true
+	iface.window.SetDuration(d.windowDurationLocked(iface, now))
 	iface.window.Add(sample)
 	iface.ring.Add(health.Point{Time: now, Success: sample.Success, Latency: sample.Latency})
 	iface.stats = iface.window.Stats(now)
 	d.mu.Unlock()
 
+	d.escalateSlowProbes()
 	if inited {
 		wasUp := prev.Exists && prev.LinkUp
 		isUp := link.Exists && link.LinkUp
@@ -258,9 +330,11 @@ func (d *Daemon) evaluate(now time.Time) {
 	if err := d.applyRoutes(active, primary, backup); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
 	}
+	d.escalateSlowProbes()
 }
 
 func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Snapshot {
+	iface.window.SetDuration(d.windowDurationLocked(iface, now))
 	stats := iface.window.Stats(now)
 	iface.stats = stats
 	link := iface.link
@@ -381,8 +455,11 @@ func (d *Daemon) Status() api.Status {
 			ifaceStatus(primary, d.primary, d.cfg),
 			ifaceStatus(backup, d.backup, d.cfg),
 		},
-		AutoDHCP:        d.autoDHCP,
-		BackupInterface: d.backup.cfg.Name,
+		AutoDHCP:            d.autoDHCP,
+		BackupInterface:     d.backup.cfg.Name,
+		EcoStandby:          d.ecoStandby,
+		CellularSaver:       d.cellularSaverStatusLocked(),
+		BackupProbeInterval: d.probeIntervalLocked(d.backup, now).String(),
 	}
 	if d.cfg.Web.Enabled {
 		st.WebListen = d.cfg.Web.Listen
@@ -454,6 +531,7 @@ func (d *Daemon) Switch(target string) error {
 		d.runHook(decision)
 		d.notifySwitch(decision, failover.ModeManual)
 	}
+	d.escalateSlowProbes()
 	return d.applyRoutes(active, primary, backup)
 }
 
@@ -472,6 +550,7 @@ func (d *Daemon) Auto() error {
 		d.runHook(decision)
 		d.notifySwitch(decision, mode)
 	}
+	d.escalateSlowProbes()
 	return d.applyRoutes(active, primary, backup)
 }
 
@@ -495,10 +574,58 @@ func (d *Daemon) SetAutoDHCP(enabled bool) error {
 	}
 	if path != "" {
 		if err := config.UpdateAutoDHCP(path, enabled); err != nil {
-			d.log.Warn("could not persist auto_dhcp; keeping the runtime setting (config file may be read-only)", "path", path, "err", err)
+			d.log.Warn("could not persist auto_dhcp to config.yaml; keeping the runtime setting", "path", path, "err", err)
 		}
 	}
+	d.persistRuntimeState()
 	return nil
+}
+
+func (d *Daemon) SetEcoStandby(enabled bool) error {
+	return d.UpdateEcoStandby(api.EcoStandbyRequest{Enabled: &enabled})
+}
+
+func (d *Daemon) UpdateEcoStandby(req api.EcoStandbyRequest) error {
+	if !req.HasUpdate() {
+		return fmt.Errorf("enabled, interfaces, or interval_seconds is required")
+	}
+	if req.IntervalSeconds != nil && (*req.IntervalSeconds < 5 || *req.IntervalSeconds > 300) {
+		return fmt.Errorf("interval_seconds must be between 5 and 300")
+	}
+
+	d.mu.Lock()
+	if req.Enabled != nil {
+		d.ecoStandby = *req.Enabled
+		d.cfg.EcoStandby = *req.Enabled
+		d.cfg.CellularSaver.Enabled = config.BoolPtr(*req.Enabled)
+	}
+	if req.Interfaces != nil {
+		d.cfg.CellularSaver.Interfaces = uniqueIfaceNames(*req.Interfaces)
+	}
+	if req.IntervalSeconds != nil {
+		d.cfg.CellularSaver.IntervalSeconds = *req.IntervalSeconds
+		d.cfg.Probes.StandbyProbeInterval = config.Duration(time.Duration(*req.IntervalSeconds) * time.Second)
+	}
+	d.mu.Unlock()
+
+	d.persistRuntimeState()
+	d.wakeProbe(d.primaryWake)
+	d.wakeProbe(d.backupWake)
+	return nil
+}
+
+func uniqueIfaceNames(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		name := strings.TrimSpace(raw)
+		if name == "" || strings.EqualFold(name, "auto") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
 }
 
 func (d *Daemon) maintainBackup() {
@@ -580,19 +707,185 @@ func (d *Daemon) UpdateNotifications(upd notify.Update) (notify.View, error) {
 	d.mu.Unlock()
 
 	view := notify.PublicView(next)
-	if path == "" {
-		view.Persisted = false
+	var yamlErr error
+	if path != "" {
+		yamlErr = config.SaveNotifications(path, next)
+		if yamlErr != nil {
+			d.log.Warn("could not persist notification settings to config.yaml; applied in memory", "path", path, "err", yamlErr)
+		}
+	}
+	stateErr := d.persistRuntimeState()
+	d.mu.Lock()
+	statePath := strings.TrimSpace(d.cfg.StateFile)
+	d.mu.Unlock()
+	if statePath != "" && stateErr == nil {
+		view.Persisted = true
+		return view, nil
+	}
+	if path != "" && yamlErr == nil {
+		view.Persisted = true
+		return view, nil
+	}
+	view.Persisted = false
+	if path == "" && statePath == "" {
 		view.PersistWarning = "config path is not set; notification settings applied in memory only"
 		return view, nil
 	}
-	if err := config.SaveNotifications(path, next); err != nil {
-		d.log.Warn("could not persist notification settings; applied in memory only", "path", path, "err", err)
-		view.Persisted = false
-		view.PersistWarning = "config file is read-only or unwritable; settings applied until restart"
-		return view, nil
-	}
-	view.Persisted = true
+	view.PersistWarning = "runtime settings could not be written to disk; applied until restart"
 	return view, nil
+}
+
+func (d *Daemon) persistRuntimeState() error {
+	d.mu.Lock()
+	path := strings.TrimSpace(d.cfg.StateFile)
+	st := config.RuntimeStateFromConfig(d.cfg)
+	d.mu.Unlock()
+	if path == "" {
+		return nil
+	}
+	if err := config.SaveState(path, st); err != nil {
+		d.log.Warn("could not persist runtime state", "path", path, "err", err)
+		return err
+	}
+	return nil
+}
+
+func (d *Daemon) fastProbeInterval() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.fastProbeIntervalLocked()
+}
+
+func (d *Daemon) fastProbeIntervalLocked() time.Duration {
+	fast := d.cfg.Probes.Interval.Duration()
+	if fast <= 0 {
+		return 2 * time.Second
+	}
+	return fast
+}
+
+func (d *Daemon) probeInterval(iface *ifaceRuntime) time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.probeIntervalLocked(iface, time.Now())
+}
+
+func (d *Daemon) escalateSlowProbes() {
+	d.mu.Lock()
+	now := time.Now()
+	fast := d.fastProbeIntervalLocked()
+	wakePrimary := d.primarySlowWait && d.probeIntervalLocked(d.primary, now) <= fast
+	wakeBackup := d.backupSlowWait && d.probeIntervalLocked(d.backup, now) <= fast
+	d.mu.Unlock()
+	if wakePrimary {
+		d.wakeProbe(d.primaryWake)
+	}
+	if wakeBackup {
+		d.wakeProbe(d.backupWake)
+	}
+}
+
+func (d *Daemon) probeIntervalLocked(iface *ifaceRuntime, now time.Time) time.Duration {
+	fast := d.fastProbeIntervalLocked()
+	if iface == nil || !d.ecoStandby {
+		return fast
+	}
+	// The currently active WAN always stays on the fast interval so failover
+	// and health monitoring of the live path are never slowed down.
+	if d.engine.Active() == iface.cfg.Name {
+		return fast
+	}
+	if !d.saverAppliesToLocked(iface.cfg.Name) {
+		return fast
+	}
+	// Always return to full-speed probing as soon as the active link drops or degrades.
+	if !d.activeHealthyForEcoLocked(now) {
+		return fast
+	}
+	slow := d.cfg.EcoInterval()
+	if slow < fast {
+		return fast
+	}
+	return slow
+}
+
+func (d *Daemon) saverAppliesToLocked(name string) bool {
+	targets := d.cfg.CellularSaver.Interfaces
+	if len(targets) == 0 {
+		backup := d.backup.cfg.Name
+		return backup != "" && !strings.EqualFold(backup, "auto") && name == backup
+	}
+	for _, target := range targets {
+		if target == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) cellularSaverStatusLocked() api.CellularSaverStatus {
+	ifaces := append([]string(nil), d.cfg.CellularSaver.Interfaces...)
+	if len(ifaces) == 0 {
+		if backup := d.backup.cfg.Name; backup != "" && !strings.EqualFold(backup, "auto") {
+			ifaces = []string{backup}
+		}
+	}
+	return api.CellularSaverStatus{
+		Enabled:         d.ecoStandby,
+		Interfaces:      ifaces,
+		IntervalSeconds: d.cfg.EcoIntervalSeconds(),
+	}
+}
+
+func (d *Daemon) windowDurationLocked(iface *ifaceRuntime, now time.Time) time.Duration {
+	base := d.cfg.Probes.Window.Duration()
+	interval := d.probeIntervalLocked(iface, now)
+	minSamples := d.cfg.Failover.MinSamples
+	if minSamples < 1 {
+		minSamples = 1
+	}
+	need := interval * time.Duration(minSamples+1)
+	if need > base {
+		return need
+	}
+	return base
+}
+
+// activeHealthyForEcoLocked reports whether selected standby links may slow down.
+// It reads current stats without calling snapshotLocked, which would recurse
+// through windowDurationLocked.
+func (d *Daemon) activeHealthyForEcoLocked(now time.Time) bool {
+	iface := d.primary
+	if d.engine.Active() == d.backup.cfg.Name {
+		iface = d.backup
+	}
+	link := iface.link
+	if !(link.Exists && link.LinkUp && link.HasIP && link.HasGW) {
+		return false
+	}
+	stats := iface.window.Stats(now)
+	iface.stats = stats
+	if stats.Samples == 0 || !stats.LastSuccess || stats.LossPct > 0 {
+		return false
+	}
+	latencyLimit := d.cfg.Failover.LatencyThreshold.Duration()
+	if stats.AvgLatency > 0 && stats.AvgLatency > latencyLimit {
+		return false
+	}
+	if stats.LastLatency > latencyLimit {
+		return false
+	}
+	snap := failover.Snapshot{
+		LinkUp:       true,
+		HasIP:        true,
+		HasGateway:   true,
+		Samples:      stats.Samples,
+		LossPct:      stats.LossPct,
+		AvgLatency:   stats.AvgLatency,
+		LastSuccess:  stats.LastSuccess,
+		Connectivity: stats.LastSuccess || stats.LossPct < 100,
+	}
+	return snap.Classify(d.cfg.Failover.MinSamples, d.cfg.Failover.PacketLossThreshold, latencyLimit) == failover.StateUp
 }
 
 func (d *Daemon) TestNotifications(ctx context.Context, channel string) notify.TestResponse {

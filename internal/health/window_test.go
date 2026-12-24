@@ -32,6 +32,26 @@ func TestWindowLossAndLatency(t *testing.T) {
 	}
 }
 
+func TestWindowSetDurationKeepsSlowCadenceSamples(t *testing.T) {
+	w := NewWindow(30 * time.Second)
+	base := time.Unix(1_700_000_000, 0)
+	w.Add(Sample{Time: base, Success: true, Latency: 40 * time.Millisecond})
+	// A 30s probe cadence would expire the sample from a 30s window just as
+	// the next round is due. Expanding the window keeps backup health intact.
+	st := w.Stats(base.Add(31 * time.Second))
+	if st.Samples != 0 {
+		t.Fatalf("expected default window to expire the sample, stats=%+v", st)
+	}
+
+	w = NewWindow(30 * time.Second)
+	w.SetDuration(180 * time.Second)
+	w.Add(Sample{Time: base, Success: true, Latency: 40 * time.Millisecond})
+	st = w.Stats(base.Add(31 * time.Second))
+	if st.Samples != 1 || !st.LastSuccess || st.LossPct != 0 {
+		t.Fatalf("expanded window should keep the slow-cadence sample, stats=%+v", st)
+	}
+}
+
 func TestWindowExpiresOldSamples(t *testing.T) {
 	w := NewWindow(5 * time.Second)
 	base := time.Unix(1_700_000_000, 0)

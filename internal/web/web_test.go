@@ -16,11 +16,12 @@ import (
 )
 
 type fakeCtrl struct {
-	status   api.Status
-	history  any
-	target   string
-	autoed   bool
-	autoDHCP *bool
+	status     api.Status
+	history    any
+	target     string
+	autoed     bool
+	autoDHCP   *bool
+	ecoStandby *bool
 }
 
 func (f *fakeCtrl) Status() api.Status { return f.status }
@@ -38,6 +39,25 @@ func (f *fakeCtrl) Auto() error {
 func (f *fakeCtrl) SetAutoDHCP(enabled bool) error {
 	f.autoDHCP = &enabled
 	f.status.AutoDHCP = enabled
+	return nil
+}
+func (f *fakeCtrl) UpdateEcoStandby(req api.EcoStandbyRequest) error {
+	if req.Enabled != nil {
+		f.ecoStandby = req.Enabled
+		f.status.EcoStandby = *req.Enabled
+		f.status.CellularSaver.Enabled = *req.Enabled
+	}
+	if req.Interfaces != nil {
+		f.status.CellularSaver.Interfaces = append([]string(nil), (*req.Interfaces)...)
+	}
+	if req.IntervalSeconds != nil {
+		f.status.CellularSaver.IntervalSeconds = *req.IntervalSeconds
+	}
+	if f.status.EcoStandby {
+		f.status.BackupProbeInterval = "30s"
+	} else {
+		f.status.BackupProbeInterval = "2s"
+	}
 	return nil
 }
 func (f *fakeCtrl) History(limit int) any { return f.history }
@@ -77,6 +97,9 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 		if path == "/" || path == "/index.html" {
 			if !bytes.Contains(body, []byte("Auto-DHCP")) {
 				t.Fatal("dashboard should include the Auto-DHCP toggle")
+			}
+			if !bytes.Contains(body, []byte("Cellular Saver")) {
+				t.Fatal("dashboard should include the Cellular Saver section")
 			}
 			if !bytes.Contains(body, []byte("Notifications")) {
 				t.Fatal("dashboard should include the Notifications card")
@@ -161,6 +184,24 @@ func TestAPIStatusSwitchHistoryAndAlias(t *testing.T) {
 	}
 	if st.AutoDHCP {
 		t.Fatal("status should report auto_dhcp=false")
+	}
+
+	resp, err = http.Post(srv.URL+"/api/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{"enabled":true,"interfaces":["usb0"],"interval_seconds":60}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("eco-standby status %d", resp.StatusCode)
+	}
+	if ctrl.ecoStandby == nil || !*ctrl.ecoStandby {
+		t.Fatal("eco-standby toggle was not applied")
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.EcoStandby || st.CellularSaver.IntervalSeconds != 60 {
+		t.Fatalf("status cellular saver=%+v", st.CellularSaver)
 	}
 
 	resp, err = http.Get(srv.URL + "/api/v1/history?limit=5")
@@ -254,6 +295,17 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated auto-dhcp=%d", resp.StatusCode)
+	}
+
+	reqEco, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/eco-standby", bytes.NewReader([]byte(`{"enabled":false}`)))
+	reqEco.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqEco)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated eco-standby=%d", resp.StatusCode)
 	}
 
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/status", nil)

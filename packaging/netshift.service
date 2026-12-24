@@ -21,6 +21,9 @@ NoNewPrivileges=true
 
 RuntimeDirectory=netshift
 RuntimeDirectoryMode=0750
+# Creates /var/lib/netshift owned by the netshift user so runtime UI overrides
+# can persist to state.json across restarts. ProtectSystem=strict still allows
+# writes here because systemd mounts StateDirectory read-write.
 StateDirectory=netshift
 StateDirectoryMode=0750
 ConfigurationDirectory=netshift

@@ -80,6 +80,26 @@ func NewMux(ctrl Controller) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, ctrl.Status())
 	})
+	mux.HandleFunc("/v1/eco-standby", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req EcoStandbyRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if !req.HasUpdate() {
+			writeError(w, http.StatusBadRequest, "enabled, interfaces, or interval_seconds is required")
+			return
+		}
+		if err := ctrl.UpdateEcoStandby(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	})
 	mux.HandleFunc("/v1/history", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")

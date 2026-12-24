@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultsValidate(t *testing.T) {
@@ -17,6 +18,21 @@ func TestDefaultsValidate(t *testing.T) {
 	}
 	if !cfg.AutoDetectUSB {
 		t.Fatal("auto_detect_usb should default to true")
+	}
+	if !cfg.EcoStandby {
+		t.Fatal("eco_standby should default to true")
+	}
+	if cfg.CellularSaver.Enabled == nil || !*cfg.CellularSaver.Enabled {
+		t.Fatal("cellular_saver.enabled should default to true")
+	}
+	if cfg.CellularSaver.IntervalSeconds != 30 {
+		t.Fatalf("cellular_saver.interval_seconds=%d", cfg.CellularSaver.IntervalSeconds)
+	}
+	if cfg.Probes.StandbyProbeInterval.Duration() != 30*time.Second {
+		t.Fatalf("standby_probe_interval=%s", cfg.Probes.StandbyProbeInterval)
+	}
+	if cfg.StateFile != DefaultStatePath {
+		t.Fatalf("state_file=%s", cfg.StateFile)
 	}
 }
 
@@ -39,6 +55,9 @@ func TestLoadAndRejectUnknownFields(t *testing.T) {
 	}
 	if !cfg.AutoDHCP || !cfg.AutoDetectUSB {
 		t.Fatalf("expected auto dhcp defaults, got auto_dhcp=%v auto_detect_usb=%v", cfg.AutoDHCP, cfg.AutoDetectUSB)
+	}
+	if !cfg.EcoStandby || cfg.CellularSaver.IntervalSeconds != 30 {
+		t.Fatalf("expected cellular saver defaults, got eco_standby=%v saver=%+v", cfg.EcoStandby, cfg.CellularSaver)
 	}
 
 	bad := path + ".bad"
@@ -284,6 +303,24 @@ func TestUpdateAutoDHCPReadOnly(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755); _ = os.Chmod(path, 0o644) })
 	if err := UpdateAutoDHCP(path, false); err == nil {
 		t.Fatal("expected write error on read-only config")
+	}
+}
+
+func TestLoadLegacyEcoStandbyFalse(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0", Gateway: "192.168.1.1"}, DetectedLink{Name: "usb0", Gateway: "192.168.42.129"})
+	content = strings.Replace(content, "eco_standby: true", "eco_standby: false", 1)
+	content = strings.Replace(content, "cellular_saver:\n  enabled: true\n", "cellular_saver:\n", 1)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EcoStandby {
+		t.Fatal("legacy eco_standby: false should stay off when cellular_saver.enabled is omitted")
 	}
 }
 

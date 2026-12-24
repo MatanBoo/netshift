@@ -16,27 +16,33 @@ import (
 
 // DemoController is a live dual-WAN stand-in used for UI previews and tests.
 type DemoController struct {
-	mu        sync.Mutex
-	startedAt time.Time
-	mode      string
-	active    string
-	autoDHCP  bool
-	primary   []api.ProbeSample
-	backup    []api.ProbeSample
-	history   []history.Event
-	rng       *rand.Rand
-	notify    *notify.Manager
+	mu             sync.Mutex
+	startedAt      time.Time
+	mode           string
+	active         string
+	autoDHCP       bool
+	ecoStandby     bool
+	ecoInterfaces  []string
+	ecoIntervalSec int
+	primary        []api.ProbeSample
+	backup         []api.ProbeSample
+	history        []history.Event
+	rng            *rand.Rand
+	notify         *notify.Manager
 }
 
 func NewDemoController() *DemoController {
 	now := time.Now().UTC()
 	d := &DemoController{
-		startedAt: now.Add(-3*time.Hour - 12*time.Minute),
-		mode:      "auto",
-		active:    "eth0",
-		autoDHCP:  true,
-		rng:       rand.New(rand.NewSource(now.UnixNano())),
-		notify:    notify.NewManager(config.Defaults().Notifications, slog.Default()),
+		startedAt:      now.Add(-3*time.Hour - 12*time.Minute),
+		mode:           "auto",
+		active:         "eth0",
+		autoDHCP:       true,
+		ecoStandby:     true,
+		ecoInterfaces:  []string{"usb0"},
+		ecoIntervalSec: 30,
+		rng:            rand.New(rand.NewSource(now.UnixNano())),
+		notify:         notify.NewManager(config.Defaults().Notifications, slog.Default()),
 	}
 	d.seed(now)
 	return d
@@ -133,6 +139,13 @@ func (d *DemoController) Status() api.Status {
 		WebListen:       "127.0.0.1:8080",
 		AutoDHCP:        d.autoDHCP,
 		BackupInterface: "usb0",
+		EcoStandby:      d.ecoStandby,
+		CellularSaver: api.CellularSaverStatus{
+			Enabled:         d.ecoStandby,
+			Interfaces:      append([]string(nil), d.ecoInterfaces...),
+			IntervalSeconds: d.ecoIntervalSec,
+		},
+		BackupProbeInterval: demoBackupInterval(d.ecoStandby, d.active, d.ecoIntervalSec),
 		Interfaces: []api.InterfaceStatus{
 			demoIface("eth0", "primary", "192.168.1.24", "192.168.1.1", d.primary, 1.2),
 			demoIface("usb0", "backup", "192.168.42.18", "192.168.42.129", d.backup, 4.8),
@@ -259,6 +272,46 @@ func (d *DemoController) SetAutoDHCP(enabled bool) error {
 	defer d.mu.Unlock()
 	d.autoDHCP = enabled
 	return nil
+}
+
+func (d *DemoController) UpdateEcoStandby(req api.EcoStandbyRequest) error {
+	if !req.HasUpdate() {
+		return errEcoStandbyRequired
+	}
+	if req.IntervalSeconds != nil && (*req.IntervalSeconds < 5 || *req.IntervalSeconds > 300) {
+		return errEcoInterval
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if req.Enabled != nil {
+		d.ecoStandby = *req.Enabled
+	}
+	if req.Interfaces != nil {
+		d.ecoInterfaces = append([]string(nil), (*req.Interfaces)...)
+	}
+	if req.IntervalSeconds != nil {
+		d.ecoIntervalSec = *req.IntervalSeconds
+	}
+	return nil
+}
+
+var (
+	errEcoStandbyRequired = errString("enabled, interfaces, or interval_seconds is required")
+	errEcoInterval        = errString("interval_seconds must be between 5 and 300")
+)
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func demoBackupInterval(eco bool, active string, seconds int) string {
+	if eco && active != "usb0" {
+		if seconds <= 0 {
+			seconds = 30
+		}
+		return (time.Duration(seconds) * time.Second).String()
+	}
+	return "2s"
 }
 
 func (d *DemoController) History(limit int) any {

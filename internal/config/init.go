@@ -45,6 +45,17 @@ interfaces:
 auto_dhcp: true
 # If the backup name is missing or down, look for rndis_host / cdc_* USB NICs.
 auto_detect_usb: true
+# Slow selected standby probes while the active link is healthy.
+# Default on. Empty interfaces means the backup WAN. The active link always
+# stays on probes.interval, and any active-link drop or degrade immediately
+# returns selected links to fast probing.
+eco_standby: true
+cellular_saver:
+  enabled: true
+  interfaces: []
+  interval_seconds: 30
+# Runtime Web UI / API overrides. Survives daemon restarts.
+state_file: /var/lib/netshift/state.json
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.
@@ -59,6 +70,8 @@ probes:
   tcp_ports: [443, 53]
   # Rolling window used for packet-loss and latency decisions.
   window: 30s
+  # Backup probe cadence while eco_standby is on and primary is healthy.
+  standby_probe_interval: 30s
 
 failover:
   # Fail over when sustained loss or latency crosses these thresholds.

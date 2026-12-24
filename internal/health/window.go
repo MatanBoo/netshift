@@ -40,6 +40,18 @@ func NewWindow(duration time.Duration) *Window {
 
 func (w *Window) Duration() time.Duration { return w.duration }
 
+// SetDuration changes the rolling window length. Existing samples are kept
+// until the next Stats/Add call expires those that fall outside the new span.
+func (w *Window) SetDuration(duration time.Duration) {
+	if w == nil {
+		return
+	}
+	if duration <= 0 {
+		duration = 30 * time.Second
+	}
+	w.duration = duration
+}
+
 func (w *Window) Add(s Sample) {
 	w.samples = append(w.samples, s)
 	w.expire(s.Time)

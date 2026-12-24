@@ -15,6 +15,7 @@ const (
 	DefaultPath          = "/etc/netshift/config.yaml"
 	DefaultSocket        = "/run/netshift/netshift.sock"
 	DefaultHistoryPath   = "/var/lib/netshift/history.jsonl"
+	DefaultStatePath     = "/var/lib/netshift/state.json"
 	DefaultActiveMetric  = 100
 	DefaultStandbyMetric = 500
 	DefaultWebListen     = "127.0.0.1:8080"
@@ -36,6 +37,18 @@ type Config struct {
 	Log           LogConfig           `yaml:"log"`
 	AutoDHCP      bool                `yaml:"auto_dhcp"`
 	AutoDetectUSB bool                `yaml:"auto_detect_usb"`
+	EcoStandby    bool                `yaml:"eco_standby"`
+	CellularSaver CellularSaverConfig `yaml:"cellular_saver"`
+	StateFile     string              `yaml:"state_file"`
+}
+
+// CellularSaverConfig is the user-facing Eco Standby / Cellular Saver policy.
+// Enabled is a pointer so an omitted YAML key can follow the legacy
+// eco_standby bool, while an explicit false stays off.
+type CellularSaverConfig struct {
+	Enabled         *bool    `yaml:"enabled" json:"enabled,omitempty"`
+	Interfaces      []string `yaml:"interfaces" json:"interfaces"`
+	IntervalSeconds int      `yaml:"interval_seconds" json:"interval_seconds"`
 }
 
 type InterfacesConfig struct {
@@ -49,12 +62,13 @@ type InterfaceConfig struct {
 }
 
 type ProbesConfig struct {
-	Targets  []string `yaml:"targets"`
-	Interval Duration `yaml:"interval"`
-	Timeout  Duration `yaml:"timeout"`
-	Methods  []string `yaml:"methods"`
-	TCPPorts []int    `yaml:"tcp_ports"`
-	Window   Duration `yaml:"window"`
+	Targets              []string `yaml:"targets"`
+	Interval             Duration `yaml:"interval"`
+	Timeout              Duration `yaml:"timeout"`
+	Methods              []string `yaml:"methods"`
+	TCPPorts             []int    `yaml:"tcp_ports"`
+	Window               Duration `yaml:"window"`
+	StandbyProbeInterval Duration `yaml:"standby_probe_interval"`
 }
 
 type FailoverConfig struct {
@@ -107,12 +121,12 @@ type LogConfig struct {
 // channel is already enabled, while an explicit false mutes every channel
 // without discarding saved credentials.
 type NotificationsConfig struct {
-	Enabled  *bool                    `yaml:"enabled"`
-	Events   NotificationEventsConfig `yaml:"events"`
-	Discord  DiscordNotifyConfig      `yaml:"discord"`
-	Telegram TelegramNotifyConfig     `yaml:"telegram"`
-	Ntfy     NtfyNotifyConfig         `yaml:"ntfy"`
-	Webhook  WebhookNotifyConfig      `yaml:"webhook"`
+	Enabled  *bool                    `yaml:"enabled" json:"enabled"`
+	Events   NotificationEventsConfig `yaml:"events" json:"events"`
+	Discord  DiscordNotifyConfig      `yaml:"discord" json:"discord"`
+	Telegram TelegramNotifyConfig     `yaml:"telegram" json:"telegram"`
+	Ntfy     NtfyNotifyConfig         `yaml:"ntfy" json:"ntfy"`
+	Webhook  WebhookNotifyConfig      `yaml:"webhook" json:"webhook"`
 }
 
 type NotificationEventsConfig struct {
@@ -124,28 +138,28 @@ type NotificationEventsConfig struct {
 }
 
 type DiscordNotifyConfig struct {
-	Enabled    bool   `yaml:"enabled"`
-	WebhookURL string `yaml:"webhook_url"`
+	Enabled    bool   `yaml:"enabled" json:"enabled"`
+	WebhookURL string `yaml:"webhook_url" json:"webhook_url"`
 }
 
 type TelegramNotifyConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	BotToken string `yaml:"bot_token"`
-	ChatID   string `yaml:"chat_id"`
+	Enabled  bool   `yaml:"enabled" json:"enabled"`
+	BotToken string `yaml:"bot_token" json:"bot_token"`
+	ChatID   string `yaml:"chat_id" json:"chat_id"`
 }
 
 type NtfyNotifyConfig struct {
-	Enabled   bool   `yaml:"enabled"`
-	ServerURL string `yaml:"server_url"`
-	Topic     string `yaml:"topic"`
-	Token     string `yaml:"token"`
-	Priority  string `yaml:"priority"`
+	Enabled   bool   `yaml:"enabled" json:"enabled"`
+	ServerURL string `yaml:"server_url" json:"server_url"`
+	Topic     string `yaml:"topic" json:"topic"`
+	Token     string `yaml:"token" json:"token"`
+	Priority  string `yaml:"priority" json:"priority"`
 }
 
 type WebhookNotifyConfig struct {
-	Enabled bool              `yaml:"enabled"`
-	URL     string            `yaml:"url"`
-	Headers map[string]string `yaml:"headers"`
+	Enabled bool              `yaml:"enabled" json:"enabled"`
+	URL     string            `yaml:"url" json:"url"`
+	Headers map[string]string `yaml:"headers" json:"headers"`
 }
 
 func BoolPtr(v bool) *bool { return &v }
@@ -207,12 +221,13 @@ func Defaults() Config {
 			Backup:  InterfaceConfig{Name: "usb0"},
 		},
 		Probes: ProbesConfig{
-			Targets:  []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"},
-			Interval: Duration(2 * time.Second),
-			Timeout:  Duration(1 * time.Second),
-			Methods:  []string{"tcp", "icmp"},
-			TCPPorts: []int{443, 53},
-			Window:   Duration(30 * time.Second),
+			Targets:              []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"},
+			Interval:             Duration(2 * time.Second),
+			Timeout:              Duration(1 * time.Second),
+			Methods:              []string{"tcp", "icmp"},
+			TCPPorts:             []int{443, 53},
+			Window:               Duration(30 * time.Second),
+			StandbyProbeInterval: Duration(30 * time.Second),
 		},
 		Failover: FailoverConfig{
 			PacketLossThreshold: 20,
@@ -246,8 +261,16 @@ func Defaults() Config {
 		},
 		AutoDHCP:      true,
 		AutoDetectUSB: true,
+		EcoStandby:    true,
+		CellularSaver: CellularSaverConfig{
+			Enabled:         BoolPtr(true),
+			Interfaces:      []string{},
+			IntervalSeconds: 30,
+		},
+		StateFile: DefaultStatePath,
 	}
 	cfg.Notifications.Normalize()
+	cfg.NormalizeCellularSaver()
 	return cfg
 }
 
@@ -256,6 +279,9 @@ func Load(path string) (Config, error) {
 	// Leave master unset so an omitted notifications.enabled key can turn on
 	// automatically when a channel is already enabled in the file.
 	cfg.Notifications.Enabled = nil
+	// Leave nested enabled unset so an omitted cellular_saver.enabled key
+	// follows the legacy eco_standby bool.
+	cfg.CellularSaver.Enabled = nil
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -266,6 +292,10 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	cfg.Notifications.Normalize()
+	if strings.TrimSpace(cfg.StateFile) == "" {
+		cfg.StateFile = DefaultStatePath
+	}
+	cfg.NormalizeCellularSaver()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -315,6 +345,15 @@ func (c Config) Validate() error {
 	}
 	if c.Probes.Window.Duration() < c.Probes.Interval.Duration() {
 		errs = append(errs, "probes.window must be >= probes.interval")
+	}
+	if c.Probes.StandbyProbeInterval.Duration() <= 0 {
+		errs = append(errs, "probes.standby_probe_interval must be > 0")
+	}
+	if c.CellularSaver.IntervalSeconds < 5 || c.CellularSaver.IntervalSeconds > 300 {
+		errs = append(errs, "cellular_saver.interval_seconds must be between 5 and 300")
+	}
+	if c.Probes.StandbyProbeInterval.Duration() > 0 && c.Probes.StandbyProbeInterval.Duration() < c.Probes.Interval.Duration() {
+		errs = append(errs, "probes.standby_probe_interval must be >= probes.interval")
 	}
 	if len(c.Probes.Methods) == 0 {
 		errs = append(errs, "probes.methods must include tcp and/or icmp")
@@ -510,4 +549,63 @@ func (c Config) BackupIsAuto() bool {
 // by a detected USB tethering netdev.
 func (c Config) USBDetectEnabled() bool {
 	return c.BackupIsAuto() || c.AutoDetectUSB
+}
+
+// NormalizeCellularSaver fills omitted Cellular Saver defaults and keeps the
+// legacy eco_standby bool aligned with cellular_saver.enabled.
+func (c *Config) NormalizeCellularSaver() {
+	if c.CellularSaver.Enabled != nil {
+		c.EcoStandby = *c.CellularSaver.Enabled
+	}
+	c.CellularSaver.Enabled = BoolPtr(c.EcoStandby)
+	if c.CellularSaver.Interfaces == nil {
+		c.CellularSaver.Interfaces = []string{}
+	}
+	c.CellularSaver.Interfaces = uniqueNonEmpty(c.CellularSaver.Interfaces)
+	if c.CellularSaver.IntervalSeconds <= 0 {
+		secs := int(c.Probes.StandbyProbeInterval.Duration() / time.Second)
+		if secs <= 0 {
+			secs = 30
+		}
+		c.CellularSaver.IntervalSeconds = secs
+	}
+	c.Probes.StandbyProbeInterval = Duration(time.Duration(c.CellularSaver.IntervalSeconds) * time.Second)
+}
+
+// EcoInterval is the slow probe cadence used by Cellular Saver.
+// The duration field wins so sub-second test intervals stay intact.
+func (c Config) EcoInterval() time.Duration {
+	if c.Probes.StandbyProbeInterval.Duration() > 0 {
+		return c.Probes.StandbyProbeInterval.Duration()
+	}
+	if c.CellularSaver.IntervalSeconds > 0 {
+		return time.Duration(c.CellularSaver.IntervalSeconds) * time.Second
+	}
+	return 30 * time.Second
+}
+
+// EcoIntervalSeconds reports the slow cadence in whole seconds.
+func (c Config) EcoIntervalSeconds() int {
+	secs := int(c.EcoInterval() / time.Second)
+	if secs < 1 {
+		if c.CellularSaver.IntervalSeconds > 0 {
+			return c.CellularSaver.IntervalSeconds
+		}
+		return 1
+	}
+	return secs
+}
+
+func uniqueNonEmpty(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		name := strings.TrimSpace(raw)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
 }

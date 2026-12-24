@@ -344,6 +344,18 @@ func printStatus(st api.Status) {
 		autoDHCP = "on"
 	}
 	fmt.Printf("Auto-DHCP:   %s\n", autoDHCP)
+	eco := "off"
+	if st.EcoStandby {
+		eco = "on"
+	}
+	fmt.Printf("Cellular Saver: %s", eco)
+	if st.BackupProbeInterval != "" {
+		fmt.Printf(" (standby probes every %s)", st.BackupProbeInterval)
+	}
+	fmt.Println()
+	if len(st.CellularSaver.Interfaces) > 0 {
+		fmt.Printf("Saver links: %s\n", strings.Join(st.CellularSaver.Interfaces, ", "))
+	}
 	if st.BackupInterface != "" {
 		fmt.Printf("Backup:      %s\n", st.BackupInterface)
 	}
