@@ -1,7 +1,7 @@
 package prommetrics
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -14,9 +14,6 @@ type Sample struct {
 	LossPct   float64
 	RXBytes   uint64
 	TXBytes   uint64
-	Saver     bool
-	CapUsed   uint64
-	CapLimit  uint64
 }
 
 // Snapshot is the daemon view exported at /metrics.
@@ -32,11 +29,12 @@ type Snapshot struct {
 // Render writes Prometheus text exposition format.
 func Render(s Snapshot) string {
 	var b strings.Builder
-	writeGauge(&b, "netshift_up", "1 if the netshift daemon is running", float64(bool01(s.Up)), nil)
-	writeCounter(&b, "netshift_failover_total", "Total automatic and manual WAN switches", float64(s.FailoverTotal), nil)
-	writeGauge(&b, "netshift_cellular_saver_enabled", "1 if Cellular Saver is enabled", float64(bool01(s.SaverEnabled)), nil)
-	writeGauge(&b, "netshift_data_cap_used_bytes", "Cellular data-cap bytes used", float64(s.CapUsed), nil)
-	writeGauge(&b, "netshift_data_cap_limit_bytes", "Cellular data-cap limit in bytes", float64(s.CapLimit), nil)
+	b.Grow(512 + len(s.Interfaces)*384)
+	writeGauge(&b, "netshift_up", "1 if the netshift daemon is running", float64(bool01(s.Up)))
+	writeCounter(&b, "netshift_failover_total", "Total automatic and manual WAN switches", float64(s.FailoverTotal))
+	writeGauge(&b, "netshift_cellular_saver_enabled", "1 if Cellular Saver is enabled", float64(bool01(s.SaverEnabled)))
+	writeGauge(&b, "netshift_data_cap_used_bytes", "Cellular data-cap bytes used", float64(s.CapUsed))
+	writeGauge(&b, "netshift_data_cap_limit_bytes", "Cellular data-cap limit in bytes", float64(s.CapLimit))
 
 	b.WriteString("# HELP netshift_interface_up 1 if the WAN link is up with address and gateway\n")
 	b.WriteString("# TYPE netshift_interface_up gauge\n")
@@ -52,34 +50,60 @@ func Render(s Snapshot) string {
 	b.WriteString("# TYPE netshift_interface_tx_bytes_total counter\n")
 
 	for _, iface := range s.Interfaces {
-		labels := fmt.Sprintf(`interface=%q`, iface.Name)
-		fmt.Fprintf(&b, "netshift_interface_up{%s} %d\n", labels, bool01(iface.Up))
-		fmt.Fprintf(&b, "netshift_interface_active{%s} %d\n", labels, bool01(iface.Active))
-		fmt.Fprintf(&b, "netshift_interface_latency_ms{%s} %g\n", labels, iface.LatencyMs)
-		fmt.Fprintf(&b, "netshift_interface_packet_loss_percent{%s} %g\n", labels, iface.LossPct)
-		fmt.Fprintf(&b, "netshift_interface_rx_bytes_total{%s} %d\n", labels, iface.RXBytes)
-		fmt.Fprintf(&b, "netshift_interface_tx_bytes_total{%s} %d\n", labels, iface.TXBytes)
+		writeIfaceGauge(&b, "netshift_interface_up", iface.Name, float64(bool01(iface.Up)))
+		writeIfaceGauge(&b, "netshift_interface_active", iface.Name, float64(bool01(iface.Active)))
+		writeIfaceGauge(&b, "netshift_interface_latency_ms", iface.Name, iface.LatencyMs)
+		writeIfaceGauge(&b, "netshift_interface_packet_loss_percent", iface.Name, iface.LossPct)
+		writeIfaceCounter(&b, "netshift_interface_rx_bytes_total", iface.Name, iface.RXBytes)
+		writeIfaceCounter(&b, "netshift_interface_tx_bytes_total", iface.Name, iface.TXBytes)
 	}
 	return b.String()
 }
 
-func writeGauge(b *strings.Builder, name, help string, value float64, labels map[string]string) {
-	fmt.Fprintf(b, "# HELP %s %s\n# TYPE %s gauge\n%s %g\n", name, help, name, metric(name, labels), value)
+func writeGauge(b *strings.Builder, name, help string, value float64) {
+	b.WriteString("# HELP ")
+	b.WriteString(name)
+	b.WriteByte(' ')
+	b.WriteString(help)
+	b.WriteString("\n# TYPE ")
+	b.WriteString(name)
+	b.WriteString(" gauge\n")
+	b.WriteString(name)
+	b.WriteByte(' ')
+	b.WriteString(strconv.FormatFloat(value, 'g', -1, 64))
+	b.WriteByte('\n')
 }
 
-func writeCounter(b *strings.Builder, name, help string, value float64, labels map[string]string) {
-	fmt.Fprintf(b, "# HELP %s %s\n# TYPE %s counter\n%s %g\n", name, help, name, metric(name, labels), value)
+func writeCounter(b *strings.Builder, name, help string, value float64) {
+	b.WriteString("# HELP ")
+	b.WriteString(name)
+	b.WriteByte(' ')
+	b.WriteString(help)
+	b.WriteString("\n# TYPE ")
+	b.WriteString(name)
+	b.WriteString(" counter\n")
+	b.WriteString(name)
+	b.WriteByte(' ')
+	b.WriteString(strconv.FormatFloat(value, 'g', -1, 64))
+	b.WriteByte('\n')
 }
 
-func metric(name string, labels map[string]string) string {
-	if len(labels) == 0 {
-		return name
-	}
-	parts := make([]string, 0, len(labels))
-	for k, v := range labels {
-		parts = append(parts, fmt.Sprintf(`%s=%q`, k, v))
-	}
-	return name + "{" + strings.Join(parts, ",") + "}"
+func writeIfaceGauge(b *strings.Builder, name, iface string, value float64) {
+	b.WriteString(name)
+	b.WriteString(`{interface=`)
+	b.WriteString(strconv.Quote(iface))
+	b.WriteString("} ")
+	b.WriteString(strconv.FormatFloat(value, 'g', -1, 64))
+	b.WriteByte('\n')
+}
+
+func writeIfaceCounter(b *strings.Builder, name, iface string, value uint64) {
+	b.WriteString(name)
+	b.WriteString(`{interface=`)
+	b.WriteString(strconv.Quote(iface))
+	b.WriteString("} ")
+	b.WriteString(strconv.FormatUint(value, 10))
+	b.WriteByte('\n')
 }
 
 func bool01(v bool) int {

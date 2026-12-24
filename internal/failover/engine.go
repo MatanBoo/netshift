@@ -133,7 +133,6 @@ type Engine struct {
 	started       bool
 	hold          bool
 	backupBlocked bool
-	blockedIfaces map[string]bool
 }
 
 func New(settings Settings) *Engine {
@@ -148,21 +147,15 @@ func New(settings Settings) *Engine {
 		active = settings.Chain[0]
 	}
 	return &Engine{
-		settings:      settings,
-		mode:          ModeAuto,
-		active:        active,
-		healthySince:  map[string]time.Time{},
-		blockedIfaces: map[string]bool{},
+		settings:     settings,
+		mode:         ModeAuto,
+		active:       active,
+		healthySince: map[string]time.Time{},
 	}
 }
 
 func (e *Engine) Mode() Mode     { return e.mode }
 func (e *Engine) Active() string { return e.active }
-func (e *Engine) LastSwitch() time.Time {
-	return e.lastSwitch
-}
-
-func (e *Engine) Settings() Settings { return e.settings }
 
 func (e *Engine) Chain() []string {
 	return append([]string(nil), e.settings.chain()...)
@@ -188,41 +181,11 @@ func (e *Engine) UpdateSettings(s Settings) {
 	e.settings = s
 }
 
-// SetChain replaces the ordered priority list. The active interface is kept
-// when it is still present; otherwise the engine falls back to the first WAN.
-func (e *Engine) SetChain(chain []string) {
-	if len(chain) == 0 {
-		return
-	}
-	e.settings.Chain = append([]string(nil), chain...)
-	e.settings.PrimaryName = chain[0]
-	e.settings.BackupName = chain[len(chain)-1]
-	if e.indexOf(e.active) < 0 {
-		e.active = chain[0]
-	}
-}
-
 // SetHold freezes automatic switches, used by the failover self-test.
 func (e *Engine) SetHold(hold bool) { e.hold = hold }
 
-// Hold reports whether automatic switching is frozen.
-func (e *Engine) Hold() bool { return e.hold }
-
 // SetBackupBlocked prevents automatic failover onto the backup WAN.
 func (e *Engine) SetBackupBlocked(blocked bool) { e.backupBlocked = blocked }
-
-// BackupBlocked reports whether automatic failover to backup is paused.
-func (e *Engine) BackupBlocked() bool { return e.backupBlocked }
-
-// SetBlockedInterfaces prevents automatic failover onto the named WANs.
-func (e *Engine) SetBlockedInterfaces(names []string) {
-	e.blockedIfaces = map[string]bool{}
-	for _, name := range names {
-		if name != "" {
-			e.blockedIfaces[name] = true
-		}
-	}
-}
 
 // SetBackupName updates the live backup interface after USB re-enumeration.
 func (e *Engine) SetBackupName(name string) {
@@ -465,18 +428,7 @@ func (e *Engine) indexOf(name string) int {
 }
 
 func (e *Engine) isBlocked(name string) bool {
-	if e.blockedIfaces[name] {
-		return true
-	}
 	return e.backupBlocked && name == e.settings.BackupName
-}
-
-func (e *Engine) Priority(name string) int {
-	idx := e.indexOf(name)
-	if idx < 0 {
-		return 0
-	}
-	return idx + 1
 }
 
 func indexSnapshots(snaps []Snapshot) map[string]Snapshot {

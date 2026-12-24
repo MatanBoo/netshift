@@ -29,6 +29,7 @@ type Stats struct {
 type Window struct {
 	duration time.Duration
 	samples  []Sample
+	latBuf   []time.Duration
 }
 
 func NewWindow(duration time.Duration) *Window {
@@ -37,8 +38,6 @@ func NewWindow(duration time.Duration) *Window {
 	}
 	return &Window{duration: duration}
 }
-
-func (w *Window) Duration() time.Duration { return w.duration }
 
 // SetDuration changes the rolling window length. Existing samples are kept
 // until the next Stats/Add call expires those that fall outside the new span.
@@ -63,9 +62,12 @@ func (w *Window) expire(now time.Time) {
 	for i < len(w.samples) && w.samples[i].Time.Before(cutoff) {
 		i++
 	}
-	if i > 0 {
-		w.samples = append([]Sample(nil), w.samples[i:]...)
+	if i == 0 {
+		return
 	}
+	n := copy(w.samples, w.samples[i:])
+	clear(w.samples[n:])
+	w.samples = w.samples[:n]
 }
 
 func (w *Window) Stats(now time.Time) Stats {
@@ -75,20 +77,20 @@ func (w *Window) Stats(now time.Time) Stats {
 		return st
 	}
 
-	var latencies []time.Duration
+	w.latBuf = w.latBuf[:0]
 	var sum time.Duration
 	for _, s := range w.samples {
 		if !s.Success {
 			st.Failures++
 			continue
 		}
-		latencies = append(latencies, s.Latency)
+		w.latBuf = append(w.latBuf, s.Latency)
 		sum += s.Latency
 	}
 	st.LossPct = float64(st.Failures) / float64(st.Samples) * 100
-	if n := len(latencies); n > 0 {
+	if n := len(w.latBuf); n > 0 {
 		st.AvgLatency = sum / time.Duration(n)
-		st.P95Latency = percentile(latencies, 95)
+		st.P95Latency = percentileInPlace(w.latBuf, 95)
 	}
 	last := w.samples[len(w.samples)-1]
 	st.LastSuccess = last.Success
@@ -96,27 +98,26 @@ func (w *Window) Stats(now time.Time) Stats {
 	return st
 }
 
-func percentile(values []time.Duration, p int) time.Duration {
+func percentileInPlace(values []time.Duration, p int) time.Duration {
 	if len(values) == 0 {
 		return 0
 	}
-	cp := append([]time.Duration(nil), values...)
-	sort.Slice(cp, func(i, j int) bool { return cp[i] < cp[j] })
+	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
 	if p <= 0 {
-		return cp[0]
+		return values[0]
 	}
 	if p >= 100 {
-		return cp[len(cp)-1]
+		return values[len(values)-1]
 	}
 	// Nearest-rank method.
-	rank := (p*len(cp) + 99) / 100
+	rank := (p*len(values) + 99) / 100
 	if rank < 1 {
 		rank = 1
 	}
-	if rank > len(cp) {
-		rank = len(cp)
+	if rank > len(values) {
+		rank = len(values)
 	}
-	return cp[rank-1]
+	return values[rank-1]
 }
 
 // MajoritySuccess reports whether enough targets succeeded that a single

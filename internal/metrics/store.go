@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -210,18 +211,19 @@ func (s *Store) Query(rng string, roles map[string]string) (Response, error) {
 
 func (s *Store) Flush() error {
 	s.mu.Lock()
+	if s.path == "" || !s.dirty {
+		s.mu.Unlock()
+		return nil
+	}
 	now := time.Now().UTC()
 	for _, ser := range s.ifaces {
 		s.flushOpenLocked(ser, now)
 	}
-	dirty := s.dirty
+	s.pruneLocked(now)
 	path := s.path
 	disk := s.diskLocked()
 	s.dirty = false
 	s.mu.Unlock()
-	if path == "" || !dirty {
-		return nil
-	}
 	return writeAtomic(path, disk)
 }
 
@@ -275,28 +277,38 @@ func (s *Store) diskLocked() diskFile {
 	return disk
 }
 
-func trimPoints(in []Point, cutoff time.Time, max int) []Point {
-	out := make([]Point, 0, len(in))
-	for _, p := range in {
-		if p.Time.Before(cutoff) {
-			continue
+func (s *Store) pruneLocked(now time.Time) {
+	cutoff := now.Add(-TenMinWindow)
+	for name, ser := range s.ifaces {
+		ser.minute = trimPoints(ser.minute, now.Add(-MinuteWindow), maxMinute)
+		ser.ten = trimPoints(ser.ten, cutoff, maxTenMin)
+		if len(ser.minute) == 0 && len(ser.ten) == 0 && (ser.curMin == nil || ser.curMin.success+ser.curMin.fail == 0) && (ser.curTen == nil || ser.curTen.success+ser.curTen.fail == 0) {
+			delete(s.ifaces, name)
 		}
-		out = append(out, p)
 	}
+}
+
+func trimPoints(in []Point, cutoff time.Time, max int) []Point {
+	i := 0
+	for i < len(in) && in[i].Time.Before(cutoff) {
+		i++
+	}
+	out := in[i:]
 	if max > 0 && len(out) > max {
-		out = append([]Point(nil), out[len(out)-max:]...)
+		out = out[len(out)-max:]
 	}
-	return out
+	if i == 0 && len(out) == len(in) {
+		return in
+	}
+	cp := make([]Point, len(out))
+	copy(cp, out)
+	return cp
 }
 
 func sortNames(names []string, roles map[string]string) {
-	for i := 0; i < len(names); i++ {
-		for j := i + 1; j < len(names); j++ {
-			if lessName(names[j], names[i], roles) {
-				names[i], names[j] = names[j], names[i]
-			}
-		}
-	}
+	sort.Slice(names, func(i, j int) bool {
+		return lessName(names[i], names[j], roles)
+	})
 }
 
 func lessName(a, b string, roles map[string]string) bool {

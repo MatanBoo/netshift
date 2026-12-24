@@ -65,6 +65,25 @@ func (d *Daemon) rebuildIfacesLocked() {
 		d.primaryWake = d.wakes[d.primary.cfg.Name]
 		d.backupWake = d.wakes[d.backup.cfg.Name]
 	}
+	live := map[string]bool{}
+	for _, iface := range next {
+		live[iface.cfg.Name] = true
+	}
+	for name := range d.wakes {
+		if !live[name] {
+			delete(d.wakes, name)
+		}
+	}
+	for name := range d.slowWait {
+		if !live[name] {
+			delete(d.slowWait, name)
+		}
+	}
+	for name := range d.degradedSeen {
+		if !live[name] {
+			delete(d.degradedSeen, name)
+		}
+	}
 }
 
 func (d *Daemon) snapshotsLocked(now time.Time) []failover.Snapshot {
@@ -521,10 +540,16 @@ func (d *Daemon) StartSpeedtest(iface string) (api.SpeedtestResult, error) {
 	runner := d.speed
 	d.mu.Unlock()
 	if runner == nil {
-		runner = speedtest.New(nil)
-		d.speed = runner
+		d.mu.Lock()
+		if d.speed == nil {
+			d.speed = speedtest.New(nil)
+		}
+		runner = d.speed
+		d.mu.Unlock()
 	}
-	res, err := runner.Run(context.Background(), iface, warning)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	res, err := runner.Run(ctx, iface, warning)
 	out := toAPISpeedtest(res)
 	if err != nil && out.Error == "" {
 		out.Error = err.Error()
@@ -558,8 +583,11 @@ func toAPISpeedtest(res speedtest.Result) api.SpeedtestResult {
 
 func (d *Daemon) PrometheusText() string {
 	st := d.Status()
+	d.mu.Lock()
+	failovers := d.failoverTotal
+	d.mu.Unlock()
 	snap := prommetrics.Snapshot{
-		Up: true, FailoverTotal: d.failoverTotal, SaverEnabled: st.EcoStandby,
+		Up: true, FailoverTotal: failovers, SaverEnabled: st.EcoStandby,
 		CapUsed: st.DataCap.UsedBytes, CapLimit: st.DataCap.LimitBytes,
 	}
 	for _, iface := range st.Interfaces {

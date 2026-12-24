@@ -27,13 +27,15 @@ type Ring struct {
 	mu     sync.Mutex
 	size   int
 	points []Point
+	start  int
+	n      int
 }
 
 func NewRing(size int) *Ring {
 	if size < 1 {
 		size = DefaultRingSize
 	}
-	return &Ring{size: size, points: make([]Point, 0, size)}
+	return &Ring{size: size, points: make([]Point, size)}
 }
 
 func (r *Ring) Size() int {
@@ -49,10 +51,13 @@ func (r *Ring) Add(p Point) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.points = append(r.points, p)
-	if len(r.points) > r.size {
-		r.points = append([]Point(nil), r.points[len(r.points)-r.size:]...)
+	if r.n < r.size {
+		r.points[(r.start+r.n)%r.size] = p
+		r.n++
+		return
 	}
+	r.points[r.start] = p
+	r.start = (r.start + 1) % r.size
 }
 
 // Snapshot returns a copy of samples from oldest to newest.
@@ -62,9 +67,21 @@ func (r *Ring) Snapshot() []Point {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]Point, len(r.points))
-	copy(out, r.points)
+	out := make([]Point, r.n)
+	r.copyLocked(out)
 	return out
+}
+
+func (r *Ring) copyLocked(out []Point) {
+	if r.n == 0 {
+		return
+	}
+	if r.start+r.n <= r.size {
+		copy(out, r.points[r.start:r.start+r.n])
+		return
+	}
+	n := copy(out, r.points[r.start:])
+	copy(out[n:], r.points[:r.n-n])
 }
 
 func (r *Ring) Last() (Point, bool) {
@@ -73,10 +90,10 @@ func (r *Ring) Last() (Point, bool) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.points) == 0 {
+	if r.n == 0 {
 		return Point{}, false
 	}
-	return r.points[len(r.points)-1], true
+	return r.points[(r.start+r.n-1)%r.size], true
 }
 
 func (r *Ring) Len() int {
@@ -85,7 +102,7 @@ func (r *Ring) Len() int {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.points)
+	return r.n
 }
 
 // JSONPoints converts stored samples into API-friendly values.

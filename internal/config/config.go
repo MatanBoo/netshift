@@ -16,7 +16,6 @@ const (
 	DefaultSocket        = "/run/netshift/netshift.sock"
 	DefaultHistoryPath   = "/var/lib/netshift/history.jsonl"
 	DefaultStatePath     = "/var/lib/netshift/state.json"
-	DefaultMetricsPath   = "/var/lib/netshift/metrics.json"
 	DefaultActiveMetric  = 100
 	DefaultStandbyMetric = 500
 	DefaultWebListen     = "127.0.0.1:8080"
@@ -655,22 +654,6 @@ func validateInterfaceChain(c Config) []string {
 		}
 	}
 	return errs
-}
-
-// InterfaceByName returns the chain entry for name, if present.
-func (c Config) InterfaceByName(name string) (InterfaceConfig, bool) {
-	for _, iface := range c.Chain() {
-		if iface.Name == name {
-			return iface, true
-		}
-	}
-	if c.Interfaces.Primary.Name == name {
-		return c.Interfaces.Primary, true
-	}
-	if c.Interfaces.Backup.Name == name {
-		return c.Interfaces.Backup, true
-	}
-	return InterfaceConfig{}, false
 }
 
 func validateNotifications(n NotificationsConfig) []string {

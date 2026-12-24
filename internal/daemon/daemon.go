@@ -57,13 +57,10 @@ type Daemon struct {
 	autoDHCP         bool
 	ecoStandby       bool
 	configuredBackup string
-	liveBackup       string
 	detector         tether.Detector
 	maintainer       *dhcp.Maintainer
 	primaryWake      chan struct{}
 	backupWake       chan struct{}
-	primarySlowWait  bool
-	backupSlowWait   bool
 	wakes            map[string]chan struct{}
 	slowWait         map[string]bool
 	dnsMgr           *dnsfailover.Manager
@@ -81,6 +78,7 @@ type Daemon struct {
 	passwordHash     string
 	sessions         map[string]time.Time
 	lastUsagePersist time.Time
+	lastStateJSON    []byte
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -121,7 +119,6 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		autoDHCP:         cfg.AutoDHCP,
 		ecoStandby:       cfg.EcoStandby,
 		configuredBackup: cfg.Interfaces.Backup.Name,
-		liveBackup:       cfg.Interfaces.Backup.Name,
 		detector:         defaultDetector(),
 		maintainer:       defaultMaintainer(log),
 		primaryWake:      make(chan struct{}, 1),
@@ -278,12 +275,6 @@ func (d *Daemon) startProbeLoops(ctx context.Context) {
 				d.slowWait = map[string]bool{}
 			}
 			d.slowWait[iface.cfg.Name] = slow
-			if iface == d.primary {
-				d.primarySlowWait = slow
-			}
-			if iface == d.backup {
-				d.backupSlowWait = slow
-			}
 			d.mu.Unlock()
 		})
 	}
@@ -292,7 +283,6 @@ func (d *Daemon) startProbeLoops(ctx context.Context) {
 func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
 	d.dynamicProbeLoop(ctx, iface, d.wakeChan(iface.cfg.Name), func(slow bool) {
 		d.mu.Lock()
-		d.primarySlowWait = slow
 		if d.slowWait == nil {
 			d.slowWait = map[string]bool{}
 		}
@@ -304,7 +294,6 @@ func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
 func (d *Daemon) backupProbeLoop(ctx context.Context) {
 	d.dynamicProbeLoop(ctx, d.backup, d.backupWake, func(slow bool) {
 		d.mu.Lock()
-		d.backupSlowWait = slow
 		if d.slowWait == nil {
 			d.slowWait = map[string]bool{}
 		}
@@ -330,18 +319,24 @@ func (d *Daemon) wakeChan(name string) chan struct{} {
 func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
 	timeout := d.cfg.Probes.Timeout.Duration()
 	d.probeOnce(ctx, iface, timeout)
+	timer := time.NewTimer(time.Hour)
+	defer timer.Stop()
 	for {
 		interval := d.probeInterval(iface)
 		fast := d.fastProbeInterval()
 		setSlow(interval > fast)
-		timer := time.NewTimer(interval)
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(interval)
 		select {
 		case <-ctx.Done():
-			timer.Stop()
 			setSlow(false)
 			return
 		case <-wake:
-			timer.Stop()
 			setSlow(false)
 			d.probeOnce(ctx, iface, timeout)
 		case <-timer.C:
@@ -359,10 +354,6 @@ func (d *Daemon) wakeProbe(ch chan struct{}) {
 	case ch <- struct{}{}:
 	default:
 	}
-}
-
-func (d *Daemon) wakeBackupProbe() {
-	d.wakeProbe(d.backupWake)
 }
 
 func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout time.Duration) {
@@ -432,7 +423,9 @@ func (d *Daemon) evaluate(now time.Time) {
 		d.runHook(decision, mode)
 		d.notifySwitch(decision, mode)
 		d.applyDNS(active)
+		d.mu.Lock()
 		d.failoverTotal++
+		d.mu.Unlock()
 	}
 	if err := d.applyRoutesAll(active, snaps); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
@@ -679,7 +672,9 @@ func (d *Daemon) Switch(target string) error {
 		d.runHook(decision, failover.ModeManual)
 		d.notifySwitch(decision, failover.ModeManual)
 		d.applyDNS(active)
+		d.mu.Lock()
 		d.failoverTotal++
+		d.mu.Unlock()
 	}
 	d.escalateSlowProbes()
 	return d.applyRoutesAll(active, snaps)
@@ -700,7 +695,9 @@ func (d *Daemon) Auto() error {
 		d.runHook(decision, mode)
 		d.notifySwitch(decision, mode)
 		d.applyDNS(active)
+		d.mu.Lock()
 		d.failoverTotal++
+		d.mu.Unlock()
 	}
 	d.escalateSlowProbes()
 	return d.applyRoutesAll(active, snaps)
@@ -823,7 +820,6 @@ func (d *Daemon) maintainBackup() {
 		d.backup.linkInit = false
 		d.backup.stats = health.Stats{}
 	}
-	d.liveBackup = d.backup.cfg.Name
 	d.mu.Unlock()
 
 	if maintainer == nil {
@@ -847,10 +843,6 @@ func ParseLogLevel(level string) slog.Level {
 	default:
 		return slog.LevelInfo
 	}
-}
-
-func (d *Daemon) String() string {
-	return fmt.Sprintf("netshift daemon active=%s mode=%s", d.engine.Active(), d.engine.Mode())
 }
 
 func (d *Daemon) Notifications() notify.View {
@@ -1047,7 +1039,9 @@ func (d *Daemon) notifySwitch(decision failover.Decision, mode failover.Mode) {
 		return
 	}
 	kind := notify.KindFailover
+	d.mu.Lock()
 	primary, _ := d.cfg.InterfaceNames()
+	d.mu.Unlock()
 	switch {
 	case mode == failover.ModeManual:
 		kind = notify.KindManual

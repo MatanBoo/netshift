@@ -133,10 +133,6 @@ func (r EcoStandbyRequest) HasUpdate() bool {
 	return r.Enabled != nil || r.Interfaces != nil || r.IntervalSeconds != nil
 }
 
-type HistoryResponse struct {
-	Events any `json:"events"`
-}
-
 // DataCapRequest updates the cellular data-cap policy.
 type DataCapRequest struct {
 	Enabled    *bool     `json:"enabled"`
