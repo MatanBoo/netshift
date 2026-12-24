@@ -23,16 +23,9 @@ func SaveNotifications(path string, n NotificationsConfig) error {
 		return err
 	}
 
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return fmt.Errorf("parse config %s: %w", path, err)
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		return fmt.Errorf("config %s is not a YAML document", path)
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return fmt.Errorf("config %s must be a YAML mapping", path)
+	doc, root, err := parseConfigDoc(path, data)
+	if err != nil {
+		return err
 	}
 
 	encoded, err := yaml.Marshal(n)
@@ -46,24 +39,50 @@ func SaveNotifications(path string, n NotificationsConfig) error {
 	if notifyDoc.Kind != yaml.DocumentNode || len(notifyDoc.Content) == 0 {
 		return fmt.Errorf("failed to encode notifications")
 	}
-	value := notifyDoc.Content[0]
+	setMapNode(root, "notifications", notifyDoc.Content[0])
+	return writeConfigDoc(path, doc)
+}
 
-	replaced := false
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value == "notifications" {
-			root.Content[i+1] = value
-			replaced = true
-			break
-		}
+// UpdateAutoDHCP writes auto_dhcp into an existing config file while preserving
+// the rest of the document. Callers should treat permission errors as
+// non-fatal when the process can keep the setting in memory.
+func UpdateAutoDHCP(path string, enabled bool) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read config %s: %w", path, err)
 	}
-	if !replaced {
-		root.Content = append(root.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "notifications"},
-			value,
-		)
+	doc, root, err := parseConfigDoc(path, data)
+	if err != nil {
+		return err
 	}
+	setMapBool(root, "auto_dhcp", enabled)
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("encode config %s: %w", path, err)
+	}
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		return fmt.Errorf("write config %s: %w", path, err)
+	}
+	return nil
+}
 
-	out, err := yaml.Marshal(&doc)
+func parseConfigDoc(path string, data []byte) (*yaml.Node, *yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return nil, nil, fmt.Errorf("config %s is empty", path)
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil, nil, fmt.Errorf("config %s is not a mapping", path)
+	}
+	return &doc, root, nil
+}
+
+func writeConfigDoc(path string, doc *yaml.Node) error {
+	out, err := yaml.Marshal(doc)
 	if err != nil {
 		return err
 	}
@@ -88,4 +107,25 @@ func SaveNotifications(path string, n NotificationsConfig) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+func setMapBool(root *yaml.Node, key string, value bool) {
+	val := "false"
+	if value {
+		val = "true"
+	}
+	setMapNode(root, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: val})
+}
+
+func setMapNode(root *yaml.Node, key string, value *yaml.Node) {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			root.Content[i+1] = value
+			return
+		}
+	}
+	root.Content = append(root.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+		value,
+	)
 }

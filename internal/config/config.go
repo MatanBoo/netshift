@@ -34,6 +34,8 @@ type Config struct {
 	Hooks         HooksConfig         `yaml:"hooks"`
 	Notifications NotificationsConfig `yaml:"notifications"`
 	Log           LogConfig           `yaml:"log"`
+	AutoDHCP      bool                `yaml:"auto_dhcp"`
+	AutoDetectUSB bool                `yaml:"auto_detect_usb"`
 }
 
 type InterfacesConfig struct {
@@ -242,6 +244,8 @@ func Defaults() Config {
 		Log: LogConfig{
 			Level: "info",
 		},
+		AutoDHCP:      true,
+		AutoDetectUSB: true,
 	}
 	cfg.Notifications.Normalize()
 	return cfg
@@ -275,6 +279,9 @@ func (c Config) Validate() error {
 	backup := strings.TrimSpace(c.Interfaces.Backup.Name)
 	if primary == "" {
 		errs = append(errs, "interfaces.primary.name is required")
+	}
+	if strings.EqualFold(primary, "auto") {
+		errs = append(errs, "interfaces.primary.name cannot be \"auto\"")
 	}
 	if backup == "" {
 		errs = append(errs, "interfaces.backup.name is required")
@@ -492,4 +499,15 @@ func IsMaskedOrEmpty(v string) bool {
 // WantsClearSecret reports whether the caller asked to wipe a stored secret.
 func WantsClearSecret(v string) bool {
 	return strings.TrimSpace(v) == ClearSecret
+}
+
+// BackupIsAuto reports whether the backup interface should be discovered.
+func (c Config) BackupIsAuto() bool {
+	return strings.EqualFold(strings.TrimSpace(c.Interfaces.Backup.Name), "auto")
+}
+
+// USBDetectEnabled reports whether missing/down backup links may be replaced
+// by a detected USB tethering netdev.
+func (c Config) USBDetectEnabled() bool {
+	return c.BackupIsAuto() || c.AutoDetectUSB
 }

@@ -20,6 +20,7 @@ type DemoController struct {
 	startedAt time.Time
 	mode      string
 	active    string
+	autoDHCP  bool
 	primary   []api.ProbeSample
 	backup    []api.ProbeSample
 	history   []history.Event
@@ -33,6 +34,7 @@ func NewDemoController() *DemoController {
 		startedAt: now.Add(-3*time.Hour - 12*time.Minute),
 		mode:      "auto",
 		active:    "eth0",
+		autoDHCP:  true,
 		rng:       rand.New(rand.NewSource(now.UnixNano())),
 		notify:    notify.NewManager(config.Defaults().Notifications, slog.Default()),
 	}
@@ -123,12 +125,14 @@ func (d *DemoController) Status() api.Status {
 		role = "backup"
 	}
 	st := api.Status{
-		Mode:       d.mode,
-		Active:     d.active,
-		ActiveRole: role,
-		Uptime:     uptime.Truncate(time.Second).String(),
-		UptimeSec:  uptime.Seconds(),
-		WebListen:  "127.0.0.1:8080",
+		Mode:            d.mode,
+		Active:          d.active,
+		ActiveRole:      role,
+		Uptime:          uptime.Truncate(time.Second).String(),
+		UptimeSec:       uptime.Seconds(),
+		WebListen:       "127.0.0.1:8080",
+		AutoDHCP:        d.autoDHCP,
+		BackupInterface: "usb0",
 		Interfaces: []api.InterfaceStatus{
 			demoIface("eth0", "primary", "192.168.1.24", "192.168.1.1", d.primary, 1.2),
 			demoIface("usb0", "backup", "192.168.42.18", "192.168.42.129", d.backup, 4.8),
@@ -248,6 +252,13 @@ func (d *DemoController) UpdateNotifications(upd notify.Update) (notify.View, er
 
 func (d *DemoController) TestNotifications(ctx context.Context, channel string) notify.TestResponse {
 	return d.notify.Test(ctx, channel)
+}
+
+func (d *DemoController) SetAutoDHCP(enabled bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.autoDHCP = enabled
+	return nil
 }
 
 func (d *DemoController) History(limit int) any {

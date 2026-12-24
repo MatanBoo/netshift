@@ -159,6 +159,18 @@ body {
 .btn-ghost { background: transparent; }
 .btn:disabled { opacity: 0.55; cursor: wait; }
 
+.autodhc {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+}
+.autodhc h2 { margin: 0 0 6px; font-size: 1.1rem; }
+.autodhc p { margin: 0; color: var(--muted); font-size: 0.9rem; max-width: 46rem; }
+
+.switch input:disabled { cursor: wait; }
+
 .wan-grid { display: grid; gap: 16px; }
 
 .wan { padding: 18px; display: grid; gap: 14px; }
@@ -405,6 +417,7 @@ body {
 @media (max-width: 759px) {
   .hero { padding: 16px; gap: 14px; }
   .hero h1 { font-size: 1.7rem; }
+  .autodhc { padding: 14px 16px; align-items: flex-start; }
   .wan { padding: 14px; gap: 10px; }
   .spark { height: 64px; }
   .shell { gap: 12px; }
