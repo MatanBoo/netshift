@@ -1,0 +1,28 @@
+# netshift must share the host network namespace so it can see real WAN
+# interfaces (eth0, wlan0, usb0, enx…) and rewrite IPv4 default-route metrics.
+# Bridged Docker networks hide those links and break failover.
+services:
+  netshift:
+    build: .
+    image: netshift:local
+    container_name: netshift
+    network_mode: host
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      # Runtime overrides, history, metrics, and usage counters.
+      - netshift-state:/var/lib/netshift
+      # Config lives here. On first start Docker copies the image default.
+      # Bind-mount a host directory instead if you want to edit the file directly:
+      #   - ./netshift-config:/etc/netshift
+      - netshift-config:/etc/netshift
+    # DNS failover that falls back to /etc/resolv.conf only changes the
+    # container resolver unless you also bind-mount the host file.
+    # Uncomment on hosts where netshift should manage the host resolver:
+    #   - /etc/resolv.conf:/etc/resolv.conf
+
+volumes:
+  netshift-state:
+  netshift-config:
