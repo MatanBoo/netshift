@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
@@ -47,32 +48,29 @@ func (LinuxChecker) Inspect(iface, configuredGateway string) (LinkStatus, error)
 	if gw := net.ParseIP(configuredGateway); gw != nil {
 		st.Gateway = gw.To4()
 		st.HasGW = st.Gateway != nil
+		if st.HasGW {
+			route.RememberGateway(iface, st.Gateway)
+		}
 		return st, nil
 	}
 
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
-	if err != nil {
-		return st, fmt.Errorf("list routes on %s: %w", iface, err)
+	// Dump the main table instead of RouteList(link): ECMP defaults have
+	// LinkIndex 0, so a per-link OIF filter hides every multipath nexthop.
+	if gw := route.LookupDefaultGateway(attrs.Index); gw != nil {
+		st.Gateway = gw.To4()
+		st.HasGW = true
+		route.RememberGateway(iface, st.Gateway)
+		return st, nil
 	}
-	for _, r := range routes {
-		if r.Gw == nil || r.Gw.To4() == nil {
-			continue
-		}
-		if r.Dst == nil || isDefaultDst(r.Dst) {
-			st.Gateway = r.Gw.To4()
+	if st.LinkUp && st.HasIP {
+		if gw := route.CachedGateway(iface); gw != nil {
+			st.Gateway = gw.To4()
 			st.HasGW = true
-			break
 		}
+		return st, nil
 	}
+	route.ForgetGateway(iface)
 	return st, nil
-}
-
-func isDefaultDst(dst *net.IPNet) bool {
-	if dst == nil {
-		return true
-	}
-	ones, bits := dst.Mask.Size()
-	return bits == 32 && ones == 0
 }
 
 // LinuxProber binds TCP/ICMP probes to a specific interface and source IP.

@@ -35,6 +35,17 @@ func ensureDefault(spec Spec) error {
 		return nil
 	}
 	gw := spec.Gateway
+	if gw == nil {
+		gw = lookupGateway(link)
+	}
+	if gw == nil {
+		gw = CachedGateway(spec.Iface)
+	}
+	if gw == nil {
+		return nil
+	}
+	RememberGateway(spec.Iface, gw)
+
 	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return fmt.Errorf("list routes on %s: %w", spec.Iface, err)
@@ -42,15 +53,9 @@ func ensureDefault(spec Spec) error {
 
 	var defaults []netlink.Route
 	for _, r := range routes {
-		if isDefault(r) {
+		if isDefault(r) && len(r.MultiPath) == 0 {
 			defaults = append(defaults, r)
-			if gw == nil && r.Gw != nil {
-				gw = r.Gw
-			}
 		}
-	}
-	if gw == nil {
-		return nil
 	}
 
 	desired := netlink.Route{

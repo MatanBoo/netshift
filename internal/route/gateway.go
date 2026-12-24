@@ -1,0 +1,102 @@
+package route
+
+import (
+	"net"
+	"sync"
+)
+
+// PathHop is one nexthop on a default route, including ECMP multipath members.
+type PathHop struct {
+	LinkIndex int
+	Gateway   net.IP
+}
+
+// DefaultRouteView is a portable snapshot of one IPv4 default route.
+// Multipath defaults have LinkIndex 0 and Gateway nil; nexthops live in Multipath.
+type DefaultRouteView struct {
+	LinkIndex int
+	Gateway   net.IP
+	Multipath []PathHop
+}
+
+var gatewayCache sync.Map // iface name -> net.IP
+
+// GatewayForLink returns the IPv4 default gateway for linkIndex.
+// Unicast defaults are preferred; ECMP multipath nexthops are consulted next
+// because those routes report Gw == nil and LinkIndex == 0.
+func GatewayForLink(routes []DefaultRouteView, linkIndex int) net.IP {
+	if linkIndex <= 0 {
+		return nil
+	}
+	for _, r := range routes {
+		if len(r.Multipath) > 0 {
+			continue
+		}
+		if r.LinkIndex == linkIndex {
+			if gw := ipv4Gateway(r.Gateway); gw != nil {
+				return gw
+			}
+		}
+	}
+	for _, r := range routes {
+		for _, hop := range r.Multipath {
+			if hop.LinkIndex != linkIndex {
+				continue
+			}
+			if gw := ipv4Gateway(hop.Gateway); gw != nil {
+				return gw
+			}
+		}
+	}
+	return nil
+}
+
+// RememberGateway stores the last known default gateway for iface.
+func RememberGateway(iface string, gw net.IP) {
+	if iface == "" {
+		return
+	}
+	if v4 := ipv4Gateway(gw); v4 != nil {
+		gatewayCache.Store(iface, v4)
+	}
+}
+
+// CachedGateway returns the last remembered gateway for iface.
+func CachedGateway(iface string) net.IP {
+	if iface == "" {
+		return nil
+	}
+	v, ok := gatewayCache.Load(iface)
+	if !ok {
+		return nil
+	}
+	gw, _ := v.(net.IP)
+	return ipv4Gateway(gw)
+}
+
+// ForgetGateway drops a cached gateway, for example after link or address loss.
+func ForgetGateway(iface string) {
+	if iface == "" {
+		return
+	}
+	gatewayCache.Delete(iface)
+}
+
+// ResetGatewayCache clears every remembered gateway. Tests use this to isolate cases.
+func ResetGatewayCache() {
+	gatewayCache.Range(func(key, _ any) bool {
+		gatewayCache.Delete(key)
+		return true
+	})
+}
+
+func ipv4Gateway(gw net.IP) net.IP {
+	if gw == nil {
+		return nil
+	}
+	v4 := gw.To4()
+	if v4 == nil {
+		return nil
+	}
+	return append(net.IP(nil), v4...)
+}

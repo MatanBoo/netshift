@@ -156,6 +156,7 @@ func harmonyDaemon(t *testing.T) (*Daemon, *route.Memory) {
 	cfg.Profile = config.ProfileBalanced
 	cfg.NetworkManager = config.NetworkManagerAuto
 	mem := &route.Memory{}
+	route.ResetGatewayCache()
 	d := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, mem)
 	d.SetNMDetect(func() bool { return false })
 	return d, mem
