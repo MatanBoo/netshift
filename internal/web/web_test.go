@@ -16,10 +16,11 @@ import (
 )
 
 type fakeCtrl struct {
-	status  api.Status
-	history any
-	target  string
-	autoed  bool
+	status   api.Status
+	history  any
+	target   string
+	autoed   bool
+	autoDHCP *bool
 }
 
 func (f *fakeCtrl) Status() api.Status { return f.status }
@@ -32,6 +33,11 @@ func (f *fakeCtrl) Switch(target string) error {
 func (f *fakeCtrl) Auto() error {
 	f.autoed = true
 	f.status.Mode = "auto"
+	return nil
+}
+func (f *fakeCtrl) SetAutoDHCP(enabled bool) error {
+	f.autoDHCP = &enabled
+	f.status.AutoDHCP = enabled
 	return nil
 }
 func (f *fakeCtrl) History(limit int) any { return f.history }
@@ -67,6 +73,11 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 		}
 		if len(body) == 0 {
 			t.Fatalf("%s empty body", path)
+		}
+		if path == "/" || path == "/index.html" {
+			if !bytes.Contains(body, []byte("Auto-DHCP")) {
+				t.Fatal("dashboard should include the Auto-DHCP toggle")
+			}
 		}
 	}
 
@@ -128,6 +139,25 @@ func TestAPIStatusSwitchHistoryAndAlias(t *testing.T) {
 	resp.Body.Close()
 	if !ctrl.autoed {
 		t.Fatal("auto not called")
+	}
+
+	resp, err = http.Post(srv.URL+"/api/v1/auto-dhcp", "application/json", bytes.NewReader([]byte(`{"enabled":false}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("auto-dhcp status %d", resp.StatusCode)
+	}
+	if ctrl.autoDHCP == nil || *ctrl.autoDHCP {
+		t.Fatal("auto-dhcp toggle was not applied")
+	}
+	var st api.Status
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st.AutoDHCP {
+		t.Fatal("status should report auto_dhcp=false")
 	}
 
 	resp, err = http.Get(srv.URL + "/api/v1/history?limit=5")
@@ -210,6 +240,17 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated status=%d", resp.StatusCode)
+	}
+
+	reqDHCP, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auto-dhcp", bytes.NewReader([]byte(`{"enabled":false}`)))
+	reqDHCP.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqDHCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated auto-dhcp=%d", resp.StatusCode)
 	}
 
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/status", nil)

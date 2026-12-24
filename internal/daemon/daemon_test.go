@@ -9,9 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"os"
+	"path/filepath"
+
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/dhcp"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/tether"
 )
 
 type fakeChecker struct {
@@ -60,6 +65,8 @@ func testConfig() config.Config {
 	cfg.API.Socket = ""
 	cfg.History.Path = ""
 	cfg.History.Size = 20
+	cfg.AutoDHCP = false
+	cfg.AutoDetectUSB = false
 	return cfg
 }
 
@@ -145,5 +152,90 @@ func TestDaemonFailoverAndManualOverride(t *testing.T) {
 	}
 	if st.WebListen == "" {
 		t.Fatal("expected web listen address in status")
+	}
+}
+
+func TestDaemonAutoDHCPToggleAndReadOnlyPersist(t *testing.T) {
+	cfg := testConfig()
+	cfg.AutoDHCP = true
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	prober := &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 20 * time.Millisecond}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := New(cfg, log, checker, prober, &route.Memory{})
+	d.SetMaintainer(&dhcp.Maintainer{})
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("auto_dhcp: true\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755); _ = os.Chmod(path, 0o644) })
+	d.SetConfigPath(path)
+
+	if err := d.SetAutoDHCP(false); err != nil {
+		t.Fatal(err)
+	}
+	st := d.Status()
+	if st.AutoDHCP {
+		t.Fatal("expected auto_dhcp false in status")
+	}
+
+	if err := d.SetAutoDHCP(true); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Status().AutoDHCP {
+		t.Fatal("expected auto_dhcp true in status")
+	}
+}
+
+func TestDaemonDetectsUSBBackupName(t *testing.T) {
+	cfg := testConfig()
+	cfg.AutoDHCP = false
+	cfg.AutoDetectUSB = true
+	cfg.Interfaces.Backup.Name = "usb0"
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0":            upLink("192.168.1.10", "192.168.1.1"),
+		"enxda0c7573d807": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	root := t.TempDir()
+	writeSysfsIface(t, root, "eth0", "e1000e", "up")
+	writeSysfsIface(t, root, "enxda0c7573d807", "rndis_host", "up")
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := New(cfg, log, checker, &fakeProber{success: map[string]bool{"eth0": true, "enxda0c7573d807": true}, latency: 15 * time.Millisecond}, &route.Memory{})
+	d.SetDetector(tether.Detector{SysRoot: root})
+	d.SetMaintainer(&dhcp.Maintainer{})
+	d.maintainBackup()
+
+	st := d.Status()
+	if st.BackupInterface != "enxda0c7573d807" {
+		t.Fatalf("backup_interface=%q", st.BackupInterface)
+	}
+	if st.Interfaces[1].Name != "enxda0c7573d807" {
+		t.Fatalf("status backup name=%s", st.Interfaces[1].Name)
+	}
+}
+
+func writeSysfsIface(t *testing.T, root, name, driver, operstate string) {
+	t.Helper()
+	dir := filepath.Join(root, "class", "net", name, "device")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "class", "net", name, "operstate"), []byte(operstate+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	driverDir := filepath.Join(root, "drivers", driver)
+	if err := os.MkdirAll(driverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(driverDir, filepath.Join(dir, "driver")); err != nil {
+		t.Fatal(err)
 	}
 }

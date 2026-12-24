@@ -13,6 +13,7 @@ type fakeCtrl struct {
 	history  any
 	switched string
 	autoed   bool
+	autoDHCP *bool
 	err      error
 }
 
@@ -29,6 +30,11 @@ func (f *fakeCtrl) Switch(target string) error {
 func (f *fakeCtrl) Auto() error {
 	f.autoed = true
 	f.status.Mode = "auto"
+	return f.err
+}
+func (f *fakeCtrl) SetAutoDHCP(enabled bool) error {
+	f.autoDHCP = &enabled
+	f.status.AutoDHCP = enabled
 	return f.err
 }
 func (f *fakeCtrl) History(limit int) any { return f.history }
@@ -76,6 +82,15 @@ func TestStatusSwitchAutoHistory(t *testing.T) {
 		t.Fatal("auto was not called")
 	}
 
+	resp, err = http.Post(srv.URL+"/v1/auto-dhcp", "application/json", bytes.NewReader([]byte(`{"enabled":false}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ctrl.autoDHCP == nil || *ctrl.autoDHCP {
+		t.Fatal("auto-dhcp was not disabled")
+	}
+
 	resp, err = http.Get(srv.URL + "/v1/history?limit=5")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +105,19 @@ func TestSwitchRequiresTarget(t *testing.T) {
 	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
 	defer srv.Close()
 	resp, err := http.Post(srv.URL+"/v1/switch", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}
+
+func TestAutoDHCPRequiresEnabled(t *testing.T) {
+	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/v1/auto-dhcp", "application/json", bytes.NewReader([]byte(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}

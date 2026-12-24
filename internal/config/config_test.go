@@ -12,6 +12,12 @@ func TestDefaultsValidate(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	if !cfg.AutoDHCP {
+		t.Fatal("auto_dhcp should default to true")
+	}
+	if !cfg.AutoDetectUSB {
+		t.Fatal("auto_detect_usb should default to true")
+	}
 }
 
 func TestLoadAndRejectUnknownFields(t *testing.T) {
@@ -30,6 +36,9 @@ func TestLoadAndRejectUnknownFields(t *testing.T) {
 	}
 	if !cfg.Web.Enabled || cfg.Web.Listen != DefaultWebListen {
 		t.Fatalf("unexpected web defaults: %+v", cfg.Web)
+	}
+	if !cfg.AutoDHCP || !cfg.AutoDetectUSB {
+		t.Fatalf("expected auto dhcp defaults, got auto_dhcp=%v auto_detect_usb=%v", cfg.AutoDHCP, cfg.AutoDetectUSB)
 	}
 
 	bad := path + ".bad"
@@ -108,6 +117,79 @@ func TestValidateWebListenAndAuth(t *testing.T) {
 	cfg.Web.Listen = ""
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadAutoDHCPFalseAndBackupAuto(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+interfaces:
+  primary: {name: eth0}
+  backup: {name: auto}
+auto_dhcp: false
+auto_detect_usb: false
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AutoDHCP || cfg.AutoDetectUSB {
+		t.Fatalf("expected disabled flags, got %+v", cfg)
+	}
+	if !cfg.BackupIsAuto() {
+		t.Fatal("backup name auto should enable discovery")
+	}
+	if !cfg.USBDetectEnabled() {
+		t.Fatal("backup=auto should still detect USB even if auto_detect_usb is false")
+	}
+}
+
+func TestValidateRejectsPrimaryAuto(t *testing.T) {
+	cfg := Defaults()
+	cfg.Interfaces.Primary.Name = "auto"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "cannot be") {
+		t.Fatalf("expected primary auto rejection, got %v", err)
+	}
+}
+
+func TestUpdateAutoDHCPPreservesOtherFields(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0"}, DetectedLink{Name: "usb0"})
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateAutoDHCP(path, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AutoDHCP {
+		t.Fatal("expected auto_dhcp false after persist")
+	}
+	if cfg.Interfaces.Primary.Name != "eth0" {
+		t.Fatalf("persist clobbered config: %+v", cfg.Interfaces)
+	}
+}
+
+func TestUpdateAutoDHCPReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("auto_dhcp: true\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755); _ = os.Chmod(path, 0o644) })
+	if err := UpdateAutoDHCP(path, false); err == nil {
+		t.Fatal("expected write error on read-only config")
 	}
 }
 

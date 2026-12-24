@@ -34,14 +34,15 @@ The same binary serves a crisp CLI over SSH and an embedded Web UI / mobile PWA.
 - Rolling window tracks packet loss, average latency, and p95 latency
 - Failover triggers on link/IP/gateway loss **or** sustained loss/latency
 - Failback waits for a cooldown and a continuous primary recovery window
-- Default-route metrics are rewritten with netlink; interfaces are never taken down
+- Default-route metrics are rewritten with netlink; the primary WAN is never taken down
+- Optional Auto-DHCP brings a USB tethering / backup link UP and leases IPv4 with a built-in DHCPv4 client
 - Routing and probing sit behind Go interfaces so the state machine is unit-tested without root
 
 ## Requirements
 
 - Linux with netlink routing (Debian 13 or another current distro)
 - Go 1.24+ to build (the version shipped in Debian 13)
-- `CAP_NET_ADMIN` and `CAP_NET_RAW` for the daemon (provided by the systemd unit)
+- `CAP_NET_ADMIN`, `CAP_NET_RAW`, and `CAP_NET_BIND_SERVICE` for the daemon (provided by the systemd unit)
 
 ## Quickstart
 
@@ -79,6 +80,7 @@ sudo netshift status --json
 | `netshift status [--json]` | Active interface, mode, per-WAN health, uptime, last switch |
 | `netshift switch <primary\|backup\|iface>` | Force traffic onto one WAN and enter manual mode |
 | `netshift auto` | Return to automatic failover |
+| `netshift auto-dhcp [on\|off]` | Show or toggle built-in backup DHCP / USB bring-up |
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
 | `netshift init [--output path]` | Write a commented starter config |
 | `netshift validate [--config path]` | Strictly validate a config file |
@@ -93,8 +95,10 @@ Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packagi
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `interfaces.primary.name` | `eth0` | Preferred WAN |
-| `interfaces.backup.name` | `usb0` | Backup WAN |
+| `interfaces.backup.name` | `usb0` | Backup WAN, or `auto` to detect a USB tether |
 | `interfaces.*.gateway` | empty | Optional static IPv4 gateway; empty means auto-detect |
+| `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
+| `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
 | `probes.targets` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Probe IPs (hostnames are rejected) |
 | `probes.interval` | `2s` | Time between probe rounds |
 | `probes.timeout` | `1s` | Per-round timeout |
@@ -144,7 +148,7 @@ sudo systemctl status netshift
 sudo netshift status
 ```
 
-The unit runs as `netshift` with only `CAP_NET_ADMIN` and `CAP_NET_RAW`. Port `8080` does not need extra bind capabilities. Client commands need permission to open the socket; use `sudo` or add your user to the `netshift` group and ensure `/run/netshift` is group-accessible.
+The unit runs as `netshift` with `CAP_NET_ADMIN`, `CAP_NET_RAW`, and `CAP_NET_BIND_SERVICE` (the last is needed to bind the DHCPv4 client port). Port `8080` does not need extra bind capabilities. Client commands need permission to open the socket; use `sudo` or add your user to the `netshift` group and ensure `/run/netshift` is group-accessible.
 
 Useful checks on Debian 13:
 
@@ -165,6 +169,19 @@ sudo ip link set eth0 up
 
 USB tethering interfaces often disappear and return as the same name with a new address. The daemon re-inspects link, address, and gateway on every probe round and reconciles default-route metrics if NetworkManager or `systemd-networkd` renews DHCP routes.
 
+## Auto-DHCP and USB tethering
+
+On a headless server, plugging in an Android phone often creates a predictable name such as `enxda0c7573d807` instead of `usb0`, and the link stays DOWN until something runs DHCP. With `auto_dhcp: true` (the default), netshift:
+
+1. Detects a USB tethering netdev by driver (`rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`, `qmi_wwan`, `cdc_mbim`) when the backup name is `auto` or the configured backup is missing/down.
+2. Brings that backup link UP. The primary WAN is never touched.
+3. Requests an IPv4 lease with the built-in DHCPv4 client, applies the address, and installs the backup default route at `routing.standby_metric` so it cannot beat the primary.
+4. Renews the lease in the background, and stops immediately if Auto-DHCP is turned off or the USB device is unplugged.
+
+If the backup interface already has an IPv4 address and default route, Auto-DHCP leaves it alone. Disable the feature with `auto_dhcp: false`, `netshift auto-dhcp off`, or the **Auto-DHCP** switch in the Web UI when NetworkManager or dhcpcd already manages DHCP.
+
+The systemd service runs as `netshift`, so `/etc/netshift/config.yaml` is usually read-only. Toggling Auto-DHCP from the UI or CLI still updates the running daemon; a warning is logged if the file cannot be rewritten.
+
 ## Web UI and mobile PWA
 
 The dashboard is served by the daemon itself. After `netshift` is running:
@@ -173,7 +190,7 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, and failover history. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, and an **Auto-DHCP** toggle. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
@@ -222,6 +239,7 @@ Unix-socket control endpoints speak JSON.
 - `GET /v1/status`
 - `POST /v1/switch` body `{"target":"primary"}` (`backup` or an interface name also work)
 - `POST /v1/auto`
+- `POST /v1/auto-dhcp` body `{"enabled":true}`
 - `GET /v1/history?limit=20`
 
 The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE.

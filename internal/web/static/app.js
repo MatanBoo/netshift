@@ -14,6 +14,7 @@ const els = {
   uptime: document.getElementById("uptime"),
   grid: document.getElementById("wan-grid"),
   history: document.getElementById("history"),
+  autoDHCP: document.getElementById("auto-dhcp"),
   toast: document.getElementById("toast"),
   login: document.getElementById("login"),
   loginForm: document.getElementById("login-form"),
@@ -199,6 +200,9 @@ function render(snapshot) {
   els.mode.textContent = manual ? "Manual Override" : "Auto";
   els.mode.className = "pill " + (manual ? "pill-degraded" : "pill-active");
   els.uptime.textContent = "Uptime " + (st.uptime || "—");
+  if (els.autoDHCP && document.activeElement !== els.autoDHCP) {
+    els.autoDHCP.checked = !!st.auto_dhcp;
+  }
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active)).join("");
   renderHistory(snapshot.history || []);
 }
@@ -293,6 +297,27 @@ els.theme.addEventListener("click", cycleTheme);
 document.querySelectorAll("[data-action]").forEach((btn) => {
   btn.addEventListener("click", () => doAction(btn.dataset.action));
 });
+
+if (els.autoDHCP) {
+  els.autoDHCP.addEventListener("change", async () => {
+    const enabled = els.autoDHCP.checked;
+    els.autoDHCP.disabled = true;
+    try {
+      await api("/api/v1/auto-dhcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      toast(enabled ? "Auto-DHCP enabled" : "Auto-DHCP disabled");
+      await refresh();
+    } catch (err) {
+      els.autoDHCP.checked = !enabled;
+      if (err.message !== "auth") toast(err.message);
+    } finally {
+      els.autoDHCP.disabled = false;
+    }
+  });
+}
 
 els.loginForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();

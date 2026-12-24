@@ -7,16 +7,19 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/dhcp"
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/tether"
 	"github.com/MatanBoo/netshift/internal/web"
 )
 
@@ -43,6 +46,13 @@ type Daemon struct {
 	startedAt time.Time
 	primary   *ifaceRuntime
 	backup    *ifaceRuntime
+
+	cfgPath          string
+	autoDHCP         bool
+	configuredBackup string
+	liveBackup       string
+	detector         tether.Detector
+	maintainer       *dhcp.Maintainer
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -78,8 +88,34 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 			window: health.NewWindow(cfg.Probes.Window.Duration()),
 			ring:   health.NewRing(health.DefaultRingSize),
 		},
+		autoDHCP:         cfg.AutoDHCP,
+		configuredBackup: cfg.Interfaces.Backup.Name,
+		liveBackup:       cfg.Interfaces.Backup.Name,
+		detector:         defaultDetector(),
+		maintainer:       defaultMaintainer(log),
 	}
 	return d
+}
+
+// SetConfigPath records the loaded config file so Auto-DHCP toggles can persist.
+func (d *Daemon) SetConfigPath(path string) {
+	d.mu.Lock()
+	d.cfgPath = path
+	d.mu.Unlock()
+}
+
+// SetMaintainer overrides the Auto-DHCP maintainer. Used by tests.
+func (d *Daemon) SetMaintainer(m *dhcp.Maintainer) {
+	d.mu.Lock()
+	d.maintainer = m
+	d.mu.Unlock()
+}
+
+// SetDetector overrides USB tethering detection. Used by tests.
+func (d *Daemon) SetDetector(det tether.Detector) {
+	d.mu.Lock()
+	d.detector = det
+	d.mu.Unlock()
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
@@ -110,18 +146,26 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ticker := time.NewTicker(evalEvery)
 	defer ticker.Stop()
 
+	d.maintainBackup()
 	d.evaluate(time.Now())
 
 	for {
 		select {
 		case <-ctx.Done():
+			if d.maintainer != nil {
+				d.maintainer.Stop()
+			}
 			return nil
 		case err := <-apiErr:
+			if d.maintainer != nil {
+				d.maintainer.Stop()
+			}
 			if err != nil && ctx.Err() == nil {
 				return err
 			}
 			return nil
 		case now := <-ticker.C:
+			d.maintainBackup()
 			d.evaluate(now)
 		}
 	}
@@ -145,16 +189,17 @@ func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
 }
 
 func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout time.Duration) {
-	link, err := d.checker.Inspect(iface.cfg.Name, iface.cfg.Gateway)
+	name, gateway := d.ifaceTarget(iface)
+	link, err := d.checker.Inspect(name, gateway)
 	if err != nil {
-		d.log.Debug("link inspect failed", "iface", iface.cfg.Name, "err", err)
+		d.log.Debug("link inspect failed", "iface", name, "err", err)
 	}
 
 	now := time.Now()
 	sample := health.Sample{Time: now}
 	if link.Exists && link.LinkUp && link.HasIP && link.HasGW {
 		pctx, cancel := context.WithTimeout(ctx, timeout)
-		results := probe.ProbeAll(pctx, d.prober, iface.cfg.Name, link.Address, d.cfg.Probes.Targets, timeout)
+		results := probe.ProbeAll(pctx, d.prober, name, link.Address, d.cfg.Probes.Targets, timeout)
 		cancel()
 		round := probe.AggregateRound(results)
 		sample.Success = round.Success
@@ -162,11 +207,21 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 	}
 
 	d.mu.Lock()
+	if iface.cfg.Name != name {
+		d.mu.Unlock()
+		return
+	}
 	iface.link = link
 	iface.window.Add(sample)
 	iface.ring.Add(health.Point{Time: now, Success: sample.Success, Latency: sample.Latency})
 	iface.stats = iface.window.Stats(now)
 	d.mu.Unlock()
+}
+
+func (d *Daemon) ifaceTarget(iface *ifaceRuntime) (string, string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return iface.cfg.Name, iface.cfg.Gateway
 }
 
 func (d *Daemon) evaluate(now time.Time) {
@@ -308,6 +363,8 @@ func (d *Daemon) Status() api.Status {
 			ifaceStatus(primary, d.primary, d.cfg),
 			ifaceStatus(backup, d.backup, d.cfg),
 		},
+		AutoDHCP:        d.autoDHCP,
+		BackupInterface: d.backup.cfg.Name,
 	}
 	if d.cfg.Web.Enabled {
 		st.WebListen = d.cfg.Web.Listen
@@ -399,6 +456,74 @@ func (d *Daemon) Auto() error {
 
 func (d *Daemon) History(limit int) any {
 	return d.hist.Recent(limit)
+}
+
+func (d *Daemon) SetAutoDHCP(enabled bool) error {
+	d.mu.Lock()
+	d.autoDHCP = enabled
+	d.cfg.AutoDHCP = enabled
+	path := d.cfgPath
+	maintainer := d.maintainer
+	d.mu.Unlock()
+
+	if !enabled && maintainer != nil {
+		maintainer.Stop()
+	}
+	if enabled {
+		d.maintainBackup()
+	}
+	if path != "" {
+		if err := config.UpdateAutoDHCP(path, enabled); err != nil {
+			d.log.Warn("could not persist auto_dhcp; keeping the runtime setting (config file may be read-only)", "path", path, "err", err)
+		}
+	}
+	return nil
+}
+
+func (d *Daemon) maintainBackup() {
+	d.mu.Lock()
+	autoDHCP := d.autoDHCP
+	detectUSB := d.cfg.USBDetectEnabled()
+	configured := d.configuredBackup
+	primary := d.primary.cfg.Name
+	metric := dhcp.SafeBackupMetric(d.cfg.Routing.ActiveMetric, d.cfg.Routing.StandbyMetric)
+	detector := d.detector
+	maintainer := d.maintainer
+	window := d.cfg.Probes.Window.Duration()
+	d.mu.Unlock()
+
+	exists, up := false, false
+	if configured != "" && !strings.EqualFold(configured, "auto") && d.checker != nil {
+		st, _ := d.checker.Inspect(configured, "")
+		exists, up = st.Exists, st.LinkUp
+	}
+	detected := ""
+	if detectUSB {
+		detected = detector.Detect(primary)
+	}
+	live := tether.ResolveBackup(configured, primary, detectUSB, exists, up, detected)
+
+	d.mu.Lock()
+	if live != "" && live != d.backup.cfg.Name {
+		d.log.Info("backup interface resolved", "configured", configured, "live", live)
+		d.backup.cfg.Name = live
+		d.engine.SetBackupName(live)
+		d.backup.window = health.NewWindow(window)
+		d.backup.ring = health.NewRing(health.DefaultRingSize)
+		d.backup.link = probe.LinkStatus{}
+		d.backup.stats = health.Stats{}
+	}
+	d.liveBackup = d.backup.cfg.Name
+	d.mu.Unlock()
+
+	if maintainer == nil {
+		return
+	}
+	if !autoDHCP {
+		maintainer.Stop()
+		return
+	}
+	maintainer.Ensure(live, primary, metric)
 }
 
 func ParseLogLevel(level string) slog.Level {

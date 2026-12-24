@@ -33,6 +33,8 @@ func Run(args []string) int {
 		return cmdSwitch(args[1:])
 	case "auto":
 		return cmdAuto(args[1:])
+	case "auto-dhcp":
+		return cmdAutoDHCP(args[1:])
 	case "history":
 		return cmdHistory(args[1:])
 	case "init":
@@ -60,6 +62,7 @@ Usage:
   netshift status [--json] [--socket path] [--config path]
   netshift switch <primary|backup|interface> [--socket path] [--config path]
   netshift auto [--socket path] [--config path]
+  netshift auto-dhcp [on|off] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
   netshift init [--output path]
   netshift validate [--config path]
@@ -187,6 +190,54 @@ func cmdAuto(args []string) int {
 	return 0
 }
 
+func cmdAutoDHCP(args []string) int {
+	fs := flag.NewFlagSet("auto-dhcp", flag.ContinueOnError)
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitTargetAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	if mode == "" {
+		var st api.Status
+		if err := apiGET(sock, "/v1/status", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		state := "off"
+		if st.AutoDHCP {
+			state = "on"
+		}
+		fmt.Printf("auto-dhcp is %s", state)
+		if st.BackupInterface != "" {
+			fmt.Printf(" (backup %s)", st.BackupInterface)
+		}
+		fmt.Println()
+		return 0
+	}
+	var enabled bool
+	switch strings.ToLower(mode) {
+	case "on", "true", "enable", "enabled":
+		enabled = true
+	case "off", "false", "disable", "disabled":
+		enabled = false
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift auto-dhcp [on|off]")
+		return 2
+	}
+	var st api.Status
+	if err := apiPOST(sock, "/v1/auto-dhcp", api.AutoDHCPRequest{Enabled: &enabled}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	state := "off"
+	if st.AutoDHCP {
+		state = "on"
+	}
+	fmt.Printf("auto-dhcp is %s\n", state)
+	return 0
+}
+
 func cmdHistory(args []string) int {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -288,6 +339,14 @@ func printStatus(st api.Status) {
 	fmt.Printf("Mode:        %s\n", st.Mode)
 	fmt.Printf("Active:      %s (%s)\n", st.Active, st.ActiveRole)
 	fmt.Printf("Uptime:      %s\n", st.Uptime)
+	autoDHCP := "off"
+	if st.AutoDHCP {
+		autoDHCP = "on"
+	}
+	fmt.Printf("Auto-DHCP:   %s\n", autoDHCP)
+	if st.BackupInterface != "" {
+		fmt.Printf("Backup:      %s\n", st.BackupInterface)
+	}
 	if st.WebListen != "" {
 		fmt.Printf("Web UI:      http://%s\n", st.WebListen)
 	}
