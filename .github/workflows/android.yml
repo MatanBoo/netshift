@@ -31,8 +31,32 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare preinstalled Android SDK
+        working-directory: .
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found at $SDKMANAGER" >&2
+            ls -la "$SDK/cmdline-tools" >&2 || true
+            exit 1
+          fi
+          echo "Using ANDROID_HOME=$SDK"
+          "$SDKMANAGER" --version || true
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          need=()
+          [ -d "$SDK/platforms/android-34" ] || need+=("platforms;android-34")
+          [ -d "$SDK/build-tools/34.0.0" ] || need+=("build-tools;34.0.0")
+          if [ "${#need[@]}" -gt 0 ]; then
+            "$SDKMANAGER" "${need[@]}"
+          fi
+          test -d "$SDK/platforms/android-34"
+          test -d "$SDK/build-tools/34.0.0"
+          echo "platforms:" && ls "$SDK/platforms"
+          echo "build-tools:" && ls "$SDK/build-tools"
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
