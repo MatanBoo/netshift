@@ -169,7 +169,7 @@ func (d *Daemon) sampleUsageAndCap() {
 		d.mu.Unlock()
 		return
 	}
-	ifaces := []string{d.primary.cfg.Name, d.backup.cfg.Name}
+	ifaces := d.ifaceNamesLocked()
 	d.usage.Sample(ifaces)
 	reachedNow := d.evaluateDataCapLocked()
 	d.engine.SetBackupBlocked(d.backupBlockedLocked())
@@ -334,11 +334,8 @@ func (d *Daemon) Metrics(rangeName string) (api.MetricsResponse, error) {
 	d.mu.Lock()
 	store := d.metrics
 	roles := map[string]string{}
-	if d.primary != nil {
-		roles[d.primary.cfg.Name] = "primary"
-	}
-	if d.backup != nil {
-		roles[d.backup.cfg.Name] = "backup"
+	for i, iface := range d.ifaces {
+		roles[iface.cfg.Name] = string(failover.RoleForPriority(i+1, len(d.ifaces)))
 	}
 	d.mu.Unlock()
 	if store == nil {
@@ -453,9 +450,14 @@ func (d *Daemon) syncEngineSettingsLocked() {
 	if d.backup != nil && d.backup.cfg.Name != "" {
 		backup = d.backup.cfg.Name
 	}
+	chain := d.cfg.ChainNames()
+	if d.backup != nil && len(chain) > 0 {
+		chain[len(chain)-1] = d.backup.cfg.Name
+	}
 	d.engine.UpdateSettings(failover.Settings{
 		PrimaryName:      primary,
 		BackupName:       backup,
+		Chain:            chain,
 		MinSamples:       d.cfg.Failover.MinSamples,
 		LossThreshold:    d.cfg.Failover.PacketLossThreshold,
 		LatencyThreshold: d.cfg.Failover.LatencyThreshold.Duration(),
@@ -785,6 +787,10 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 		Cooldown:            th.Cooldown,
 		RecoveryWindow:      th.RecoveryWindow,
 	}
+	st.Hooks = d.hooksStatusLocked()
+	st.DNS = d.dnsStatusLocked()
+	st.Speedtest = d.speedtestStatusLocked()
+	st.Integrations = d.integrationsStatusLocked()
 	st.FailoverTest = api.FailoverTestStatus{Running: d.test.running}
 	if d.test.running {
 		remain := time.Until(d.test.until).Seconds()

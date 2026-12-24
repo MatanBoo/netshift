@@ -58,6 +58,21 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.Handle("/api/", protected)
 	mux.Handle("/v1/", protected)
 	mux.Handle("/healthz", apiMux)
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		w2, ok := ctrl.(api.Wave2Controller)
+		if !ok || !w2.PrometheusEnabled() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(w2.PrometheusText()))
+	})
 
 	static, err := fs.Sub(assets, "static")
 	if err != nil {
@@ -171,6 +186,105 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	registerWave2API(mux, ctrl)
+}
+
+func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {
+	w2, ok := ctrl.(api.Wave2Controller)
+	if !ok {
+		return
+	}
+	handle := func(path string, fn http.HandlerFunc) {
+		mux.HandleFunc("/api"+path, fn)
+		mux.HandleFunc(path, fn)
+	}
+	handle("/v1/interfaces", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, w2.Interfaces())
+	}))
+	handle("/v1/interfaces/reorder", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		var req api.ReorderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := w2.ReorderInterfaces(req.Interfaces); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, w2.Interfaces())
+	}))
+	handle("/v1/hooks", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, w2.Hooks())
+		case http.MethodPost:
+			var req api.HooksRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if strings.TrimSpace(req.Test) != "" {
+				res, err := w2.TestHook(req.Test)
+				if err != nil {
+					writeError(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				writeJSON(w, http.StatusOK, res)
+				return
+			}
+			if err := w2.UpdateHooks(req); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, w2.Hooks())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	handle("/v1/dns", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, w2.DNS())
+		case http.MethodPost:
+			var req api.DNSRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if err := w2.UpdateDNS(req); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, w2.DNS())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	handle("/v1/speedtest", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, w2.SpeedtestResults())
+		case http.MethodPost:
+			var req api.SpeedtestRequest
+			if r.Body != nil {
+				_ = json.NewDecoder(r.Body).Decode(&req)
+			}
+			res, err := w2.StartSpeedtest(req.Interface)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	handle("/v1/integrations", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, w2.Integrations())
+	}))
+	handle("/v1/integrations/homeassistant", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, w2.HomeAssistant())
+	}))
 }
 
 func handleSwitch(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {

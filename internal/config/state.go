@@ -22,6 +22,15 @@ type RuntimeState struct {
 	DataCap       *DataCapState        `json:"data_cap,omitempty"`
 	Thresholds    *ThresholdsState     `json:"thresholds,omitempty"`
 	Auth          *AuthState           `json:"auth,omitempty"`
+	Interfaces    []InterfaceConfig    `json:"interfaces,omitempty"`
+	Hooks         *HooksConfig         `json:"hooks,omitempty"`
+	DNS           *DNSState            `json:"dns,omitempty"`
+}
+
+// DNSState is the persisted automatic DNS failover policy.
+type DNSState struct {
+	Enabled    bool                `json:"enabled"`
+	Interfaces map[string][]string `json:"interfaces,omitempty"`
 }
 
 // UsageState is cumulative per-interface traffic since the last reset.
@@ -127,6 +136,25 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 	if st.Thresholds != nil {
 		cfg = ApplyThresholds(cfg, *st.Thresholds)
 	}
+	if len(st.Interfaces) > 0 {
+		cfg.Interfaces.Chain = append([]InterfaceConfig(nil), st.Interfaces...)
+		cfg.NormalizeInterfaces()
+	}
+	if st.Hooks != nil {
+		cfg.Hooks = *st.Hooks
+		cfg.NormalizeHooks()
+	}
+	if st.DNS != nil {
+		cfg.DNS.Enabled = st.DNS.Enabled
+		if len(st.DNS.Interfaces) > 0 {
+			for i := range cfg.Interfaces.Chain {
+				if servers, ok := st.DNS.Interfaces[cfg.Interfaces.Chain[i].Name]; ok {
+					cfg.Interfaces.Chain[i].DNS = append([]string(nil), servers...)
+				}
+			}
+			cfg.NormalizeInterfaces()
+		}
+	}
 	return cfg
 }
 
@@ -185,7 +213,28 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 			IntervalSeconds: cfg.EcoIntervalSeconds(),
 		},
 		Notifications: &n,
+		Interfaces:    append([]InterfaceConfig(nil), cfg.Chain()...),
+		Hooks:         hooksSnapshot(cfg.Hooks),
+		DNS:           dnsSnapshot(cfg),
 	}
+}
+
+func hooksSnapshot(h HooksConfig) *HooksConfig {
+	out := h
+	if h.Enabled != nil {
+		out.Enabled = BoolPtr(*h.Enabled)
+	}
+	return &out
+}
+
+func dnsSnapshot(cfg Config) *DNSState {
+	ifaces := map[string][]string{}
+	for _, iface := range cfg.Chain() {
+		if len(iface.DNS) > 0 {
+			ifaces[iface.Name] = append([]string(nil), iface.DNS...)
+		}
+	}
+	return &DNSState{Enabled: cfg.DNS.Enabled, Interfaces: ifaces}
 }
 
 // SaveState writes runtime overrides atomically with 0600 permissions.

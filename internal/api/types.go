@@ -28,6 +28,9 @@ type InterfaceStatus struct {
 	TXBytes          uint64        `json:"tx_bytes"`
 	TotalBytes       uint64        `json:"total_bytes"`
 	Cellular         bool          `json:"cellular,omitempty"`
+	Priority         int           `json:"priority,omitempty"`
+	Metric           int           `json:"metric,omitempty"`
+	DNS              []string      `json:"dns,omitempty"`
 }
 
 type LastSwitch struct {
@@ -58,6 +61,10 @@ type Status struct {
 	Thresholds          ThresholdsStatus    `json:"thresholds"`
 	FailoverTest        FailoverTestStatus  `json:"failover_test"`
 	Auth                AuthStatus          `json:"auth"`
+	Hooks               HooksStatus         `json:"hooks"`
+	DNS                 DNSStatus           `json:"dns"`
+	Speedtest           SpeedtestResponse   `json:"speedtest"`
+	Integrations        IntegrationsStatus  `json:"integrations"`
 }
 
 // UsageStatus is cumulative traffic since the last reset.
@@ -215,4 +222,141 @@ type Controller interface {
 	TestFailover(duration time.Duration) error
 	UpdateDataCap(DataCapRequest) error
 	UpdateThresholds(ThresholdsRequest) error
+}
+
+// Wave2Controller is implemented by the daemon and demo UI for v0.3 features.
+type Wave2Controller interface {
+	Interfaces() InterfacesResponse
+	ReorderInterfaces([]string) error
+	Hooks() HooksStatus
+	UpdateHooks(HooksRequest) error
+	TestHook(event string) (HookResult, error)
+	DNS() DNSStatus
+	UpdateDNS(DNSRequest) error
+	StartSpeedtest(iface string) (SpeedtestResult, error)
+	SpeedtestResults() SpeedtestResponse
+	PrometheusText() string
+	PrometheusEnabled() bool
+	HomeAssistant() HomeAssistantStatus
+	Integrations() IntegrationsStatus
+}
+
+type InterfacePriority struct {
+	Name     string  `json:"name"`
+	Priority int     `json:"priority"`
+	Role     string  `json:"role"`
+	State    string  `json:"state"`
+	Metric   int     `json:"metric"`
+	Latency  string  `json:"latency,omitempty"`
+	LossPct  float64 `json:"loss_pct"`
+	Active   bool    `json:"active"`
+}
+
+type InterfacesResponse struct {
+	Active     string              `json:"active"`
+	Mode       string              `json:"mode"`
+	Chain      []string            `json:"chain,omitempty"`
+	Interfaces []InterfacePriority `json:"interfaces"`
+}
+
+type ReorderRequest struct {
+	Interfaces []string `json:"interfaces"`
+}
+
+type HooksStatus struct {
+	Enabled    bool        `json:"enabled"`
+	OnFailover string      `json:"on_failover"`
+	OnFailback string      `json:"on_failback"`
+	OnDegraded string      `json:"on_degraded"`
+	OnSwitch   string      `json:"on_switch,omitempty"`
+	Timeout    string      `json:"timeout"`
+	Last       *HookResult `json:"last,omitempty"`
+}
+
+type HooksRequest struct {
+	Enabled    *bool   `json:"enabled"`
+	OnFailover *string `json:"on_failover"`
+	OnFailback *string `json:"on_failback"`
+	OnDegraded *string `json:"on_degraded"`
+	Timeout    *string `json:"timeout"`
+	Test       string  `json:"test,omitempty"`
+}
+
+type HookResult struct {
+	Event      string `json:"event"`
+	Command    string `json:"command,omitempty"`
+	ExitCode   int    `json:"exit_code"`
+	DurationMs int64  `json:"duration_ms"`
+	Output     string `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+}
+
+type DNSStatus struct {
+	Enabled    bool                `json:"enabled"`
+	Interfaces map[string][]string `json:"interfaces"`
+}
+
+type DNSRequest struct {
+	Enabled *bool               `json:"enabled"`
+	Set     map[string][]string `json:"set"`
+}
+
+type SpeedtestRequest struct {
+	Interface string `json:"interface"`
+}
+
+type SpeedtestResult struct {
+	Interface     string    `json:"interface"`
+	DownloadMbps  float64   `json:"download_mbps"`
+	UploadMbps    float64   `json:"upload_mbps"`
+	PingMs        float64   `json:"ping_ms"`
+	DownloadBytes int64     `json:"download_bytes"`
+	UploadBytes   int64     `json:"upload_bytes"`
+	DurationMs    int64     `json:"duration_ms"`
+	StartedAt     time.Time `json:"started_at,omitempty"`
+	FinishedAt    time.Time `json:"finished_at,omitempty"`
+	Running       bool      `json:"running,omitempty"`
+	Error         string    `json:"error,omitempty"`
+	Warning       string    `json:"warning,omitempty"`
+}
+
+type SpeedtestResponse struct {
+	Running bool                       `json:"running"`
+	Results map[string]SpeedtestResult `json:"results"`
+}
+
+type HomeAssistantInterface struct {
+	Name      string  `json:"name"`
+	Role      string  `json:"role"`
+	Priority  int     `json:"priority"`
+	State     string  `json:"state"`
+	LatencyMs float64 `json:"latency_ms"`
+	LossPct   float64 `json:"loss_pct"`
+	Active    bool    `json:"active"`
+	RXBytes   uint64  `json:"rx_bytes"`
+	TXBytes   uint64  `json:"tx_bytes"`
+}
+
+type HomeAssistantStatus struct {
+	Active             string                   `json:"active"`
+	Mode               string                   `json:"mode"`
+	ActiveRole         string                   `json:"active_role"`
+	CellularSaver      bool                     `json:"cellular_saver"`
+	DataCapEnabled     bool                     `json:"data_cap_enabled"`
+	DataCapReached     bool                     `json:"data_cap_reached"`
+	DataCapUsedPercent float64                  `json:"data_cap_used_percent"`
+	LastFailover       string                   `json:"last_failover,omitempty"`
+	LastFailoverFrom   string                   `json:"last_failover_from,omitempty"`
+	LastFailoverTo     string                   `json:"last_failover_to,omitempty"`
+	LastFailoverReason string                   `json:"last_failover_reason,omitempty"`
+	UptimeSeconds      float64                  `json:"uptime_seconds"`
+	Interfaces         []HomeAssistantInterface `json:"interfaces"`
+}
+
+type IntegrationsStatus struct {
+	PrometheusEnabled bool   `json:"prometheus_enabled"`
+	PrometheusURL     string `json:"prometheus_url"`
+	HomeAssistantURL  string `json:"homeassistant_url"`
+	HomeAssistantYAML string `json:"homeassistant_yaml,omitempty"`
 }

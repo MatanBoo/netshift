@@ -1,4 +1,4 @@
-const CACHE = "netshift-shell-v9";
+const CACHE = "netshift-shell-v11";
 const SHELL = [
   "/",
   "/index.html",
@@ -31,7 +31,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) {
     return;
   }
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/") || url.pathname === "/healthz") {
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/") || url.pathname === "/healthz" || url.pathname === "/metrics") {
     return;
   }
   if (event.request.method !== "GET") {

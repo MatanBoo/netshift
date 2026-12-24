@@ -41,6 +41,8 @@ type Config struct {
 	EcoStandby    bool                `yaml:"eco_standby"`
 	CellularSaver CellularSaverConfig `yaml:"cellular_saver"`
 	StateFile     string              `yaml:"state_file"`
+	DNS           DNSConfig           `yaml:"dns"`
+	Prometheus    PrometheusConfig    `yaml:"prometheus"`
 }
 
 // CellularSaverConfig is the user-facing Eco Standby / Cellular Saver policy.
@@ -53,13 +55,30 @@ type CellularSaverConfig struct {
 }
 
 type InterfacesConfig struct {
-	Primary InterfaceConfig `yaml:"primary"`
-	Backup  InterfaceConfig `yaml:"backup"`
+	Primary InterfaceConfig   `yaml:"primary"`
+	Backup  InterfaceConfig   `yaml:"backup"`
+	Chain   []InterfaceConfig `yaml:"chain,omitempty"`
 }
 
 type InterfaceConfig struct {
-	Name    string `yaml:"name"`
-	Gateway string `yaml:"gateway"`
+	Name    string   `yaml:"name"`
+	Gateway string   `yaml:"gateway"`
+	DNS     []string `yaml:"dns,omitempty"`
+}
+
+// DNSConfig controls automatic per-WAN DNS failover. Disabled by default so
+// existing resolvers stay untouched.
+type DNSConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+// PrometheusConfig toggles the /metrics scrape endpoint.
+type PrometheusConfig struct {
+	Enabled *bool `yaml:"enabled"`
+}
+
+func (p PrometheusConfig) IsEnabled() bool {
+	return p.Enabled == nil || *p.Enabled
 }
 
 type ProbesConfig struct {
@@ -109,8 +128,27 @@ type HistoryConfig struct {
 }
 
 type HooksConfig struct {
-	OnSwitch        string   `yaml:"on_switch"`
-	OnSwitchTimeout Duration `yaml:"on_switch_timeout"`
+	Enabled         *bool    `yaml:"enabled" json:"enabled,omitempty"`
+	OnSwitch        string   `yaml:"on_switch" json:"on_switch,omitempty"`
+	OnSwitchTimeout Duration `yaml:"on_switch_timeout" json:"on_switch_timeout,omitempty"`
+	OnFailover      string   `yaml:"on_failover" json:"on_failover,omitempty"`
+	OnFailback      string   `yaml:"on_failback" json:"on_failback,omitempty"`
+	OnDegraded      string   `yaml:"on_degraded" json:"on_degraded,omitempty"`
+	Timeout         Duration `yaml:"timeout" json:"timeout,omitempty"`
+}
+
+func (h HooksConfig) IsEnabled() bool {
+	return h.Enabled == nil || *h.Enabled
+}
+
+func (h HooksConfig) TimeoutDuration() time.Duration {
+	if h.Timeout.Duration() > 0 {
+		return h.Timeout.Duration()
+	}
+	if h.OnSwitchTimeout.Duration() > 0 {
+		return h.OnSwitchTimeout.Duration()
+	}
+	return 15 * time.Second
 }
 
 type LogConfig struct {
@@ -254,7 +292,12 @@ func Defaults() Config {
 			Path: DefaultHistoryPath,
 		},
 		Hooks: HooksConfig{
+			Enabled:         BoolPtr(true),
 			OnSwitchTimeout: Duration(10 * time.Second),
+			Timeout:         Duration(15 * time.Second),
+		},
+		Prometheus: PrometheusConfig{
+			Enabled: BoolPtr(true),
 		},
 		Notifications: defaultNotifications(),
 		Log: LogConfig{
@@ -272,11 +315,16 @@ func Defaults() Config {
 	}
 	cfg.Notifications.Normalize()
 	cfg.NormalizeCellularSaver()
+	cfg.NormalizeInterfaces()
+	cfg.NormalizeHooks()
 	return cfg
 }
 
 func Load(path string) (Config, error) {
 	cfg := Defaults()
+	// Defaults synthesize a chain from eth0/usb0. Clear it so a legacy
+	// primary+backup file can rebuild the chain from the names in YAML.
+	cfg.Interfaces.Chain = nil
 	// Leave master unset so an omitted notifications.enabled key can turn on
 	// automatically when a channel is already enabled in the file.
 	cfg.Notifications.Enabled = nil
@@ -297,6 +345,8 @@ func Load(path string) (Config, error) {
 		cfg.StateFile = DefaultStatePath
 	}
 	cfg.NormalizeCellularSaver()
+	cfg.NormalizeInterfaces()
+	cfg.NormalizeHooks()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -445,6 +495,10 @@ func (c Config) Validate() error {
 	if c.Hooks.OnSwitchTimeout.Duration() <= 0 {
 		errs = append(errs, "hooks.on_switch_timeout must be > 0")
 	}
+	if c.Hooks.Timeout.Duration() < 0 {
+		errs = append(errs, "hooks.timeout must be >= 0")
+	}
+	errs = append(errs, validateInterfaceChain(c)...)
 
 	switch strings.ToLower(c.Log.Level) {
 	case "debug", "info", "warn", "error":
@@ -470,7 +524,153 @@ func (c Config) HasMethod(name string) bool {
 }
 
 func (c Config) InterfaceNames() (primary, backup string) {
-	return c.Interfaces.Primary.Name, c.Interfaces.Backup.Name
+	chain := c.Chain()
+	if len(chain) == 0 {
+		return c.Interfaces.Primary.Name, c.Interfaces.Backup.Name
+	}
+	primary = chain[0].Name
+	backup = chain[len(chain)-1].Name
+	if c.Interfaces.Backup.Name != "" {
+		backup = c.Interfaces.Backup.Name
+		if len(chain) > 1 && !strings.EqualFold(c.Interfaces.Backup.Name, "auto") {
+			backup = chain[len(chain)-1].Name
+		}
+	}
+	return primary, backup
+}
+
+// Chain returns the ordered WAN list, synthesizing primary+backup when omitted.
+func (c Config) Chain() []InterfaceConfig {
+	if len(c.Interfaces.Chain) > 0 {
+		out := make([]InterfaceConfig, len(c.Interfaces.Chain))
+		copy(out, c.Interfaces.Chain)
+		return out
+	}
+	return []InterfaceConfig{c.Interfaces.Primary, c.Interfaces.Backup}
+}
+
+// ChainNames returns interface names in priority order.
+func (c Config) ChainNames() []string {
+	chain := c.Chain()
+	out := make([]string, 0, len(chain))
+	for _, iface := range chain {
+		name := strings.TrimSpace(iface.Name)
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// NormalizeInterfaces fills the priority chain from legacy primary/backup keys
+// and keeps those keys aligned with the first and last chain entries.
+func (c *Config) NormalizeInterfaces() {
+	if len(c.Interfaces.Chain) == 0 {
+		c.Interfaces.Chain = []InterfaceConfig{c.Interfaces.Primary, c.Interfaces.Backup}
+	}
+	cleaned := make([]InterfaceConfig, 0, len(c.Interfaces.Chain))
+	seen := map[string]bool{}
+	for _, iface := range c.Interfaces.Chain {
+		iface.Name = strings.TrimSpace(iface.Name)
+		iface.Gateway = strings.TrimSpace(iface.Gateway)
+		iface.DNS = uniqueNonEmpty(iface.DNS)
+		if iface.Name == "" {
+			continue
+		}
+		key := strings.ToLower(iface.Name)
+		if seen[key] && !strings.EqualFold(iface.Name, "auto") {
+			continue
+		}
+		seen[key] = true
+		cleaned = append(cleaned, iface)
+	}
+	if len(cleaned) == 0 {
+		cleaned = []InterfaceConfig{c.Interfaces.Primary, c.Interfaces.Backup}
+	}
+	c.Interfaces.Chain = cleaned
+	if len(cleaned) > 0 && strings.TrimSpace(c.Interfaces.Primary.Name) == "" {
+		c.Interfaces.Primary = cleaned[0]
+	}
+	if len(cleaned) > 0 {
+		c.Interfaces.Primary.Name = cleaned[0].Name
+		if cleaned[0].Gateway != "" {
+			c.Interfaces.Primary.Gateway = cleaned[0].Gateway
+		}
+		if len(cleaned[0].DNS) > 0 {
+			c.Interfaces.Primary.DNS = append([]string(nil), cleaned[0].DNS...)
+		}
+		last := cleaned[len(cleaned)-1]
+		if strings.TrimSpace(c.Interfaces.Backup.Name) == "" || !strings.EqualFold(c.Interfaces.Backup.Name, "auto") {
+			c.Interfaces.Backup.Name = last.Name
+		}
+		if last.Gateway != "" {
+			c.Interfaces.Backup.Gateway = last.Gateway
+		}
+		if len(last.DNS) > 0 {
+			c.Interfaces.Backup.DNS = append([]string(nil), last.DNS...)
+		}
+	}
+}
+
+func (c *Config) NormalizeHooks() {
+	if c.Hooks.Enabled == nil {
+		c.Hooks.Enabled = BoolPtr(true)
+	}
+	if c.Hooks.Timeout.Duration() <= 0 {
+		c.Hooks.Timeout = Duration(15 * time.Second)
+	}
+	if c.Hooks.OnSwitchTimeout.Duration() <= 0 {
+		c.Hooks.OnSwitchTimeout = Duration(10 * time.Second)
+	}
+}
+
+func validateInterfaceChain(c Config) []string {
+	var errs []string
+	chain := c.Chain()
+	if len(chain) < 2 {
+		errs = append(errs, "interfaces chain must contain at least two WANs")
+	}
+	seen := map[string]bool{}
+	for i, iface := range chain {
+		name := strings.TrimSpace(iface.Name)
+		if name == "" {
+			errs = append(errs, fmt.Sprintf("interfaces.chain[%d].name is required", i))
+			continue
+		}
+		if i == 0 && strings.EqualFold(name, "auto") {
+			errs = append(errs, "the highest-priority interface cannot be \"auto\"")
+		}
+		key := strings.ToLower(name)
+		if seen[key] && !strings.EqualFold(name, "auto") {
+			errs = append(errs, fmt.Sprintf("duplicate interface name %q", name))
+		}
+		seen[key] = true
+		if gw := strings.TrimSpace(iface.Gateway); gw != "" && net.ParseIP(gw) == nil {
+			errs = append(errs, fmt.Sprintf("interfaces.chain[%d].gateway must be an IP address", i))
+		}
+		for _, dns := range iface.DNS {
+			if net.ParseIP(strings.TrimSpace(dns)) == nil {
+				errs = append(errs, fmt.Sprintf("interfaces.chain[%d].dns entry %q must be an IP address", i, dns))
+			}
+		}
+	}
+	return errs
+}
+
+// InterfaceByName returns the chain entry for name, if present.
+func (c Config) InterfaceByName(name string) (InterfaceConfig, bool) {
+	for _, iface := range c.Chain() {
+		if iface.Name == name {
+			return iface, true
+		}
+	}
+	if c.Interfaces.Primary.Name == name {
+		return c.Interfaces.Primary, true
+	}
+	if c.Interfaces.Backup.Name == name {
+		return c.Interfaces.Backup, true
+	}
+	return InterfaceConfig{}, false
 }
 
 func validateNotifications(n NotificationsConfig) []string {

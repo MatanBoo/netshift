@@ -324,6 +324,65 @@ func TestLoadLegacyEcoStandbyFalse(t *testing.T) {
 	}
 }
 
+func TestLegacyPrimaryBackupStillLoads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+interfaces:
+  primary:
+    name: enp1s0
+    gateway: 192.168.1.1
+  backup:
+    name: usb0
+    gateway: 192.168.42.129
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Interfaces.Primary.Name != "enp1s0" || cfg.Interfaces.Backup.Name != "usb0" {
+		t.Fatalf("legacy names lost: %+v", cfg.Interfaces)
+	}
+	chain := cfg.ChainNames()
+	if len(chain) != 2 || chain[0] != "enp1s0" || chain[1] != "usb0" {
+		t.Fatalf("chain=%v", chain)
+	}
+}
+
+func TestLoadThreeWANChain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+interfaces:
+  primary:
+    name: eth0
+  backup:
+    name: usb0
+  chain:
+    - name: eth0
+      dns: [1.1.1.1]
+    - name: wlan0
+    - name: usb0
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := cfg.ChainNames()
+	if len(chain) != 3 || chain[1] != "wlan0" {
+		t.Fatalf("chain=%v", chain)
+	}
+	if cfg.Interfaces.Primary.Name != "eth0" || cfg.Interfaces.Backup.Name != "usb0" {
+		t.Fatalf("primary/backup not aligned: %+v", cfg.Interfaces)
+	}
+}
+
 func TestWriteStarterRefusesOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

@@ -1,0 +1,316 @@
+package web
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/MatanBoo/netshift/internal/api"
+)
+
+func (d *DemoController) demoRoleLocked(name string) string {
+	for i, n := range d.chain {
+		if n == name {
+			if i == 0 {
+				return "primary"
+			}
+			if i == len(d.chain)-1 {
+				return "backup"
+			}
+			return "standby"
+		}
+	}
+	return "standby"
+}
+
+func (d *DemoController) resolveDemoTargetLocked(target string) string {
+	switch strings.ToLower(strings.TrimSpace(target)) {
+	case "", "primary":
+		if len(d.chain) > 0 {
+			return d.chain[0]
+		}
+		return "eth0"
+	case "backup":
+		if len(d.chain) > 0 {
+			return d.chain[len(d.chain)-1]
+		}
+		return "usb0"
+	}
+	for _, name := range d.chain {
+		if name == target {
+			return name
+		}
+	}
+	return d.chain[0]
+}
+
+func (d *DemoController) demoInterfacesLocked() []api.InterfaceStatus {
+	byName := map[string]api.InterfaceStatus{
+		"eth0":  demoIface("eth0", d.demoRoleLocked("eth0"), "192.168.1.24", "192.168.1.1", d.primary, 1.2),
+		"wlan0": demoIface("wlan0", d.demoRoleLocked("wlan0"), "192.168.1.88", "192.168.1.1", d.wlan, 2.4),
+		"usb0":  demoIface("usb0", d.demoRoleLocked("usb0"), "192.168.42.18", "192.168.42.129", d.backup, 4.8),
+	}
+	out := make([]api.InterfaceStatus, 0, len(d.chain))
+	activeMetric := 100
+	standby := 0
+	for i, name := range d.chain {
+		st := byName[name]
+		st.Priority = i + 1
+		st.Role = d.demoRoleLocked(name)
+		st.DNS = append([]string(nil), d.dnsServers[name]...)
+		if name == d.active {
+			st.Metric = activeMetric
+		} else {
+			st.Metric = 500 + standby*100
+			standby++
+		}
+		switch name {
+		case "eth0":
+			st.RXBytes, st.TXBytes = d.primaryRX, d.primaryTX
+		case "wlan0":
+			st.RXBytes, st.TXBytes = d.wlanRX, d.wlanTX
+		case "usb0":
+			st.RXBytes, st.TXBytes = d.backupRX, d.backupTX
+			st.Cellular = true
+		}
+		st.TotalBytes = st.RXBytes + st.TXBytes
+		out = append(out, st)
+	}
+	return out
+}
+
+func (d *DemoController) Interfaces() api.InterfacesResponse {
+	st := d.Status()
+	out := api.InterfacesResponse{Active: st.Active, Mode: st.Mode}
+	for _, iface := range st.Interfaces {
+		out.Chain = append(out.Chain, iface.Name)
+		out.Interfaces = append(out.Interfaces, api.InterfacePriority{
+			Name: iface.Name, Priority: iface.Priority, Role: iface.Role, State: iface.State,
+			Metric: iface.Metric, Latency: iface.CurrentLatency, LossPct: iface.LossPct,
+			Active: iface.Name == st.Active,
+		})
+	}
+	return out
+}
+
+func (d *DemoController) ReorderInterfaces(names []string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(names) < 2 {
+		return fmt.Errorf("reorder requires at least two interfaces")
+	}
+	known := map[string]bool{}
+	for _, name := range d.chain {
+		known[name] = true
+	}
+	next := make([]string, 0, len(names))
+	seen := map[string]bool{}
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		if name == "" || seen[name] {
+			continue
+		}
+		if !known[name] {
+			return fmt.Errorf("unknown interface %q", name)
+		}
+		seen[name] = true
+		next = append(next, name)
+	}
+	if len(next) != len(d.chain) {
+		return fmt.Errorf("reorder must include every configured interface")
+	}
+	d.chain = next
+	return nil
+}
+
+func (d *DemoController) Hooks() api.HooksStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.hooks
+}
+
+func (d *DemoController) UpdateHooks(req api.HooksRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if req.Enabled != nil {
+		d.hooks.Enabled = *req.Enabled
+	}
+	if req.OnFailover != nil {
+		d.hooks.OnFailover = strings.TrimSpace(*req.OnFailover)
+	}
+	if req.OnFailback != nil {
+		d.hooks.OnFailback = strings.TrimSpace(*req.OnFailback)
+	}
+	if req.OnDegraded != nil {
+		d.hooks.OnDegraded = strings.TrimSpace(*req.OnDegraded)
+	}
+	if req.Timeout != nil {
+		d.hooks.Timeout = strings.TrimSpace(*req.Timeout)
+	}
+	return nil
+}
+
+func (d *DemoController) TestHook(event string) (api.HookResult, error) {
+	event = strings.ToLower(strings.TrimSpace(event))
+	if event == "" {
+		event = "failover"
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	res := api.HookResult{Event: event, Command: d.hooks.OnFailover, ExitCode: 0, DurationMs: 12, Output: "dry-run ok"}
+	d.hooks.Last = &res
+	return res, nil
+}
+
+func (d *DemoController) DNS() api.DNSStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := api.DNSStatus{Enabled: d.dnsEnabled, Interfaces: map[string][]string{}}
+	for name, servers := range d.dnsServers {
+		out.Interfaces[name] = append([]string(nil), servers...)
+	}
+	return out
+}
+
+func (d *DemoController) UpdateDNS(req api.DNSRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if req.Enabled != nil {
+		d.dnsEnabled = *req.Enabled
+	}
+	if d.dnsServers == nil {
+		d.dnsServers = map[string][]string{}
+	}
+	for name, servers := range req.Set {
+		d.dnsServers[name] = append([]string(nil), servers...)
+	}
+	return nil
+}
+
+func (d *DemoController) StartSpeedtest(iface string) (api.SpeedtestResult, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if iface == "" {
+		iface = d.active
+	}
+	found := false
+	for _, name := range d.chain {
+		if name == iface {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return api.SpeedtestResult{}, fmt.Errorf("unknown interface %q", iface)
+	}
+	now := time.Now().UTC()
+	res := api.SpeedtestResult{
+		Interface: iface, DownloadMbps: 86.4, UploadMbps: 22.1, PingMs: 18.2,
+		DownloadBytes: 12 << 20, UploadBytes: 4 << 20, DurationMs: 8200,
+		StartedAt: now.Add(-8 * time.Second), FinishedAt: now,
+	}
+	if iface == "usb0" {
+		res.DownloadMbps, res.UploadMbps, res.PingMs = 18.6, 7.4, 46.0
+		res.Warning = "cellular interface: speedtest is capped to a short transfer to limit data use"
+	}
+	if d.speed.Results == nil {
+		d.speed.Results = map[string]api.SpeedtestResult{}
+	}
+	d.speed.Results[iface] = res
+	return res, nil
+}
+
+func (d *DemoController) SpeedtestResults() api.SpeedtestResponse {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := api.SpeedtestResponse{Running: d.speed.Running, Results: map[string]api.SpeedtestResult{}}
+	for k, v := range d.speed.Results {
+		out.Results[k] = v
+	}
+	return out
+}
+
+func (d *DemoController) PrometheusText() string {
+	st := d.Status()
+	var b strings.Builder
+	b.WriteString("# HELP netshift_up 1 if the netshift daemon is running\n# TYPE netshift_up gauge\nnetshift_up 1\n")
+	fmt.Fprintf(&b, "# HELP netshift_failover_total Total automatic and manual WAN switches\n# TYPE netshift_failover_total counter\nnetshift_failover_total 2\n")
+	saver := 0
+	if st.EcoStandby {
+		saver = 1
+	}
+	fmt.Fprintf(&b, "# HELP netshift_cellular_saver_enabled 1 if Cellular Saver is enabled\n# TYPE netshift_cellular_saver_enabled gauge\nnetshift_cellular_saver_enabled %d\n", saver)
+	fmt.Fprintf(&b, "# HELP netshift_data_cap_used_bytes Cellular data-cap bytes used\n# TYPE netshift_data_cap_used_bytes gauge\nnetshift_data_cap_used_bytes %d\n", st.DataCap.UsedBytes)
+	fmt.Fprintf(&b, "# HELP netshift_data_cap_limit_bytes Cellular data-cap limit in bytes\n# TYPE netshift_data_cap_limit_bytes gauge\nnetshift_data_cap_limit_bytes %d\n", st.DataCap.LimitBytes)
+	for _, iface := range st.Interfaces {
+		up, active := 0, 0
+		if iface.LinkUp {
+			up = 1
+		}
+		if iface.Name == st.Active {
+			active = 1
+		}
+		fmt.Fprintf(&b, "netshift_interface_up{interface=%q} %d\n", iface.Name, up)
+		fmt.Fprintf(&b, "netshift_interface_active{interface=%q} %d\n", iface.Name, active)
+		fmt.Fprintf(&b, "netshift_interface_latency_ms{interface=%q} %g\n", iface.Name, iface.CurrentLatencyMs)
+		fmt.Fprintf(&b, "netshift_interface_packet_loss_percent{interface=%q} %g\n", iface.Name, iface.LossPct)
+		fmt.Fprintf(&b, "netshift_interface_rx_bytes_total{interface=%q} %d\n", iface.Name, iface.RXBytes)
+		fmt.Fprintf(&b, "netshift_interface_tx_bytes_total{interface=%q} %d\n", iface.Name, iface.TXBytes)
+	}
+	return b.String()
+}
+
+func (d *DemoController) PrometheusEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.prometheusOn
+}
+
+func (d *DemoController) HomeAssistant() api.HomeAssistantStatus {
+	st := d.Status()
+	out := api.HomeAssistantStatus{
+		Active: st.Active, Mode: st.Mode, ActiveRole: st.ActiveRole,
+		CellularSaver: st.EcoStandby, DataCapEnabled: st.DataCap.Enabled,
+		DataCapReached: st.DataCap.Reached, DataCapUsedPercent: st.DataCap.UsedPercent,
+		UptimeSeconds: st.UptimeSec,
+	}
+	if st.LastSwitch != nil {
+		out.LastFailover = st.LastSwitch.Time.UTC().Format(time.RFC3339)
+		out.LastFailoverFrom = st.LastSwitch.From
+		out.LastFailoverTo = st.LastSwitch.To
+		out.LastFailoverReason = st.LastSwitch.Reason
+	}
+	for _, iface := range st.Interfaces {
+		out.Interfaces = append(out.Interfaces, api.HomeAssistantInterface{
+			Name: iface.Name, Role: iface.Role, Priority: iface.Priority, State: iface.State,
+			LatencyMs: iface.CurrentLatencyMs, LossPct: iface.LossPct, Active: iface.Name == st.Active,
+			RXBytes: iface.RXBytes, TXBytes: iface.TXBytes,
+		})
+	}
+	return out
+}
+
+func (d *DemoController) Integrations() api.IntegrationsStatus {
+	base := "http://127.0.0.1:8080"
+	return api.IntegrationsStatus{
+		PrometheusEnabled: d.prometheusOn,
+		PrometheusURL:     base + "/metrics",
+		HomeAssistantURL:  base + "/api/v1/integrations/homeassistant",
+		HomeAssistantYAML: `sensor:
+  - platform: rest
+    name: netshift
+    resource: http://127.0.0.1:8080/api/v1/integrations/homeassistant
+    value_template: "{{ value_json.active }}"
+    json_attributes:
+      - mode
+      - active_role
+      - cellular_saver
+      - data_cap_enabled
+      - data_cap_reached
+      - data_cap_used_percent
+      - last_failover
+      - interfaces
+    scan_interval: 15
+`,
+	}
+}

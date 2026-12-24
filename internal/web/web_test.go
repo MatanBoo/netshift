@@ -474,10 +474,10 @@ func TestNotificationsAPIMaskingUpdateAndAuth(t *testing.T) {
 func TestDemoControllerHasDualWANAndHistory(t *testing.T) {
 	d := NewDemoController()
 	st := d.Status()
-	if len(st.Interfaces) != 2 {
+	if len(st.Interfaces) != 3 {
 		t.Fatalf("ifaces=%d", len(st.Interfaces))
 	}
-	if len(st.Interfaces[0].Samples) < 10 || len(st.Interfaces[1].Samples) < 10 {
+	if len(st.Interfaces[0].Samples) < 10 || len(st.Interfaces[1].Samples) < 10 || len(st.Interfaces[2].Samples) < 10 {
 		t.Fatal("expected sparkline samples")
 	}
 	events, ok := d.History(20).([]interface{})
@@ -487,5 +487,52 @@ func TestDemoControllerHasDualWANAndHistory(t *testing.T) {
 	b, _ := json.Marshal(raw)
 	if !bytes.Contains(b, []byte("eth0 link down")) {
 		t.Fatalf("history=%s", b)
+	}
+}
+
+func TestWave2DemoAPIAndMetrics(t *testing.T) {
+	ctrl := NewDemoController()
+	srv := httptest.NewServer(Handler(ctrl, config.WebConfig{}))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !bytes.Contains(body, []byte("netshift_up")) {
+		t.Fatalf("metrics status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, err = http.Get(srv.URL + "/api/v1/interfaces")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ifaces api.InterfacesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&ifaces); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(ifaces.Interfaces) != 3 {
+		t.Fatalf("interfaces=%d", len(ifaces.Interfaces))
+	}
+
+	resp, err = http.Post(srv.URL+"/api/v1/interfaces/reorder", "application/json", bytes.NewReader([]byte(`{"interfaces":["wlan0","eth0","usb0"]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("reorder status=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(srv.URL + "/api/v1/integrations/homeassistant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("homeassistant status=%d", resp.StatusCode)
 	}
 }

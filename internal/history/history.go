@@ -20,14 +20,26 @@ type Metrics struct {
 	HasGateway bool    `json:"has_gateway"`
 }
 
+type HookRecord struct {
+	Event      string `json:"event,omitempty"`
+	Command    string `json:"command,omitempty"`
+	ExitCode   int    `json:"exit_code"`
+	DurationMs int64  `json:"duration_ms"`
+	Output     string `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+}
+
 type Event struct {
-	Time    time.Time `json:"time"`
-	From    string    `json:"from"`
-	To      string    `json:"to"`
-	Reason  string    `json:"reason"`
-	Mode    string    `json:"mode"`
-	Primary Metrics   `json:"primary"`
-	Backup  Metrics   `json:"backup"`
+	Time       time.Time         `json:"time"`
+	From       string            `json:"from"`
+	To         string            `json:"to"`
+	Reason     string            `json:"reason"`
+	Mode       string            `json:"mode"`
+	Primary    Metrics           `json:"primary"`
+	Backup     Metrics           `json:"backup"`
+	Interfaces map[string]Metrics `json:"interfaces,omitempty"`
+	Hook       *HookRecord       `json:"hook,omitempty"`
 }
 
 // Log is a concurrency-safe ring buffer with optional JSONL persistence.
