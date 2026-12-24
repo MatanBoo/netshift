@@ -6,6 +6,7 @@ const state = {
   theme: localStorage.getItem("netshift.theme") || "system",
   notifications: null,
   notifyLoaded: false,
+  saverDirty: false,
 };
 
 const els = {
@@ -17,8 +18,14 @@ const els = {
   grid: document.getElementById("wan-grid"),
   history: document.getElementById("history"),
   autoDHCP: document.getElementById("auto-dhcp"),
-  ecoStandby: document.getElementById("eco-standby"),
-  ecoCaption: document.getElementById("eco-standby-caption"),
+  saverExpand: document.getElementById("saver-expand"),
+  saverBody: document.getElementById("saver-body"),
+  saverPill: document.getElementById("saver-pill"),
+  saverEnabled: document.getElementById("saver-enabled"),
+  saverIfaces: document.getElementById("saver-ifaces"),
+  saverInterval: document.getElementById("saver-interval"),
+  saverApply: document.getElementById("saver-apply"),
+  saverStatus: document.getElementById("saver-status"),
   toast: document.getElementById("toast"),
   login: document.getElementById("login"),
   loginForm: document.getElementById("login-form"),
@@ -207,13 +214,7 @@ function render(snapshot) {
   if (els.autoDHCP && document.activeElement !== els.autoDHCP) {
     els.autoDHCP.checked = !!st.auto_dhcp;
   }
-  if (els.ecoStandby && document.activeElement !== els.ecoStandby) {
-    els.ecoStandby.checked = !!st.eco_standby;
-  }
-  if (els.ecoCaption) {
-    const cadence = st.backup_probe_interval ? " Current backup cadence: " + st.backup_probe_interval + "." : "";
-    els.ecoCaption.textContent = "Slows backup checks to every 30s while primary is healthy to save cellular battery and data." + cadence;
-  }
+  renderSaver(st);
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active)).join("");
   renderHistory(snapshot.history || []);
 }
@@ -600,25 +601,110 @@ if (els.autoDHCP) {
   });
 }
 
-if (els.ecoStandby) {
-  els.ecoStandby.addEventListener("change", async () => {
-    const enabled = els.ecoStandby.checked;
-    els.ecoStandby.disabled = true;
-    try {
-      await api("/api/v1/eco-standby", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled }),
-      });
-      toast(enabled ? "Eco Standby enabled" : "Eco Standby disabled");
-      await refresh();
-    } catch (err) {
-      els.ecoStandby.checked = !enabled;
-      if (err.message !== "auth") toast(err.message);
-    } finally {
-      els.ecoStandby.disabled = false;
-    }
+function saverConfig(st) {
+  const saver = (st && st.cellular_saver) || {};
+  const interfaces = Array.isArray(saver.interfaces) && saver.interfaces.length
+    ? saver.interfaces
+    : [st.backup_interface || ((st.interfaces || []).find((iface) => iface.role === "backup") || {}).name].filter(Boolean);
+  return {
+    enabled: saver.enabled != null ? !!saver.enabled : !!st.eco_standby,
+    interfaces,
+    interval: Number(saver.interval_seconds) || 30,
+  };
+}
+
+function selectedSaverIfaces() {
+  return Array.from(document.querySelectorAll("#saver-ifaces input[type=checkbox]:checked")).map((box) => box.value);
+}
+
+function renderSaver(st) {
+  const cfg = saverConfig(st || {});
+  if (els.saverPill) {
+    els.saverPill.textContent = cfg.enabled ? "On" : "Off";
+    els.saverPill.className = "pill " + (cfg.enabled ? "pill-active" : "pill-standby");
+  }
+  if (state.saverDirty) return;
+  if (els.saverEnabled && document.activeElement !== els.saverEnabled) {
+    els.saverEnabled.checked = cfg.enabled;
+  }
+  if (els.saverInterval && document.activeElement !== els.saverInterval) {
+    els.saverInterval.value = String(cfg.interval);
+  }
+  if (!els.saverIfaces) return;
+  const names = [];
+  (st.interfaces || []).forEach((iface) => {
+    if (iface && iface.name && !names.includes(iface.name)) names.push(iface.name);
   });
+  cfg.interfaces.forEach((name) => {
+    if (name && !names.includes(name)) names.push(name);
+  });
+  const selected = new Set(cfg.interfaces);
+  const active = st.active || "";
+  els.saverIfaces.innerHTML = names.map((name) => {
+    const checked = selected.has(name) ? " checked" : "";
+    const note = name === active ? " · active" : "";
+    return `<label class="iface-pick"><input type="checkbox" value="${name}"${checked}> ${name}${note}</label>`;
+  }).join("");
+}
+
+function saverStatus(ok, msg) {
+  if (!els.saverStatus) return;
+  els.saverStatus.hidden = !msg;
+  els.saverStatus.textContent = msg || "";
+  els.saverStatus.className = "channel-status " + (ok ? "ok" : "bad");
+}
+
+function bindSaver() {
+  if (!els.saverExpand || !els.saverBody) return;
+  els.saverExpand.addEventListener("click", () => {
+    const open = els.saverBody.hidden;
+    els.saverBody.hidden = !open;
+    els.saverExpand.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  const markDirty = () => { state.saverDirty = true; };
+  [els.saverEnabled, els.saverInterval].forEach((el) => {
+    if (el) el.addEventListener("change", markDirty);
+  });
+  if (els.saverIfaces) {
+    els.saverIfaces.addEventListener("change", markDirty);
+  }
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (els.saverInterval) els.saverInterval.value = btn.dataset.preset;
+      state.saverDirty = true;
+    });
+  });
+  if (els.saverApply) {
+    els.saverApply.addEventListener("click", async () => {
+      const interval = Number(els.saverInterval && els.saverInterval.value);
+      if (!Number.isInteger(interval) || interval < 5 || interval > 300) {
+        saverStatus(false, "Interval must be a whole number from 5 to 300 seconds");
+        return;
+      }
+      els.saverApply.disabled = true;
+      try {
+        const st = await api("/api/v1/eco-standby", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: !!(els.saverEnabled && els.saverEnabled.checked),
+            interfaces: selectedSaverIfaces(),
+            interval_seconds: interval,
+          }),
+        });
+        state.saverDirty = false;
+        renderSaver(st);
+        saverStatus(true, "Cellular Saver settings saved");
+        toast("Cellular Saver settings saved");
+        await refresh();
+      } catch (err) {
+        saverStatus(false, err.message);
+        if (err.message !== "auth") toast(err.message);
+      } finally {
+        els.saverApply.disabled = false;
+      }
+    });
+  }
 }
 
 els.loginForm.addEventListener("submit", async (ev) => {
@@ -642,6 +728,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
 
 applyTheme();
 bindNotifications();
+bindSaver();
 startSSE();
 loadNotifications();
 

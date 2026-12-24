@@ -38,7 +38,17 @@ type Config struct {
 	AutoDHCP      bool                `yaml:"auto_dhcp"`
 	AutoDetectUSB bool                `yaml:"auto_detect_usb"`
 	EcoStandby    bool                `yaml:"eco_standby"`
+	CellularSaver CellularSaverConfig `yaml:"cellular_saver"`
 	StateFile     string              `yaml:"state_file"`
+}
+
+// CellularSaverConfig is the user-facing Eco Standby / Cellular Saver policy.
+// Enabled is a pointer so an omitted YAML key can follow the legacy
+// eco_standby bool, while an explicit false stays off.
+type CellularSaverConfig struct {
+	Enabled         *bool    `yaml:"enabled" json:"enabled,omitempty"`
+	Interfaces      []string `yaml:"interfaces" json:"interfaces"`
+	IntervalSeconds int      `yaml:"interval_seconds" json:"interval_seconds"`
 }
 
 type InterfacesConfig struct {
@@ -252,9 +262,15 @@ func Defaults() Config {
 		AutoDHCP:      true,
 		AutoDetectUSB: true,
 		EcoStandby:    true,
-		StateFile:     DefaultStatePath,
+		CellularSaver: CellularSaverConfig{
+			Enabled:         BoolPtr(true),
+			Interfaces:      []string{},
+			IntervalSeconds: 30,
+		},
+		StateFile: DefaultStatePath,
 	}
 	cfg.Notifications.Normalize()
+	cfg.NormalizeCellularSaver()
 	return cfg
 }
 
@@ -263,6 +279,9 @@ func Load(path string) (Config, error) {
 	// Leave master unset so an omitted notifications.enabled key can turn on
 	// automatically when a channel is already enabled in the file.
 	cfg.Notifications.Enabled = nil
+	// Leave nested enabled unset so an omitted cellular_saver.enabled key
+	// follows the legacy eco_standby bool.
+	cfg.CellularSaver.Enabled = nil
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -276,9 +295,7 @@ func Load(path string) (Config, error) {
 	if strings.TrimSpace(cfg.StateFile) == "" {
 		cfg.StateFile = DefaultStatePath
 	}
-	if cfg.Probes.StandbyProbeInterval.Duration() <= 0 {
-		cfg.Probes.StandbyProbeInterval = Duration(30 * time.Second)
-	}
+	cfg.NormalizeCellularSaver()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -331,6 +348,9 @@ func (c Config) Validate() error {
 	}
 	if c.Probes.StandbyProbeInterval.Duration() <= 0 {
 		errs = append(errs, "probes.standby_probe_interval must be > 0")
+	}
+	if c.CellularSaver.IntervalSeconds < 5 || c.CellularSaver.IntervalSeconds > 300 {
+		errs = append(errs, "cellular_saver.interval_seconds must be between 5 and 300")
 	}
 	if c.Probes.StandbyProbeInterval.Duration() > 0 && c.Probes.StandbyProbeInterval.Duration() < c.Probes.Interval.Duration() {
 		errs = append(errs, "probes.standby_probe_interval must be >= probes.interval")
@@ -529,4 +549,63 @@ func (c Config) BackupIsAuto() bool {
 // by a detected USB tethering netdev.
 func (c Config) USBDetectEnabled() bool {
 	return c.BackupIsAuto() || c.AutoDetectUSB
+}
+
+// NormalizeCellularSaver fills omitted Cellular Saver defaults and keeps the
+// legacy eco_standby bool aligned with cellular_saver.enabled.
+func (c *Config) NormalizeCellularSaver() {
+	if c.CellularSaver.Enabled != nil {
+		c.EcoStandby = *c.CellularSaver.Enabled
+	}
+	c.CellularSaver.Enabled = BoolPtr(c.EcoStandby)
+	if c.CellularSaver.Interfaces == nil {
+		c.CellularSaver.Interfaces = []string{}
+	}
+	c.CellularSaver.Interfaces = uniqueNonEmpty(c.CellularSaver.Interfaces)
+	if c.CellularSaver.IntervalSeconds <= 0 {
+		secs := int(c.Probes.StandbyProbeInterval.Duration() / time.Second)
+		if secs <= 0 {
+			secs = 30
+		}
+		c.CellularSaver.IntervalSeconds = secs
+	}
+	c.Probes.StandbyProbeInterval = Duration(time.Duration(c.CellularSaver.IntervalSeconds) * time.Second)
+}
+
+// EcoInterval is the slow probe cadence used by Cellular Saver.
+// The duration field wins so sub-second test intervals stay intact.
+func (c Config) EcoInterval() time.Duration {
+	if c.Probes.StandbyProbeInterval.Duration() > 0 {
+		return c.Probes.StandbyProbeInterval.Duration()
+	}
+	if c.CellularSaver.IntervalSeconds > 0 {
+		return time.Duration(c.CellularSaver.IntervalSeconds) * time.Second
+	}
+	return 30 * time.Second
+}
+
+// EcoIntervalSeconds reports the slow cadence in whole seconds.
+func (c Config) EcoIntervalSeconds() int {
+	secs := int(c.EcoInterval() / time.Second)
+	if secs < 1 {
+		if c.CellularSaver.IntervalSeconds > 0 {
+			return c.CellularSaver.IntervalSeconds
+		}
+		return 1
+	}
+	return secs
+}
+
+func uniqueNonEmpty(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		name := strings.TrimSpace(raw)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // RuntimeState is the on-disk overlay written when the Web UI or API changes
@@ -15,7 +16,16 @@ import (
 type RuntimeState struct {
 	AutoDHCP      *bool                `json:"auto_dhcp,omitempty"`
 	EcoStandby    *bool                `json:"eco_standby,omitempty"`
+	CellularSaver *CellularSaverState  `json:"cellular_saver,omitempty"`
 	Notifications *NotificationsConfig `json:"notifications,omitempty"`
+}
+
+// CellularSaverState is the persisted Cellular Saver policy, including secrets-free
+// settings that must survive a daemon restart.
+type CellularSaverState struct {
+	Enabled         bool     `json:"enabled"`
+	Interfaces      []string `json:"interfaces"`
+	IntervalSeconds int      `json:"interval_seconds"`
 }
 
 // LoadState reads runtime overrides from path. A missing file or missing
@@ -53,8 +63,19 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 	if st.AutoDHCP != nil {
 		cfg.AutoDHCP = *st.AutoDHCP
 	}
-	if st.EcoStandby != nil {
+	if st.CellularSaver != nil {
+		cfg.EcoStandby = st.CellularSaver.Enabled
+		cfg.CellularSaver.Enabled = BoolPtr(st.CellularSaver.Enabled)
+		if st.CellularSaver.Interfaces != nil {
+			cfg.CellularSaver.Interfaces = append([]string(nil), st.CellularSaver.Interfaces...)
+		}
+		if st.CellularSaver.IntervalSeconds > 0 {
+			cfg.CellularSaver.IntervalSeconds = st.CellularSaver.IntervalSeconds
+			cfg.Probes.StandbyProbeInterval = Duration(time.Duration(st.CellularSaver.IntervalSeconds) * time.Second)
+		}
+	} else if st.EcoStandby != nil {
 		cfg.EcoStandby = *st.EcoStandby
+		cfg.CellularSaver.Enabled = BoolPtr(*st.EcoStandby)
 	}
 	if st.Notifications != nil {
 		cfg.Notifications = st.Notifications.Clone()
@@ -76,9 +97,15 @@ func OverlayStateFile(cfg Config) (Config, error) {
 func RuntimeStateFromConfig(cfg Config) RuntimeState {
 	n := cfg.Notifications.Clone()
 	n.Normalize()
+	ifaces := append([]string(nil), cfg.CellularSaver.Interfaces...)
 	return RuntimeState{
-		AutoDHCP:      BoolPtr(cfg.AutoDHCP),
-		EcoStandby:    BoolPtr(cfg.EcoStandby),
+		AutoDHCP:   BoolPtr(cfg.AutoDHCP),
+		EcoStandby: BoolPtr(cfg.EcoStandby),
+		CellularSaver: &CellularSaverState{
+			Enabled:         cfg.EcoStandby,
+			Interfaces:      ifaces,
+			IntervalSeconds: cfg.EcoIntervalSeconds(),
+		},
 		Notifications: &n,
 	}
 }

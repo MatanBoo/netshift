@@ -90,11 +90,11 @@ func NewMux(ctrl Controller) http.Handler {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Enabled == nil {
-			writeError(w, http.StatusBadRequest, "enabled is required")
+		if !req.HasUpdate() {
+			writeError(w, http.StatusBadRequest, "enabled, interfaces, or interval_seconds is required")
 			return
 		}
-		if err := ctrl.SetEcoStandby(*req.Enabled); err != nil {
+		if err := ctrl.UpdateEcoStandby(req); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

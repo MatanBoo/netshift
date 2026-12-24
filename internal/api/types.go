@@ -35,19 +35,27 @@ type LastSwitch struct {
 }
 
 type Status struct {
-	Mode                string            `json:"mode"`
-	Active              string            `json:"active"`
-	ActiveRole          string            `json:"active_role"`
-	Uptime              string            `json:"uptime"`
-	UptimeSec           float64           `json:"uptime_seconds"`
-	LastSwitch          *LastSwitch       `json:"last_switch,omitempty"`
-	Interfaces          []InterfaceStatus `json:"interfaces"`
-	WebListen           string            `json:"web_listen,omitempty"`
-	WebAuth             bool              `json:"web_auth,omitempty"`
-	AutoDHCP            bool              `json:"auto_dhcp"`
-	BackupInterface     string            `json:"backup_interface,omitempty"`
-	EcoStandby          bool              `json:"eco_standby"`
-	BackupProbeInterval string            `json:"backup_probe_interval,omitempty"`
+	Mode                string              `json:"mode"`
+	Active              string              `json:"active"`
+	ActiveRole          string              `json:"active_role"`
+	Uptime              string              `json:"uptime"`
+	UptimeSec           float64             `json:"uptime_seconds"`
+	LastSwitch          *LastSwitch         `json:"last_switch,omitempty"`
+	Interfaces          []InterfaceStatus   `json:"interfaces"`
+	WebListen           string              `json:"web_listen,omitempty"`
+	WebAuth             bool                `json:"web_auth,omitempty"`
+	AutoDHCP            bool                `json:"auto_dhcp"`
+	BackupInterface     string              `json:"backup_interface,omitempty"`
+	EcoStandby          bool                `json:"eco_standby"`
+	CellularSaver       CellularSaverStatus `json:"cellular_saver"`
+	BackupProbeInterval string              `json:"backup_probe_interval,omitempty"`
+}
+
+// CellularSaverStatus is the live Cellular Saver policy exposed to the UI.
+type CellularSaverStatus struct {
+	Enabled         bool     `json:"enabled"`
+	Interfaces      []string `json:"interfaces"`
+	IntervalSeconds int      `json:"interval_seconds"`
 }
 
 type SwitchRequest struct {
@@ -59,7 +67,14 @@ type AutoDHCPRequest struct {
 }
 
 type EcoStandbyRequest struct {
-	Enabled *bool `json:"enabled"`
+	Enabled         *bool     `json:"enabled"`
+	Interfaces      *[]string `json:"interfaces"`
+	IntervalSeconds *int      `json:"interval_seconds"`
+}
+
+// HasUpdate reports whether the request changes at least one Cellular Saver field.
+func (r EcoStandbyRequest) HasUpdate() bool {
+	return r.Enabled != nil || r.Interfaces != nil || r.IntervalSeconds != nil
 }
 
 type HistoryResponse struct {
@@ -76,6 +91,6 @@ type Controller interface {
 	Switch(target string) error
 	Auto() error
 	SetAutoDHCP(enabled bool) error
-	SetEcoStandby(enabled bool) error
+	UpdateEcoStandby(EcoStandbyRequest) error
 	History(limit int) any
 }

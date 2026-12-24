@@ -68,15 +68,47 @@
       </label>
     </section>
 
-    <section class="card autodhc">
-      <div class="autodhc-copy">
-        <h2>Eco Standby</h2>
-        <p id="eco-standby-caption">Slows backup checks to every 30s while primary is healthy to save cellular battery and data.</p>
+    <section class="card saver" id="saver-card">
+      <div class="saver-head">
+        <button class="saver-expand" id="saver-expand" type="button" aria-expanded="false" aria-controls="saver-body">
+          <span class="chevron" aria-hidden="true">›</span>
+          <span class="saver-title">
+            <h2>Cellular Saver <span class="muted">(Eco Standby)</span></h2>
+            <span class="muted">Slow selected standby links to save battery and data</span>
+          </span>
+        </button>
+        <span id="saver-pill" class="pill pill-active">On</span>
       </div>
-      <label class="switch">
-        <input id="eco-standby" type="checkbox" role="switch" aria-label="Eco Standby">
-        <span class="switch-ui" aria-hidden="true"></span>
-      </label>
+      <div id="saver-body" class="saver-body" hidden>
+        <div class="saver-row">
+          <div>
+            <strong>Cellular Saver</strong>
+            <p class="muted">On by default. Selected standby links probe slowly while the active link is healthy.</p>
+          </div>
+          <label class="switch">
+            <input id="saver-enabled" type="checkbox" role="switch" aria-label="Cellular Saver" checked>
+            <span class="switch-ui" aria-hidden="true"></span>
+          </label>
+        </div>
+        <p class="muted saver-note">The active link always probes at full speed. If it drops or degrades, every selected link immediately returns to fast probing.</p>
+        <div>
+          <div class="saver-label">Interfaces</div>
+          <div id="saver-ifaces" class="iface-picks"></div>
+        </div>
+        <label class="saver-field">Probe interval (seconds)
+          <input id="saver-interval" type="number" min="5" max="300" step="1" value="30">
+        </label>
+        <div class="presets" role="group" aria-label="Interval presets">
+          <button class="btn" type="button" data-preset="10">10s</button>
+          <button class="btn" type="button" data-preset="30">30s</button>
+          <button class="btn" type="button" data-preset="60">60s</button>
+          <button class="btn" type="button" data-preset="120">120s</button>
+        </div>
+        <div class="channel-actions">
+          <button class="btn btn-primary" id="saver-apply" type="button">Apply</button>
+        </div>
+        <p id="saver-status" class="channel-status" hidden></p>
+      </div>
     </section>
 
     <section class="wan-grid" id="wan-grid" aria-live="polite"></section>

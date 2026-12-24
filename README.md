@@ -101,11 +101,13 @@ Default path: `/etc/netshift/config.yaml`. See [`packaging/config.yaml`](packagi
 | `interfaces.*.gateway` | empty | Optional static IPv4 gateway; empty means auto-detect |
 | `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
 | `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
-| `eco_standby` | `true` | Probe backup slowly while primary is healthy |
+| `eco_standby` | `true` | Cellular Saver master switch |
+| `cellular_saver.interfaces` | empty (backup) | Standby interfaces Cellular Saver may slow down |
+| `cellular_saver.interval_seconds` | `30` | Slow probe cadence in seconds (`5`–`300`) |
 | `state_file` | `/var/lib/netshift/state.json` | Runtime UI/API overrides that survive restarts |
 | `probes.targets` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Probe IPs (hostnames are rejected) |
 | `probes.interval` | `2s` | Time between probe rounds |
-| `probes.standby_probe_interval` | `30s` | Backup probe cadence while Eco Standby is active |
+| `probes.standby_probe_interval` | `30s` | Same slow cadence as `cellular_saver.interval_seconds` |
 | `probes.timeout` | `1s` | Per-round timeout |
 | `probes.methods` | `tcp`, `icmp` | Probe methods; no `ping` shell-outs |
 | `probes.tcp_ports` | `443`, `53` | TCP ports tried in order |
@@ -188,17 +190,13 @@ If the backup interface already has an IPv4 address and default route, Auto-DHCP
 
 The systemd service runs as `netshift`, so `/etc/netshift/config.yaml` is usually read-only. Toggling Auto-DHCP, Eco Standby, or notifications from the UI still updates the running daemon and writes `/var/lib/netshift/state.json` (`0600`). On the next start, those runtime overrides are loaded after `config.yaml`. Delete `state.json` to fall back to the YAML file.
 
-## Eco Standby
+## Cellular Saver (Eco Standby)
 
-USB-tethered phones keep their cellular radio awake when the backup link is probed every 2 seconds. With `eco_standby: true` (the default), netshift probes the backup WAN every `probes.standby_probe_interval` (`30s`) while primary is active, last probe succeeded, loss is 0%, and latency is normal.
+USB-tethered phones keep their cellular radio awake when a standby link is probed every 2 seconds. Cellular Saver is **on by default**. While the active WAN is healthy, selected standby interfaces are probed every `cellular_saver.interval_seconds` (`30` by default, `5`–`300`). An empty interface list means the backup WAN.
 
-Backup checks return to `probes.interval` immediately when:
+The active link always stays on `probes.interval`. The moment that active link drops or degrades, selected interfaces immediately return to full-speed probing. The health window expands to cover the slower cadence so the UI does not mark a healthy standby link as stale or degraded.
 
-- primary has any probe failure, packet loss, high latency, or link/IP/gateway loss
-- backup becomes the active WAN
-- Eco Standby is turned off
-
-The backup health window expands to cover the slower cadence so the UI does not mark a healthy standby link as stale or degraded. Toggle the feature from the dashboard **Eco Standby** switch or `POST /api/v1/eco-standby`.
+Configure it in `config.yaml` or from the collapsible **Cellular Saver** section in the dashboard. `POST /api/v1/eco-standby` accepts `enabled`, `interfaces`, and `interval_seconds`, including the older `{"enabled":true}` body.
 
 ## Web UI and mobile PWA
 
@@ -208,7 +206,7 @@ The dashboard is served by the daemon itself. After `netshift` is running:
 sudo netshift status          # prints the Web UI listen address when enabled
 ```
 
-Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, and **Auto-DHCP** plus **Eco Standby** toggles. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
+Open `http://127.0.0.1:8080` on the server. The page shows the active WAN, Auto / Manual Override, daemon uptime, per-interface health, live latency sparklines, failover history, an **Auto-DHCP** toggle, and a collapsible **Cellular Saver** section. Status pills cover Healthy, Degraded, Down, Active, and Standby. Dark and light mode follow the system theme, with a manual toggle.
 
 Live updates use Server-Sent Events at `/api/v1/events`. If the stream drops, the UI falls back to polling.
 
@@ -299,10 +297,10 @@ Unix-socket control endpoints speak JSON.
 - `POST /v1/switch` body `{"target":"primary"}` (`backup` or an interface name also work)
 - `POST /v1/auto`
 - `POST /v1/auto-dhcp` body `{"enabled":true}`
-- `POST /v1/eco-standby` body `{"enabled":true}`
+- `POST /v1/eco-standby` body `{"enabled":true,"interfaces":["usb0"],"interval_seconds":30}`
 - `GET /v1/history?limit=20`
 
-The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE. `GET /api/v1/status` includes `eco_standby` and `backup_probe_interval`.
+The Web UI uses the same operations under `/api/v1/`, plus `GET /api/v1/events` for SSE. `GET /api/v1/status` includes `eco_standby`, `cellular_saver`, and `backup_probe_interval`.
 
 Example:
 

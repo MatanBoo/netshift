@@ -38,10 +38,19 @@ func (f *fakeCtrl) SetAutoDHCP(enabled bool) error {
 	f.status.AutoDHCP = enabled
 	return f.err
 }
-func (f *fakeCtrl) SetEcoStandby(enabled bool) error {
-	f.ecoStandby = &enabled
-	f.status.EcoStandby = enabled
-	if enabled {
+func (f *fakeCtrl) UpdateEcoStandby(req EcoStandbyRequest) error {
+	if req.Enabled != nil {
+		f.ecoStandby = req.Enabled
+		f.status.EcoStandby = *req.Enabled
+		f.status.CellularSaver.Enabled = *req.Enabled
+	}
+	if req.Interfaces != nil {
+		f.status.CellularSaver.Interfaces = append([]string(nil), (*req.Interfaces)...)
+	}
+	if req.IntervalSeconds != nil {
+		f.status.CellularSaver.IntervalSeconds = *req.IntervalSeconds
+	}
+	if f.status.EcoStandby {
 		f.status.BackupProbeInterval = "30s"
 	} else {
 		f.status.BackupProbeInterval = "2s"
@@ -111,6 +120,18 @@ func TestStatusSwitchAutoHistory(t *testing.T) {
 		t.Fatal("eco-standby was not disabled")
 	}
 
+	resp, err = http.Post(srv.URL+"/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{"enabled":true,"interfaces":["usb0"],"interval_seconds":60}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ctrl.ecoStandby == nil || !*ctrl.ecoStandby {
+		t.Fatal("eco-standby full update was not applied")
+	}
+	if ctrl.status.CellularSaver.IntervalSeconds != 60 || len(ctrl.status.CellularSaver.Interfaces) != 1 {
+		t.Fatalf("cellular saver=%+v", ctrl.status.CellularSaver)
+	}
+
 	resp, err = http.Get(srv.URL + "/v1/history?limit=5")
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +155,7 @@ func TestSwitchRequiresTarget(t *testing.T) {
 	}
 }
 
-func TestEcoStandbyRequiresEnabled(t *testing.T) {
+func TestEcoStandbyRequiresAField(t *testing.T) {
 	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
 	defer srv.Close()
 	resp, err := http.Post(srv.URL+"/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{}`)))

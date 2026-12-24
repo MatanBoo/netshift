@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/dhcp"
 	"github.com/MatanBoo/netshift/internal/notify"
@@ -269,6 +270,11 @@ func TestDaemonRuntimeStateSurvivesRestart(t *testing.T) {
 	if err := d.SetEcoStandby(false); err != nil {
 		t.Fatal(err)
 	}
+	ifaces := []string{"usb0"}
+	interval := 60
+	if err := d.UpdateEcoStandby(api.EcoStandbyRequest{Interfaces: &ifaces, IntervalSeconds: &interval}); err != nil {
+		t.Fatal(err)
+	}
 	enabled := true
 	discordOn := true
 	url := "https://discord.com/api/webhooks/keep-me"
@@ -301,6 +307,12 @@ func TestDaemonRuntimeStateSurvivesRestart(t *testing.T) {
 	}
 	if st.EcoStandby {
 		t.Fatal("eco_standby should stay off after restart")
+	}
+	if len(st.CellularSaver.Interfaces) != 1 || st.CellularSaver.Interfaces[0] != "usb0" {
+		t.Fatalf("cellular saver interfaces not restored: %+v", st.CellularSaver)
+	}
+	if st.CellularSaver.IntervalSeconds != 60 {
+		t.Fatalf("cellular saver interval not restored: %+v", st.CellularSaver)
 	}
 	view := restarted.Notifications()
 	if !view.Enabled || !view.Discord.Enabled || !view.Discord.WebhookURLSet {
@@ -420,6 +432,41 @@ func TestEcoStandbyHighLatencyEscalates(t *testing.T) {
 	d.probeOnce(ctx, d.primary, cfg.Probes.Timeout.Duration())
 	if d.Status().BackupProbeInterval != cfg.Probes.Interval.String() {
 		t.Fatalf("high primary latency should restore fast backup probes, got %s", d.Status().BackupProbeInterval)
+	}
+}
+
+func TestCellularSaverDefaultsToBackupAndHonorsSelection(t *testing.T) {
+	cfg := testConfig()
+	cfg.EcoStandby = true
+	cfg.Probes.StandbyProbeInterval = config.Duration(180 * time.Millisecond)
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	prober := &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 12 * time.Millisecond}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := New(cfg, log, checker, prober, &route.Memory{})
+
+	ctx := context.Background()
+	for i := 0; i < 4; i++ {
+		d.probeOnce(ctx, d.primary, cfg.Probes.Timeout.Duration())
+		d.probeOnce(ctx, d.backup, cfg.Probes.Timeout.Duration())
+	}
+	st := d.Status()
+	if st.BackupProbeInterval != cfg.Probes.StandbyProbeInterval.String() {
+		t.Fatalf("empty interface list should slow the backup, got %s", st.BackupProbeInterval)
+	}
+	if len(st.CellularSaver.Interfaces) != 1 || st.CellularSaver.Interfaces[0] != "usb0" {
+		t.Fatalf("default saver interfaces=%v", st.CellularSaver.Interfaces)
+	}
+
+	onlyPrimary := []string{"eth0"}
+	if err := d.UpdateEcoStandby(api.EcoStandbyRequest{Interfaces: &onlyPrimary}); err != nil {
+		t.Fatal(err)
+	}
+	st = d.Status()
+	if st.BackupProbeInterval != cfg.Probes.Interval.String() {
+		t.Fatalf("unselected backup should stay on the fast interval, got %s", st.BackupProbeInterval)
 	}
 }
 

@@ -19,8 +19,15 @@ interfaces:
 auto_dhcp: true
 # If the backup name is missing or down, look for rndis_host / cdc_* USB NICs.
 auto_detect_usb: true
-# Slow backup probes while primary is healthy to save cellular battery and data.
+# Slow selected standby probes while the active link is healthy.
+# Default on. Empty interfaces means the backup WAN. The active link always
+# stays on probes.interval, and any active-link drop or degrade immediately
+# returns selected links to fast probing.
 eco_standby: true
+cellular_saver:
+  enabled: true
+  interfaces: []
+  interval_seconds: 30
 # Runtime Web UI / API overrides. Survives daemon restarts.
 state_file: /var/lib/netshift/state.json
 

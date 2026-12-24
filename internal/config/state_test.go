@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSaveLoadAndOverlayState(t *testing.T) {
@@ -13,6 +14,10 @@ func TestSaveLoadAndOverlayState(t *testing.T) {
 	cfg := Defaults()
 	cfg.AutoDHCP = false
 	cfg.EcoStandby = false
+	cfg.CellularSaver.Enabled = BoolPtr(false)
+	cfg.CellularSaver.Interfaces = []string{"usb0"}
+	cfg.CellularSaver.IntervalSeconds = 60
+	cfg.Probes.StandbyProbeInterval = Duration(60 * time.Second)
 	cfg.Notifications.Enabled = BoolPtr(true)
 	cfg.Notifications.Discord.Enabled = true
 	cfg.Notifications.Discord.WebhookURL = "https://discord.com/api/webhooks/secret-token"
@@ -45,6 +50,12 @@ func TestSaveLoadAndOverlayState(t *testing.T) {
 	}
 	if overlaid.EcoStandby {
 		t.Fatal("eco_standby overlay failed")
+	}
+	if len(overlaid.CellularSaver.Interfaces) != 1 || overlaid.CellularSaver.Interfaces[0] != "usb0" {
+		t.Fatalf("interfaces overlay failed: %v", overlaid.CellularSaver.Interfaces)
+	}
+	if overlaid.CellularSaver.IntervalSeconds != 60 || overlaid.EcoInterval() != 60*time.Second {
+		t.Fatalf("interval overlay failed: %+v", overlaid.CellularSaver)
 	}
 	if !overlaid.Notifications.MasterEnabled() {
 		t.Fatal("notifications overlay failed")

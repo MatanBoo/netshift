@@ -41,10 +41,19 @@ func (f *fakeCtrl) SetAutoDHCP(enabled bool) error {
 	f.status.AutoDHCP = enabled
 	return nil
 }
-func (f *fakeCtrl) SetEcoStandby(enabled bool) error {
-	f.ecoStandby = &enabled
-	f.status.EcoStandby = enabled
-	if enabled {
+func (f *fakeCtrl) UpdateEcoStandby(req api.EcoStandbyRequest) error {
+	if req.Enabled != nil {
+		f.ecoStandby = req.Enabled
+		f.status.EcoStandby = *req.Enabled
+		f.status.CellularSaver.Enabled = *req.Enabled
+	}
+	if req.Interfaces != nil {
+		f.status.CellularSaver.Interfaces = append([]string(nil), (*req.Interfaces)...)
+	}
+	if req.IntervalSeconds != nil {
+		f.status.CellularSaver.IntervalSeconds = *req.IntervalSeconds
+	}
+	if f.status.EcoStandby {
 		f.status.BackupProbeInterval = "30s"
 	} else {
 		f.status.BackupProbeInterval = "2s"
@@ -89,8 +98,8 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			if !bytes.Contains(body, []byte("Auto-DHCP")) {
 				t.Fatal("dashboard should include the Auto-DHCP toggle")
 			}
-			if !bytes.Contains(body, []byte("Eco Standby")) {
-				t.Fatal("dashboard should include the Eco Standby toggle")
+			if !bytes.Contains(body, []byte("Cellular Saver")) {
+				t.Fatal("dashboard should include the Cellular Saver section")
 			}
 			if !bytes.Contains(body, []byte("Notifications")) {
 				t.Fatal("dashboard should include the Notifications card")
@@ -177,7 +186,7 @@ func TestAPIStatusSwitchHistoryAndAlias(t *testing.T) {
 		t.Fatal("status should report auto_dhcp=false")
 	}
 
-	resp, err = http.Post(srv.URL+"/api/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{"enabled":false}`)))
+	resp, err = http.Post(srv.URL+"/api/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{"enabled":true,"interfaces":["usb0"],"interval_seconds":60}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,14 +194,14 @@ func TestAPIStatusSwitchHistoryAndAlias(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("eco-standby status %d", resp.StatusCode)
 	}
-	if ctrl.ecoStandby == nil || *ctrl.ecoStandby {
+	if ctrl.ecoStandby == nil || !*ctrl.ecoStandby {
 		t.Fatal("eco-standby toggle was not applied")
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
 		t.Fatal(err)
 	}
-	if st.EcoStandby {
-		t.Fatal("status should report eco_standby=false")
+	if !st.EcoStandby || st.CellularSaver.IntervalSeconds != 60 {
+		t.Fatalf("status cellular saver=%+v", st.CellularSaver)
 	}
 
 	resp, err = http.Get(srv.URL + "/api/v1/history?limit=5")
