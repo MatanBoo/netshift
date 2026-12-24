@@ -60,9 +60,11 @@ func TestPersistAndReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "metrics.json")
 	st := New(path)
-	now := time.Now().UTC()
-	st.Record(Sample{Time: now, Interface: "eth0", Success: true, Latency: 18 * time.Millisecond})
-	st.Record(Sample{Time: now.Add(2 * time.Second), Interface: "eth0", Success: false})
+	// Keep both samples inside one 1-minute bucket so the assertion does not
+	// depend on whether the live clock is near :58/:59.
+	base := time.Now().UTC().Truncate(time.Minute).Add(10 * time.Second)
+	st.Record(Sample{Time: base, Interface: "eth0", Success: true, Latency: 18 * time.Millisecond})
+	st.Record(Sample{Time: base.Add(2 * time.Second), Interface: "eth0", Success: false})
 	if err := st.Flush(); err != nil {
 		t.Fatal(err)
 	}
