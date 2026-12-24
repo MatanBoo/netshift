@@ -75,5 +75,32 @@ hooks:
   on_switch: ""
   on_switch_timeout: 10s
 
+notifications:
+  # Master switch. Set false to mute every channel without deleting saved URLs or tokens.
+  enabled: false
+  events:
+    failover: true
+    failback: true
+    manual: true
+    link_down: true
+    link_up: true
+  discord:
+    enabled: false
+    webhook_url: ""
+  telegram:
+    enabled: false
+    bot_token: ""
+    chat_id: ""
+  ntfy:
+    enabled: false
+    server_url: https://ntfy.sh
+    topic: ""
+    token: ""
+    priority: ""
+  webhook:
+    enabled: false
+    url: ""
+    headers: {}
+
 log:
   level: info

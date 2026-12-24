@@ -15,6 +15,7 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/notify"
 )
 
 const (
@@ -26,6 +27,14 @@ const (
 type Snapshot struct {
 	Status  api.Status `json:"status"`
 	History any        `json:"history"`
+}
+
+// NotificationController is implemented by the daemon and demo UI so the
+// dashboard can read, update, and test outbound alerts.
+type NotificationController interface {
+	Notifications() notify.View
+	UpdateNotifications(notify.Update) (notify.View, error)
+	TestNotifications(context.Context, string) notify.TestResponse
 }
 
 // Handler serves the embedded PWA and the authenticated JSON/SSE API.
@@ -87,6 +96,21 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}))
+	if nctrl, ok := ctrl.(NotificationController); ok {
+		mux.HandleFunc("/api/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet:
+				writeJSON(w, http.StatusOK, nctrl.Notifications())
+			case http.MethodPost:
+				handleNotificationsUpdate(w, r, nctrl)
+			default:
+				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+		})
+		mux.HandleFunc("/api/v1/notifications/test", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+			handleNotificationsTest(w, r, nctrl)
+		}))
+	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -115,6 +139,30 @@ func handleAuto(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ctrl.Status())
+}
+
+func handleNotificationsUpdate(w http.ResponseWriter, r *http.Request, ctrl NotificationController) {
+	var upd notify.Update
+	if err := json.NewDecoder(r.Body).Decode(&upd); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	view, err := ctrl.UpdateNotifications(upd)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func handleNotificationsTest(w http.ResponseWriter, r *http.Request, ctrl NotificationController) {
+	var req struct {
+		Channel string `json:"channel"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	writeJSON(w, http.StatusOK, ctrl.TestNotifications(r.Context(), req.Channel))
 }
 
 func handleAutoDHCP(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {

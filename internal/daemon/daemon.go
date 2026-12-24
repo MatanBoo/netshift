@@ -17,6 +17,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/MatanBoo/netshift/internal/tether"
@@ -24,12 +25,13 @@ import (
 )
 
 type ifaceRuntime struct {
-	cfg    config.InterfaceConfig
-	role   failover.Role
-	window *health.Window
-	ring   *health.Ring
-	link   probe.LinkStatus
-	stats  health.Stats
+	cfg      config.InterfaceConfig
+	role     failover.Role
+	window   *health.Window
+	ring     *health.Ring
+	link     probe.LinkStatus
+	stats    health.Stats
+	linkInit bool
 }
 
 // Daemon owns probing, failover decisions, routing, history, and the control API.
@@ -46,8 +48,9 @@ type Daemon struct {
 	startedAt time.Time
 	primary   *ifaceRuntime
 	backup    *ifaceRuntime
+	notify    *notify.Manager
+	cfgPath   string
 
-	cfgPath          string
 	autoDHCP         bool
 	configuredBackup string
 	liveBackup       string
@@ -75,7 +78,8 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 			Cooldown:         cfg.Failover.Cooldown.Duration(),
 			RecoveryWindow:   cfg.Failover.RecoveryWindow.Duration(),
 		}),
-		hist: history.New(cfg.History.Size, cfg.History.Path),
+		hist:   history.New(cfg.History.Size, cfg.History.Path),
+		notify: notify.NewManager(cfg.Notifications, log),
 		primary: &ifaceRuntime{
 			cfg:    cfg.Interfaces.Primary,
 			role:   failover.RolePrimary,
@@ -97,7 +101,8 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 	return d
 }
 
-// SetConfigPath records the loaded config file so Auto-DHCP toggles can persist.
+// SetConfigPath records the loaded config file so Auto-DHCP and notification
+// toggles can persist when the file is writable.
 func (d *Daemon) SetConfigPath(path string) {
 	d.mu.Lock()
 	d.cfgPath = path
@@ -211,11 +216,22 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 		d.mu.Unlock()
 		return
 	}
+	prev := iface.link
+	inited := iface.linkInit
 	iface.link = link
+	iface.linkInit = true
 	iface.window.Add(sample)
 	iface.ring.Add(health.Point{Time: now, Success: sample.Success, Latency: sample.Latency})
 	iface.stats = iface.window.Stats(now)
 	d.mu.Unlock()
+
+	if inited {
+		wasUp := prev.Exists && prev.LinkUp
+		isUp := link.Exists && link.LinkUp
+		if wasUp != isUp {
+			d.notifyLink(iface.cfg.Name, isUp)
+		}
+	}
 }
 
 func (d *Daemon) ifaceTarget(iface *ifaceRuntime) (string, string) {
@@ -230,12 +246,14 @@ func (d *Daemon) evaluate(now time.Time) {
 	backup := d.snapshotLocked(d.backup, now)
 	decision := d.engine.Evaluate(now, primary, backup)
 	active := d.engine.Active()
+	mode := d.engine.Mode()
 	d.mu.Unlock()
 
 	if decision.Switch {
 		d.log.Info("switching active WAN", "from", decision.From, "to", decision.To, "reason", decision.Reason)
 		d.recordSwitch(now, decision, primary, backup)
 		d.runHook(decision)
+		d.notifySwitch(decision, mode)
 	}
 	if err := d.applyRoutes(active, primary, backup); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
@@ -434,6 +452,7 @@ func (d *Daemon) Switch(target string) error {
 	if decision.Switch {
 		d.recordSwitch(now, decision, primary, backup)
 		d.runHook(decision)
+		d.notifySwitch(decision, failover.ModeManual)
 	}
 	return d.applyRoutes(active, primary, backup)
 }
@@ -446,10 +465,12 @@ func (d *Daemon) Auto() error {
 	backup := d.snapshotLocked(d.backup, now)
 	decision := d.engine.Evaluate(now, primary, backup)
 	active := d.engine.Active()
+	mode := d.engine.Mode()
 	d.mu.Unlock()
 	if decision.Switch {
 		d.recordSwitch(now, decision, primary, backup)
 		d.runHook(decision)
+		d.notifySwitch(decision, mode)
 	}
 	return d.applyRoutes(active, primary, backup)
 }
@@ -511,6 +532,7 @@ func (d *Daemon) maintainBackup() {
 		d.backup.window = health.NewWindow(window)
 		d.backup.ring = health.NewRing(health.DefaultRingSize)
 		d.backup.link = probe.LinkStatus{}
+		d.backup.linkInit = false
 		d.backup.stats = health.Stats{}
 	}
 	d.liveBackup = d.backup.cfg.Name
@@ -541,4 +563,77 @@ func ParseLogLevel(level string) slog.Level {
 
 func (d *Daemon) String() string {
 	return fmt.Sprintf("netshift daemon active=%s mode=%s", d.engine.Active(), d.engine.Mode())
+}
+
+func (d *Daemon) Notifications() notify.View {
+	return d.notify.View()
+}
+
+func (d *Daemon) UpdateNotifications(upd notify.Update) (notify.View, error) {
+	next, err := d.notify.Apply(upd)
+	if err != nil {
+		return notify.View{}, err
+	}
+	d.mu.Lock()
+	d.cfg.Notifications = next.Clone()
+	path := d.cfgPath
+	d.mu.Unlock()
+
+	view := notify.PublicView(next)
+	if path == "" {
+		view.Persisted = false
+		view.PersistWarning = "config path is not set; notification settings applied in memory only"
+		return view, nil
+	}
+	if err := config.SaveNotifications(path, next); err != nil {
+		d.log.Warn("could not persist notification settings; applied in memory only", "path", path, "err", err)
+		view.Persisted = false
+		view.PersistWarning = "config file is read-only or unwritable; settings applied until restart"
+		return view, nil
+	}
+	view.Persisted = true
+	return view, nil
+}
+
+func (d *Daemon) TestNotifications(ctx context.Context, channel string) notify.TestResponse {
+	return d.notify.Test(ctx, channel)
+}
+
+func (d *Daemon) notifySwitch(decision failover.Decision, mode failover.Mode) {
+	if d.notify == nil {
+		return
+	}
+	kind := notify.KindFailover
+	primary, _ := d.cfg.InterfaceNames()
+	switch {
+	case mode == failover.ModeManual:
+		kind = notify.KindManual
+	case decision.To == primary:
+		kind = notify.KindFailback
+	}
+	d.notify.Notify(notify.Event{
+		Kind:    kind,
+		From:    decision.From,
+		To:      decision.To,
+		Reason:  decision.Reason,
+		Summary: fmt.Sprintf("%s: %s → %s (%s)", kind, decision.From, decision.To, decision.Reason),
+	})
+}
+
+func (d *Daemon) notifyLink(iface string, up bool) {
+	if d.notify == nil {
+		return
+	}
+	kind := notify.KindLinkDown
+	reason := iface + " link down"
+	if up {
+		kind = notify.KindLinkUp
+		reason = iface + " link up"
+	}
+	d.notify.Notify(notify.Event{
+		Kind:    kind,
+		Iface:   iface,
+		Reason:  reason,
+		Summary: reason,
+	})
 }

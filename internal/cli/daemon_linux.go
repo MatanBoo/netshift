@@ -36,10 +36,10 @@ func cmdDaemon(args []string) int {
 		probe.NewLinuxProber(cfg.HasMethod("tcp"), cfg.HasMethod("icmp"), cfg.Probes.TCPPorts),
 		route.NetlinkManager{},
 	)
+	d.SetConfigPath(*cfgPath)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d.SetConfigPath(*cfgPath)
 	log.Info("starting netshift daemon", "config", *cfgPath, "primary", cfg.Interfaces.Primary.Name, "backup", cfg.Interfaces.Backup.Name, "auto_dhcp", cfg.AutoDHCP, "web", cfg.Web.Enabled, "web_listen", cfg.Web.Listen)
 	if err := d.Run(ctx); err != nil {
 		log.Error("daemon exited", "err", err)

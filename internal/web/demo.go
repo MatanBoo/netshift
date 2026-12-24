@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"log/slog"
 	"math"
 	"math/rand"
 	"sync"
@@ -9,6 +11,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/notify"
 )
 
 // DemoController is a live dual-WAN stand-in used for UI previews and tests.
@@ -22,6 +25,7 @@ type DemoController struct {
 	backup    []api.ProbeSample
 	history   []history.Event
 	rng       *rand.Rand
+	notify    *notify.Manager
 }
 
 func NewDemoController() *DemoController {
@@ -32,6 +36,7 @@ func NewDemoController() *DemoController {
 		active:    "eth0",
 		autoDHCP:  true,
 		rng:       rand.New(rand.NewSource(now.UnixNano())),
+		notify:    notify.NewManager(config.Defaults().Notifications, slog.Default()),
 	}
 	d.seed(now)
 	return d
@@ -229,6 +234,24 @@ func (d *DemoController) Auto() error {
 	defer d.mu.Unlock()
 	d.mode = "auto"
 	return nil
+}
+
+func (d *DemoController) Notifications() notify.View {
+	return d.notify.View()
+}
+
+func (d *DemoController) UpdateNotifications(upd notify.Update) (notify.View, error) {
+	next, err := d.notify.Apply(upd)
+	if err != nil {
+		return notify.View{}, err
+	}
+	view := notify.PublicView(next)
+	view.Persisted = true
+	return view, nil
+}
+
+func (d *DemoController) TestNotifications(ctx context.Context, channel string) notify.TestResponse {
+	return d.notify.Test(ctx, channel)
 }
 
 func (d *DemoController) SetAutoDHCP(enabled bool) error {
