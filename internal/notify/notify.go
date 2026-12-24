@@ -3,11 +3,13 @@ package notify
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -61,6 +63,11 @@ type Update struct {
 	Telegram *TelegramUpdate `json:"telegram"`
 	Ntfy     *NtfyUpdate     `json:"ntfy"`
 	Webhook  *WebhookUpdate  `json:"webhook"`
+	Slack    *SlackUpdate    `json:"slack"`
+	Email    *EmailUpdate    `json:"email"`
+	Pushover *PushoverUpdate `json:"pushover"`
+	Gotify   *GotifyUpdate   `json:"gotify"`
+	Teams    *TeamsUpdate    `json:"teams"`
 }
 
 type EventsUpdate struct {
@@ -96,6 +103,40 @@ type WebhookUpdate struct {
 	Headers *map[string]string `json:"headers"`
 }
 
+type SlackUpdate struct {
+	Enabled    *bool   `json:"enabled"`
+	WebhookURL *string `json:"webhook_url"`
+}
+
+type EmailUpdate struct {
+	Enabled  *bool   `json:"enabled"`
+	Host     *string `json:"host"`
+	Port     *int    `json:"port"`
+	Username *string `json:"username"`
+	Password *string `json:"password"`
+	From     *string `json:"from"`
+	To       *string `json:"to"`
+}
+
+type PushoverUpdate struct {
+	Enabled  *bool   `json:"enabled"`
+	APIToken *string `json:"api_token"`
+	UserKey  *string `json:"user_key"`
+	Priority *string `json:"priority"`
+}
+
+type GotifyUpdate struct {
+	Enabled   *bool   `json:"enabled"`
+	ServerURL *string `json:"server_url"`
+	AppToken  *string `json:"app_token"`
+	Priority  *int    `json:"priority"`
+}
+
+type TeamsUpdate struct {
+	Enabled    *bool   `json:"enabled"`
+	WebhookURL *string `json:"webhook_url"`
+}
+
 // View is the public, secret-safe notification configuration.
 type View struct {
 	Enabled        bool                            `json:"enabled"`
@@ -104,6 +145,11 @@ type View struct {
 	Telegram       TelegramView                    `json:"telegram"`
 	Ntfy           NtfyView                        `json:"ntfy"`
 	Webhook        WebhookView                     `json:"webhook"`
+	Slack          SlackView                       `json:"slack"`
+	Email          EmailView                       `json:"email"`
+	Pushover       PushoverView                    `json:"pushover"`
+	Gotify         GotifyView                      `json:"gotify"`
+	Teams          TeamsView                       `json:"teams"`
 	Persisted      bool                            `json:"persisted,omitempty"`
 	PersistWarning string                          `json:"persist_warning,omitempty"`
 }
@@ -138,15 +184,58 @@ type WebhookView struct {
 	HeadersSet bool              `json:"headers_set"`
 }
 
+type SlackView struct {
+	Enabled       bool   `json:"enabled"`
+	WebhookURL    string `json:"webhook_url"`
+	WebhookURLSet bool   `json:"webhook_url_set"`
+}
+
+type EmailView struct {
+	Enabled     bool   `json:"enabled"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	PasswordSet bool   `json:"password_set"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+}
+
+type PushoverView struct {
+	Enabled     bool   `json:"enabled"`
+	APIToken    string `json:"api_token"`
+	APITokenSet bool   `json:"api_token_set"`
+	UserKey     string `json:"user_key"`
+	UserKeySet  bool   `json:"user_key_set"`
+	Priority    string `json:"priority"`
+}
+
+type GotifyView struct {
+	Enabled     bool   `json:"enabled"`
+	ServerURL   string `json:"server_url"`
+	AppToken    string `json:"app_token"`
+	AppTokenSet bool   `json:"app_token_set"`
+	Priority    int    `json:"priority"`
+}
+
+type TeamsView struct {
+	Enabled       bool   `json:"enabled"`
+	WebhookURL    string `json:"webhook_url"`
+	WebhookURLSet bool   `json:"webhook_url_set"`
+}
+
 // Manager holds live notification settings and dispatches events.
 type Manager struct {
-	mu          sync.RWMutex
-	cfg         config.NotificationsConfig
-	log         *slog.Logger
-	client      *http.Client
-	hostname    string
-	telegramAPI string
-	timeout     time.Duration
+	mu               sync.RWMutex
+	cfg              config.NotificationsConfig
+	log              *slog.Logger
+	client           *http.Client
+	hostname         string
+	telegramAPI      string
+	pushoverAPI      string
+	timeout          time.Duration
+	smtpTLS          *tls.Config
+	emailImplicitTLS bool
 }
 
 func NewManager(cfg config.NotificationsConfig, log *slog.Logger) *Manager {
@@ -174,6 +263,7 @@ func NewManager(cfg config.NotificationsConfig, log *slog.Logger) *Manager {
 		},
 		hostname:    host,
 		telegramAPI: telegramAPI,
+		pushoverAPI: config.DefaultPushoverAPI,
 		timeout:     DefaultTimeout,
 	}
 }
@@ -264,6 +354,11 @@ func (m *Manager) Test(ctx context.Context, channel string) TestResponse {
 	send("telegram", cfg.Telegram.Enabled, strings.TrimSpace(cfg.Telegram.BotToken) != "" && strings.TrimSpace(cfg.Telegram.ChatID) != "", m.sendTelegram)
 	send("ntfy", cfg.Ntfy.Enabled, strings.TrimSpace(cfg.Ntfy.Topic) != "", m.sendNtfy)
 	send("webhook", cfg.Webhook.Enabled, strings.TrimSpace(cfg.Webhook.URL) != "", m.sendWebhook)
+	send("slack", cfg.Slack.Enabled, strings.TrimSpace(cfg.Slack.WebhookURL) != "", m.sendSlack)
+	send("email", cfg.Email.Enabled, emailReady(cfg.Email), m.sendEmail)
+	send("pushover", cfg.Pushover.Enabled, strings.TrimSpace(cfg.Pushover.APIToken) != "" && strings.TrimSpace(cfg.Pushover.UserKey) != "", m.sendPushover)
+	send("gotify", cfg.Gotify.Enabled, strings.TrimSpace(cfg.Gotify.ServerURL) != "" && strings.TrimSpace(cfg.Gotify.AppToken) != "", m.sendGotify)
+	send("teams", cfg.Teams.Enabled, strings.TrimSpace(cfg.Teams.WebhookURL) != "", m.sendTeams)
 
 	if channel != "" && len(results) == 0 {
 		results = append(results, ChannelResult{Channel: channel, Error: "unknown channel"})
@@ -304,6 +399,21 @@ func (m *Manager) deliver(cfg config.NotificationsConfig, ev Event) {
 	}
 	if cfg.Webhook.Enabled && strings.TrimSpace(cfg.Webhook.URL) != "" {
 		jobs = append(jobs, job{"webhook", m.sendWebhook})
+	}
+	if cfg.Slack.Enabled && strings.TrimSpace(cfg.Slack.WebhookURL) != "" {
+		jobs = append(jobs, job{"slack", m.sendSlack})
+	}
+	if cfg.Email.Enabled && emailReady(cfg.Email) {
+		jobs = append(jobs, job{"email", m.sendEmail})
+	}
+	if cfg.Pushover.Enabled && strings.TrimSpace(cfg.Pushover.APIToken) != "" && strings.TrimSpace(cfg.Pushover.UserKey) != "" {
+		jobs = append(jobs, job{"pushover", m.sendPushover})
+	}
+	if cfg.Gotify.Enabled && strings.TrimSpace(cfg.Gotify.ServerURL) != "" && strings.TrimSpace(cfg.Gotify.AppToken) != "" {
+		jobs = append(jobs, job{"gotify", m.sendGotify})
+	}
+	if cfg.Teams.Enabled && strings.TrimSpace(cfg.Teams.WebhookURL) != "" {
+		jobs = append(jobs, job{"teams", m.sendTeams})
 	}
 
 	var wg sync.WaitGroup
@@ -406,7 +516,53 @@ func PublicView(cfg config.NotificationsConfig) View {
 			Headers:    headers,
 			HeadersSet: headersSet,
 		},
+		Slack: SlackView{
+			Enabled:       cfg.Slack.Enabled,
+			WebhookURL:    maskIfSet(cfg.Slack.WebhookURL),
+			WebhookURLSet: strings.TrimSpace(cfg.Slack.WebhookURL) != "",
+		},
+		Email: EmailView{
+			Enabled:     cfg.Email.Enabled,
+			Host:        cfg.Email.Host,
+			Port:        cfg.Email.Port,
+			Username:    cfg.Email.Username,
+			Password:    maskIfSet(cfg.Email.Password),
+			PasswordSet: strings.TrimSpace(cfg.Email.Password) != "",
+			From:        cfg.Email.From,
+			To:          cfg.Email.To,
+		},
+		Pushover: PushoverView{
+			Enabled:     cfg.Pushover.Enabled,
+			APIToken:    maskIfSet(cfg.Pushover.APIToken),
+			APITokenSet: strings.TrimSpace(cfg.Pushover.APIToken) != "",
+			UserKey:     maskIfSet(cfg.Pushover.UserKey),
+			UserKeySet:  strings.TrimSpace(cfg.Pushover.UserKey) != "",
+			Priority:    cfg.Pushover.Priority,
+		},
+		Gotify: GotifyView{
+			Enabled:     cfg.Gotify.Enabled,
+			ServerURL:   cfg.Gotify.ServerURL,
+			AppToken:    maskIfSet(cfg.Gotify.AppToken),
+			AppTokenSet: strings.TrimSpace(cfg.Gotify.AppToken) != "",
+			Priority:    gotifyPriority(cfg.Gotify),
+		},
+		Teams: TeamsView{
+			Enabled:       cfg.Teams.Enabled,
+			WebhookURL:    maskIfSet(cfg.Teams.WebhookURL),
+			WebhookURLSet: strings.TrimSpace(cfg.Teams.WebhookURL) != "",
+		},
 	}
+}
+
+func emailReady(cfg config.EmailNotifyConfig) bool {
+	return strings.TrimSpace(cfg.Host) != "" && strings.TrimSpace(cfg.From) != "" && strings.TrimSpace(cfg.To) != ""
+}
+
+func gotifyPriority(cfg config.GotifyNotifyConfig) int {
+	if cfg.Priority != nil {
+		return *cfg.Priority
+	}
+	return config.DefaultGotifyPrio
 }
 
 func Merge(dst *config.NotificationsConfig, upd Update) error {
@@ -513,6 +669,98 @@ func Merge(dst *config.NotificationsConfig, upd Update) error {
 			dst.Webhook.Headers = merged
 		}
 	}
+	if upd.Slack != nil {
+		if upd.Slack.Enabled != nil {
+			dst.Slack.Enabled = *upd.Slack.Enabled
+		}
+		if upd.Slack.WebhookURL != nil {
+			next, err := mergeSecret(dst.Slack.WebhookURL, *upd.Slack.WebhookURL)
+			if err != nil {
+				return err
+			}
+			dst.Slack.WebhookURL = next
+		}
+	}
+	if upd.Email != nil {
+		if upd.Email.Enabled != nil {
+			dst.Email.Enabled = *upd.Email.Enabled
+		}
+		if upd.Email.Host != nil {
+			dst.Email.Host = strings.TrimSpace(*upd.Email.Host)
+		}
+		if upd.Email.Port != nil {
+			dst.Email.Port = *upd.Email.Port
+		}
+		if upd.Email.Username != nil {
+			dst.Email.Username = strings.TrimSpace(*upd.Email.Username)
+		}
+		if upd.Email.Password != nil {
+			next, err := mergeSecret(dst.Email.Password, *upd.Email.Password)
+			if err != nil {
+				return err
+			}
+			dst.Email.Password = next
+		}
+		if upd.Email.From != nil {
+			dst.Email.From = strings.TrimSpace(*upd.Email.From)
+		}
+		if upd.Email.To != nil {
+			dst.Email.To = strings.TrimSpace(*upd.Email.To)
+		}
+	}
+	if upd.Pushover != nil {
+		if upd.Pushover.Enabled != nil {
+			dst.Pushover.Enabled = *upd.Pushover.Enabled
+		}
+		if upd.Pushover.APIToken != nil {
+			next, err := mergeSecret(dst.Pushover.APIToken, *upd.Pushover.APIToken)
+			if err != nil {
+				return err
+			}
+			dst.Pushover.APIToken = next
+		}
+		if upd.Pushover.UserKey != nil {
+			next, err := mergeSecret(dst.Pushover.UserKey, *upd.Pushover.UserKey)
+			if err != nil {
+				return err
+			}
+			dst.Pushover.UserKey = next
+		}
+		if upd.Pushover.Priority != nil {
+			dst.Pushover.Priority = strings.TrimSpace(*upd.Pushover.Priority)
+		}
+	}
+	if upd.Gotify != nil {
+		if upd.Gotify.Enabled != nil {
+			dst.Gotify.Enabled = *upd.Gotify.Enabled
+		}
+		if upd.Gotify.ServerURL != nil {
+			dst.Gotify.ServerURL = strings.TrimSpace(*upd.Gotify.ServerURL)
+		}
+		if upd.Gotify.AppToken != nil {
+			next, err := mergeSecret(dst.Gotify.AppToken, *upd.Gotify.AppToken)
+			if err != nil {
+				return err
+			}
+			dst.Gotify.AppToken = next
+		}
+		if upd.Gotify.Priority != nil {
+			p := *upd.Gotify.Priority
+			dst.Gotify.Priority = &p
+		}
+	}
+	if upd.Teams != nil {
+		if upd.Teams.Enabled != nil {
+			dst.Teams.Enabled = *upd.Teams.Enabled
+		}
+		if upd.Teams.WebhookURL != nil {
+			next, err := mergeSecret(dst.Teams.WebhookURL, *upd.Teams.WebhookURL)
+			if err != nil {
+				return err
+			}
+			dst.Teams.WebhookURL = next
+		}
+	}
 	return nil
 }
 
@@ -550,6 +798,16 @@ func postJSON(ctx context.Context, client *http.Client, rawURL string, headers m
 		}
 		req.Header.Set(k, v)
 	}
+	return doRequest(client, req)
+}
+
+func postForm(ctx context.Context, client *http.Client, rawURL string, form url.Values) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", "netshift")
 	return doRequest(client, req)
 }
 

@@ -161,6 +161,30 @@ notifications:
     enabled: false
     url: ""
     headers: {}
+  slack:
+    enabled: false
+    webhook_url: ""
+  email:
+    enabled: false
+    host: ""
+    port: 587
+    username: ""
+    password: ""
+    from: ""
+    to: ""
+  pushover:
+    enabled: false
+    api_token: ""
+    user_key: ""
+    priority: ""
+  gotify:
+    enabled: false
+    server_url: ""
+    app_token: ""
+    priority: 5
+  teams:
+    enabled: false
+    webhook_url: ""
 
 log:
   level: info

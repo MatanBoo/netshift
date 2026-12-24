@@ -383,6 +383,41 @@ interfaces:
 	}
 }
 
+func TestNewNotificationChannelsValidate(t *testing.T) {
+	cfg := Defaults()
+	cfg.Notifications.Slack.Enabled = true
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("enabled Slack without webhook_url should fail")
+	}
+	cfg = Defaults()
+	cfg.Notifications.Email.Enabled = true
+	cfg.Notifications.Email.Host = "smtp.example.com"
+	cfg.Notifications.Email.From = "netshift@example.com"
+	cfg.Notifications.Email.To = "ops@example.com"
+	cfg.Notifications.Email.Port = 587
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Notifications.Pushover.Priority = "9"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("invalid Pushover priority should fail")
+	}
+	cfg = Defaults()
+	cfg.Notifications.Gotify.Enabled = true
+	cfg.Notifications.Gotify.ServerURL = "https://gotify.example"
+	cfg.Notifications.Gotify.AppToken = "token"
+	bad := 11
+	cfg.Notifications.Gotify.Priority = &bad
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("invalid Gotify priority should fail")
+	}
+	cfg = Defaults()
+	cfg.Notifications.Teams.WebhookURL = "not-a-url"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("invalid Teams webhook should fail")
+	}
+}
+
 func TestWriteStarterRefusesOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

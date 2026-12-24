@@ -138,6 +138,12 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			if !bytes.Contains(body, []byte("NetworkManager harmony")) {
 				t.Fatal("dashboard should include NetworkManager harmony controls")
 			}
+			if !bytes.Contains(body, []byte("Network &amp; Failover")) && !bytes.Contains(body, []byte("Network & Failover")) {
+				t.Fatal("dashboard should include the Network & Failover category")
+			}
+			if !bytes.Contains(body, []byte("Slack")) || !bytes.Contains(body, []byte("Pushover")) || !bytes.Contains(body, []byte("Gotify")) {
+				t.Fatal("dashboard should include the new notification channels")
+			}
 			if !bytes.Contains(body, []byte("עברית")) {
 				t.Fatal("dashboard should include the Hebrew language switcher")
 			}

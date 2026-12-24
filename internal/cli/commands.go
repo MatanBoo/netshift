@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/usage"
 )
@@ -34,6 +35,25 @@ var cliValueFlags = map[string]bool{
 	"-test": true, "--test": true,
 	"-set": true, "--set": true,
 	"-timeout": true, "--timeout": true,
+	"-webhook-url": true, "--webhook-url": true,
+	"-bot-token": true, "--bot-token": true,
+	"-chat-id": true, "--chat-id": true,
+	"-server-url": true, "--server-url": true,
+	"-topic": true, "--topic": true,
+	"-token": true, "--token": true,
+	"-priority": true, "--priority": true,
+	"-url": true, "--url": true,
+	"-header": true, "--header": true,
+	"-host": true, "--host": true,
+	"-port": true, "--port": true,
+	"-username": true, "--username": true,
+	"-password": true, "--password": true,
+	"-from": true, "--from": true,
+	"-to": true, "--to": true,
+	"-api-token": true, "--api-token": true,
+	"-user-key": true, "--user-key": true,
+	"-app-token": true, "--app-token": true,
+	"-clear": true, "--clear": true,
 }
 
 func cmdCellularSaver(args []string) int {
@@ -345,27 +365,51 @@ func cmdMetrics(args []string) int {
 	return 0
 }
 
+var notifyChannels = []string{"discord", "telegram", "ntfy", "webhook", "slack", "email", "pushover", "gotify", "teams"}
+
+func isNotifyChannel(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, ch := range notifyChannels {
+		if ch == name {
+			return true
+		}
+	}
+	return false
+}
+
 func cmdNotify(args []string) int {
 	fs := flag.NewFlagSet("notify", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")
+	webhookURL := fs.String("webhook-url", "", "channel webhook URL")
+	botToken := fs.String("bot-token", "", "Telegram bot token")
+	chatID := fs.String("chat-id", "", "Telegram chat ID")
+	serverURL := fs.String("server-url", "", "ntfy or Gotify server URL")
+	topic := fs.String("topic", "", "ntfy topic")
+	token := fs.String("token", "", "ntfy access token")
+	priority := fs.String("priority", "", "ntfy or Pushover priority")
+	hookURL := fs.String("url", "", "generic webhook URL")
+	header := fs.String("header", "", "generic webhook header, Key: Value")
+	host := fs.String("host", "", "SMTP host")
+	port := fs.Int("port", 0, "SMTP port")
+	username := fs.String("username", "", "SMTP username")
+	password := fs.String("password", "", "SMTP password")
+	from := fs.String("from", "", "SMTP from address")
+	to := fs.String("to", "", "SMTP recipient list")
+	apiToken := fs.String("api-token", "", "Pushover API token")
+	userKey := fs.String("user-key", "", "Pushover user key")
+	appToken := fs.String("app-token", "", "Gotify application token")
+	clearSecret := fs.Bool("clear", false, "clear saved secrets for the selected channel")
 	socket, cfgPath := clientFlags(fs)
-	mode, flagArgs := splitModeAndFlags(args)
-	if err := fs.Parse(flagArgs); err != nil {
+	mode, rest := splitNotifyArgs(args)
+	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
 	sock := resolveSocket(*socket, *cfgPath)
-	switch strings.ToLower(mode) {
-	case "":
-		var view notify.View
-		if err := apiGET(sock, "/v1/notifications", &view); err != nil {
-			fmt.Fprintf(os.Stderr, "%v\n", err)
-			return 1
-		}
-		if *asJSON {
-			return printJSON(view)
-		}
-		printNotify(view)
-		return 0
+	mode = strings.ToLower(strings.TrimSpace(mode))
+
+	switch mode {
+	case "", "list", "status":
+		return notifyShow(sock, *asJSON, "")
 	case "on", "off", "true", "false", "enable", "disable", "enabled", "disabled":
 		enabled, _ := parseOnOff(mode)
 		var view notify.View
@@ -379,38 +423,312 @@ func cmdNotify(args []string) int {
 		printNotify(view)
 		return 0
 	case "test":
-		var resp notify.TestResponse
-		if err := apiPOST(sock, "/v1/notifications/test", map[string]any{}, &resp); err != nil {
+		channel := ""
+		if fs.NArg() > 0 {
+			channel = strings.ToLower(strings.TrimSpace(fs.Arg(0)))
+			if !isNotifyChannel(channel) {
+				fmt.Fprintf(os.Stderr, "unknown notification channel %q\n", channel)
+				return 2
+			}
+		}
+		return notifyTest(sock, *asJSON, channel)
+	}
+
+	if !isNotifyChannel(mode) {
+		fmt.Fprintln(os.Stderr, "usage: netshift notify [list|on|off|test [channel]]")
+		fmt.Fprintln(os.Stderr, "       netshift notify <channel> [on|off|set|test]")
+		return 2
+	}
+
+	action := ""
+	if fs.NArg() > 0 {
+		action = strings.ToLower(strings.TrimSpace(fs.Arg(0)))
+	}
+	switch action {
+	case "":
+		return notifyShow(sock, *asJSON, mode)
+	case "on", "off", "true", "false", "enable", "disable", "enabled", "disabled":
+		enabled, _ := parseOnOff(action)
+		upd, err := notifyChannelEnabled(mode, enabled)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		var view notify.View
+		if err := apiPOST(sock, "/v1/notifications", upd, &view); err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			return 1
 		}
 		if *asJSON {
-			return printJSON(resp)
+			return printJSON(view)
 		}
-		if len(resp.Results) == 0 {
-			fmt.Println("no notification channels were tested")
-			return 0
+		printNotify(view)
+		return 0
+	case "test":
+		return notifyTest(sock, *asJSON, mode)
+	case "set":
+		upd, err := notifyChannelSet(mode, notifySetFlags{
+			webhookURL: *webhookURL, botToken: *botToken, chatID: *chatID, serverURL: *serverURL,
+			topic: *topic, token: *token, priority: *priority, hookURL: *hookURL, header: *header,
+			host: *host, port: *port, portSet: flagWasSet(fs, "port"), username: *username, password: *password,
+			from: *from, to: *to, apiToken: *apiToken, userKey: *userKey, appToken: *appToken, clear: *clearSecret,
+			webhookSet: flagWasSet(fs, "webhook-url"), botTokenSet: flagWasSet(fs, "bot-token"), chatIDSet: flagWasSet(fs, "chat-id"),
+			serverSet: flagWasSet(fs, "server-url"), topicSet: flagWasSet(fs, "topic"), tokenSet: flagWasSet(fs, "token"),
+			prioritySet: flagWasSet(fs, "priority"), urlSet: flagWasSet(fs, "url"), headerSet: flagWasSet(fs, "header"),
+			hostSet: flagWasSet(fs, "host"), usernameSet: flagWasSet(fs, "username"), passwordSet: flagWasSet(fs, "password"),
+			fromSet: flagWasSet(fs, "from"), toSet: flagWasSet(fs, "to"), apiTokenSet: flagWasSet(fs, "api-token"),
+			userKeySet: flagWasSet(fs, "user-key"), appTokenSet: flagWasSet(fs, "app-token"),
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 2
 		}
-		failed := false
-		for _, res := range resp.Results {
-			if res.OK {
-				fmt.Printf("%s: ok\n", res.Channel)
-				continue
-			}
-			failed = true
-			if res.Error != "" {
-				fmt.Printf("%s: failed (%s)\n", res.Channel, res.Error)
-			} else {
-				fmt.Printf("%s: failed\n", res.Channel)
-			}
-		}
-		if failed {
+		var view notify.View
+		if err := apiPOST(sock, "/v1/notifications", upd, &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
 			return 1
 		}
+		if *asJSON {
+			return printJSON(view)
+		}
+		printNotify(view)
 		return 0
 	default:
-		fmt.Fprintln(os.Stderr, "usage: netshift notify [on|off|test]")
+		fmt.Fprintf(os.Stderr, "usage: netshift notify %s [on|off|set|test]\n", mode)
 		return 2
+	}
+}
+
+func splitNotifyArgs(args []string) (string, []string) {
+	flags, positionals := splitFlagsAndPositionals(args)
+	mode := ""
+	if len(positionals) > 0 {
+		mode = positionals[0]
+		positionals = positionals[1:]
+	}
+	return mode, append(flags, positionals...)
+}
+
+func notifyShow(sock string, asJSON bool, channel string) int {
+	var view notify.View
+	if err := apiGET(sock, "/v1/notifications", &view); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(view)
+	}
+	if channel == "" {
+		printNotify(view)
+		return 0
+	}
+	printNotifyChannelDetail(view, channel)
+	return 0
+}
+
+func notifyTest(sock string, asJSON bool, channel string) int {
+	body := map[string]any{}
+	if channel != "" {
+		body["channel"] = channel
+	}
+	var resp notify.TestResponse
+	if err := apiPOST(sock, "/v1/notifications/test", body, &resp); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(resp)
+	}
+	if len(resp.Results) == 0 {
+		fmt.Println("no notification channels were tested")
+		return 0
+	}
+	failed := false
+	for _, res := range resp.Results {
+		if res.OK {
+			fmt.Printf("%s: ok\n", res.Channel)
+			continue
+		}
+		failed = true
+		if res.Error != "" {
+			fmt.Printf("%s: failed (%s)\n", res.Channel, res.Error)
+		} else {
+			fmt.Printf("%s: failed\n", res.Channel)
+		}
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
+func notifyChannelEnabled(channel string, enabled bool) (notify.Update, error) {
+	switch channel {
+	case "discord":
+		return notify.Update{Discord: &notify.DiscordUpdate{Enabled: &enabled}}, nil
+	case "telegram":
+		return notify.Update{Telegram: &notify.TelegramUpdate{Enabled: &enabled}}, nil
+	case "ntfy":
+		return notify.Update{Ntfy: &notify.NtfyUpdate{Enabled: &enabled}}, nil
+	case "webhook":
+		return notify.Update{Webhook: &notify.WebhookUpdate{Enabled: &enabled}}, nil
+	case "slack":
+		return notify.Update{Slack: &notify.SlackUpdate{Enabled: &enabled}}, nil
+	case "email":
+		return notify.Update{Email: &notify.EmailUpdate{Enabled: &enabled}}, nil
+	case "pushover":
+		return notify.Update{Pushover: &notify.PushoverUpdate{Enabled: &enabled}}, nil
+	case "gotify":
+		return notify.Update{Gotify: &notify.GotifyUpdate{Enabled: &enabled}}, nil
+	case "teams":
+		return notify.Update{Teams: &notify.TeamsUpdate{Enabled: &enabled}}, nil
+	default:
+		return notify.Update{}, fmt.Errorf("unknown notification channel %q", channel)
+	}
+}
+
+type notifySetFlags struct {
+	webhookURL, botToken, chatID, serverURL, topic, token, priority, hookURL, header string
+	host, username, password, from, to, apiToken, userKey, appToken                  string
+	port                                                                             int
+	portSet, clear                                                                   bool
+	webhookSet, botTokenSet, chatIDSet, serverSet, topicSet, tokenSet                bool
+	prioritySet, urlSet, headerSet, hostSet, usernameSet, passwordSet                bool
+	fromSet, toSet, apiTokenSet, userKeySet, appTokenSet                             bool
+}
+
+func notifyChannelSet(channel string, f notifySetFlags) (notify.Update, error) {
+	clear := config.ClearSecret
+	switch channel {
+	case "discord":
+		upd := notify.DiscordUpdate{}
+		if f.clear {
+			upd.WebhookURL = &clear
+		} else if f.webhookSet {
+			upd.WebhookURL = &f.webhookURL
+		}
+		return notify.Update{Discord: &upd}, nil
+	case "telegram":
+		upd := notify.TelegramUpdate{}
+		if f.clear {
+			upd.BotToken = &clear
+		} else if f.botTokenSet {
+			upd.BotToken = &f.botToken
+		}
+		if f.chatIDSet {
+			upd.ChatID = &f.chatID
+		}
+		return notify.Update{Telegram: &upd}, nil
+	case "ntfy":
+		upd := notify.NtfyUpdate{}
+		if f.serverSet {
+			upd.ServerURL = &f.serverURL
+		}
+		if f.topicSet {
+			upd.Topic = &f.topic
+		}
+		if f.clear {
+			upd.Token = &clear
+		} else if f.tokenSet {
+			upd.Token = &f.token
+		}
+		if f.prioritySet {
+			upd.Priority = &f.priority
+		}
+		return notify.Update{Ntfy: &upd}, nil
+	case "webhook":
+		upd := notify.WebhookUpdate{}
+		if f.clear {
+			upd.URL = &clear
+		} else if f.urlSet {
+			upd.URL = &f.hookURL
+		}
+		if f.headerSet {
+			headers := map[string]string{}
+			key, value, ok := strings.Cut(f.header, ":")
+			if !ok || strings.TrimSpace(key) == "" {
+				return notify.Update{}, fmt.Errorf("header must be Key: Value")
+			}
+			headers[strings.TrimSpace(key)] = strings.TrimSpace(value)
+			upd.Headers = &headers
+		}
+		return notify.Update{Webhook: &upd}, nil
+	case "slack":
+		upd := notify.SlackUpdate{}
+		if f.clear {
+			upd.WebhookURL = &clear
+		} else if f.webhookSet {
+			upd.WebhookURL = &f.webhookURL
+		}
+		return notify.Update{Slack: &upd}, nil
+	case "email":
+		upd := notify.EmailUpdate{}
+		if f.hostSet {
+			upd.Host = &f.host
+		}
+		if f.portSet {
+			upd.Port = &f.port
+		}
+		if f.usernameSet {
+			upd.Username = &f.username
+		}
+		if f.clear {
+			upd.Password = &clear
+		} else if f.passwordSet {
+			upd.Password = &f.password
+		}
+		if f.fromSet {
+			upd.From = &f.from
+		}
+		if f.toSet {
+			upd.To = &f.to
+		}
+		return notify.Update{Email: &upd}, nil
+	case "pushover":
+		upd := notify.PushoverUpdate{}
+		if f.clear {
+			upd.APIToken = &clear
+			upd.UserKey = &clear
+		} else {
+			if f.apiTokenSet {
+				upd.APIToken = &f.apiToken
+			}
+			if f.userKeySet {
+				upd.UserKey = &f.userKey
+			}
+		}
+		if f.prioritySet {
+			upd.Priority = &f.priority
+		}
+		return notify.Update{Pushover: &upd}, nil
+	case "gotify":
+		upd := notify.GotifyUpdate{}
+		if f.serverSet {
+			upd.ServerURL = &f.serverURL
+		}
+		if f.clear {
+			upd.AppToken = &clear
+		} else if f.appTokenSet {
+			upd.AppToken = &f.appToken
+		}
+		if f.prioritySet {
+			p := 0
+			if _, err := fmt.Sscanf(f.priority, "%d", &p); err != nil {
+				return notify.Update{}, fmt.Errorf("gotify priority must be an integer 0-10")
+			}
+			upd.Priority = &p
+		}
+		return notify.Update{Gotify: &upd}, nil
+	case "teams":
+		upd := notify.TeamsUpdate{}
+		if f.clear {
+			upd.WebhookURL = &clear
+		} else if f.webhookSet {
+			upd.WebhookURL = &f.webhookURL
+		}
+		return notify.Update{Teams: &upd}, nil
+	default:
+		return notify.Update{}, fmt.Errorf("unknown notification channel %q", channel)
 	}
 }
 
@@ -898,6 +1216,56 @@ func printNotify(view notify.View) {
 	printNotifyChannel("telegram", view.Telegram.Enabled, view.Telegram.BotTokenSet)
 	printNotifyChannel("ntfy", view.Ntfy.Enabled, view.Ntfy.Topic != "" || view.Ntfy.TokenSet)
 	printNotifyChannel("webhook", view.Webhook.Enabled, view.Webhook.URLSet)
+	printNotifyChannel("slack", view.Slack.Enabled, view.Slack.WebhookURLSet)
+	printNotifyChannel("email", view.Email.Enabled, view.Email.Host != "" && view.Email.From != "" && view.Email.To != "")
+	printNotifyChannel("pushover", view.Pushover.Enabled, view.Pushover.APITokenSet && view.Pushover.UserKeySet)
+	printNotifyChannel("gotify", view.Gotify.Enabled, view.Gotify.ServerURL != "" && view.Gotify.AppTokenSet)
+	printNotifyChannel("teams", view.Teams.Enabled, view.Teams.WebhookURLSet)
+}
+
+func printNotifyChannelDetail(view notify.View, channel string) {
+	printNotify(view)
+	switch channel {
+	case "discord":
+		fmt.Printf("discord webhook_url: %s\n", maskedOrEmpty(view.Discord.WebhookURLSet))
+	case "telegram":
+		fmt.Printf("telegram bot_token: %s\n", maskedOrEmpty(view.Telegram.BotTokenSet))
+		fmt.Printf("telegram chat_id: %s\n", emptyDash(view.Telegram.ChatID))
+	case "ntfy":
+		fmt.Printf("ntfy server_url: %s\n", emptyDash(view.Ntfy.ServerURL))
+		fmt.Printf("ntfy topic: %s\n", emptyDash(view.Ntfy.Topic))
+		fmt.Printf("ntfy token: %s\n", maskedOrEmpty(view.Ntfy.TokenSet))
+		fmt.Printf("ntfy priority: %s\n", emptyDash(view.Ntfy.Priority))
+	case "webhook":
+		fmt.Printf("webhook url: %s\n", maskedOrEmpty(view.Webhook.URLSet))
+		fmt.Printf("webhook headers: %s\n", maskedOrEmpty(view.Webhook.HeadersSet))
+	case "slack":
+		fmt.Printf("slack webhook_url: %s\n", maskedOrEmpty(view.Slack.WebhookURLSet))
+	case "email":
+		fmt.Printf("email host: %s\n", emptyDash(view.Email.Host))
+		fmt.Printf("email port: %d\n", view.Email.Port)
+		fmt.Printf("email username: %s\n", emptyDash(view.Email.Username))
+		fmt.Printf("email password: %s\n", maskedOrEmpty(view.Email.PasswordSet))
+		fmt.Printf("email from: %s\n", emptyDash(view.Email.From))
+		fmt.Printf("email to: %s\n", emptyDash(view.Email.To))
+	case "pushover":
+		fmt.Printf("pushover api_token: %s\n", maskedOrEmpty(view.Pushover.APITokenSet))
+		fmt.Printf("pushover user_key: %s\n", maskedOrEmpty(view.Pushover.UserKeySet))
+		fmt.Printf("pushover priority: %s\n", emptyDash(view.Pushover.Priority))
+	case "gotify":
+		fmt.Printf("gotify server_url: %s\n", emptyDash(view.Gotify.ServerURL))
+		fmt.Printf("gotify app_token: %s\n", maskedOrEmpty(view.Gotify.AppTokenSet))
+		fmt.Printf("gotify priority: %d\n", view.Gotify.Priority)
+	case "teams":
+		fmt.Printf("teams webhook_url: %s\n", maskedOrEmpty(view.Teams.WebhookURLSet))
+	}
+}
+
+func maskedOrEmpty(set bool) string {
+	if set {
+		return config.MaskedSecret
+	}
+	return "-"
 }
 
 func printNotifyChannel(name string, enabled, configured bool) {

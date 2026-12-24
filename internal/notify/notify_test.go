@@ -211,6 +211,9 @@ func TestSecretMaskingAndPreservation(t *testing.T) {
 	if view.Webhook.URL != config.MaskedSecret || view.Webhook.Headers["Authorization"] != config.MaskedSecret {
 		t.Fatalf("webhook view=%+v", view.Webhook)
 	}
+	if view.Slack.WebhookURL != "" || view.Email.Password != "" || view.Teams.WebhookURL != "" {
+		t.Fatalf("empty new-channel secrets should stay empty: %+v %+v %+v", view.Slack, view.Email, view.Teams)
+	}
 	raw, _ := json.Marshal(view)
 	if strings.Contains(string(raw), "bot-secret") || strings.Contains(string(raw), "discord.example/secret") {
 		t.Fatalf("secrets leaked: %s", raw)

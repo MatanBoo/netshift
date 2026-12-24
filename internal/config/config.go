@@ -20,6 +20,9 @@ const (
 	DefaultStandbyMetric = 500
 	DefaultWebListen     = "127.0.0.1:8080"
 	DefaultNtfyServer    = "https://ntfy.sh"
+	DefaultEmailPort     = 587
+	DefaultPushoverAPI   = "https://api.pushover.net"
+	DefaultGotifyPrio    = 5
 	MaskedSecret         = "********"
 	ClearSecret          = "__clear__"
 )
@@ -167,6 +170,11 @@ type NotificationsConfig struct {
 	Telegram TelegramNotifyConfig     `yaml:"telegram" json:"telegram"`
 	Ntfy     NtfyNotifyConfig         `yaml:"ntfy" json:"ntfy"`
 	Webhook  WebhookNotifyConfig      `yaml:"webhook" json:"webhook"`
+	Slack    SlackNotifyConfig        `yaml:"slack" json:"slack"`
+	Email    EmailNotifyConfig        `yaml:"email" json:"email"`
+	Pushover PushoverNotifyConfig     `yaml:"pushover" json:"pushover"`
+	Gotify   GotifyNotifyConfig       `yaml:"gotify" json:"gotify"`
+	Teams    TeamsNotifyConfig        `yaml:"teams" json:"teams"`
 }
 
 type NotificationEventsConfig struct {
@@ -202,6 +210,40 @@ type WebhookNotifyConfig struct {
 	Headers map[string]string `yaml:"headers" json:"headers"`
 }
 
+type SlackNotifyConfig struct {
+	Enabled    bool   `yaml:"enabled" json:"enabled"`
+	WebhookURL string `yaml:"webhook_url" json:"webhook_url"`
+}
+
+type EmailNotifyConfig struct {
+	Enabled  bool   `yaml:"enabled" json:"enabled"`
+	Host     string `yaml:"host" json:"host"`
+	Port     int    `yaml:"port" json:"port"`
+	Username string `yaml:"username" json:"username"`
+	Password string `yaml:"password" json:"password"`
+	From     string `yaml:"from" json:"from"`
+	To       string `yaml:"to" json:"to"`
+}
+
+type PushoverNotifyConfig struct {
+	Enabled  bool   `yaml:"enabled" json:"enabled"`
+	APIToken string `yaml:"api_token" json:"api_token"`
+	UserKey  string `yaml:"user_key" json:"user_key"`
+	Priority string `yaml:"priority" json:"priority"`
+}
+
+type GotifyNotifyConfig struct {
+	Enabled   bool   `yaml:"enabled" json:"enabled"`
+	ServerURL string `yaml:"server_url" json:"server_url"`
+	AppToken  string `yaml:"app_token" json:"app_token"`
+	Priority  *int   `yaml:"priority" json:"priority,omitempty"`
+}
+
+type TeamsNotifyConfig struct {
+	Enabled    bool   `yaml:"enabled" json:"enabled"`
+	WebhookURL string `yaml:"webhook_url" json:"webhook_url"`
+}
+
 func BoolPtr(v bool) *bool { return &v }
 
 func defaultNotifications() NotificationsConfig {
@@ -224,7 +266,8 @@ func (n NotificationsConfig) MasterEnabled() bool {
 }
 
 func (n NotificationsConfig) AnyChannelEnabled() bool {
-	return n.Discord.Enabled || n.Telegram.Enabled || n.Ntfy.Enabled || n.Webhook.Enabled
+	return n.Discord.Enabled || n.Telegram.Enabled || n.Ntfy.Enabled || n.Webhook.Enabled ||
+		n.Slack.Enabled || n.Email.Enabled || n.Pushover.Enabled || n.Gotify.Enabled || n.Teams.Enabled
 }
 
 func (n NotificationsConfig) Clone() NotificationsConfig {
@@ -237,6 +280,10 @@ func (n NotificationsConfig) Clone() NotificationsConfig {
 		for k, v := range n.Webhook.Headers {
 			out.Webhook.Headers[k] = v
 		}
+	}
+	if n.Gotify.Priority != nil {
+		p := *n.Gotify.Priority
+		out.Gotify.Priority = &p
 	}
 	return out
 }
@@ -251,6 +298,9 @@ func (n *NotificationsConfig) Normalize() {
 	}
 	if n.Webhook.Headers == nil {
 		n.Webhook.Headers = map[string]string{}
+	}
+	if n.Email.Port <= 0 {
+		n.Email.Port = DefaultEmailPort
 	}
 }
 
@@ -706,7 +756,67 @@ func validateNotifications(n NotificationsConfig) []string {
 	if u := strings.TrimSpace(n.Webhook.URL); u != "" && !validHTTPURL(u) {
 		errs = append(errs, "notifications.webhook.url must be an http or https URL")
 	}
+	if n.Slack.Enabled && strings.TrimSpace(n.Slack.WebhookURL) == "" {
+		errs = append(errs, "notifications.slack.webhook_url is required when Slack is enabled")
+	}
+	if u := strings.TrimSpace(n.Slack.WebhookURL); u != "" && !validHTTPURL(u) {
+		errs = append(errs, "notifications.slack.webhook_url must be an http or https URL")
+	}
+	if n.Email.Enabled {
+		if strings.TrimSpace(n.Email.Host) == "" {
+			errs = append(errs, "notifications.email.host is required when email is enabled")
+		}
+		if strings.TrimSpace(n.Email.From) == "" {
+			errs = append(errs, "notifications.email.from is required when email is enabled")
+		}
+		if strings.TrimSpace(n.Email.To) == "" {
+			errs = append(errs, "notifications.email.to is required when email is enabled")
+		}
+	}
+	if n.Email.Port < 0 || n.Email.Port > 65535 {
+		errs = append(errs, "notifications.email.port must be between 1 and 65535")
+	}
+	if n.Pushover.Enabled {
+		if strings.TrimSpace(n.Pushover.APIToken) == "" {
+			errs = append(errs, "notifications.pushover.api_token is required when Pushover is enabled")
+		}
+		if strings.TrimSpace(n.Pushover.UserKey) == "" {
+			errs = append(errs, "notifications.pushover.user_key is required when Pushover is enabled")
+		}
+	}
+	if p := strings.TrimSpace(n.Pushover.Priority); p != "" && !validPushoverPriority(p) {
+		errs = append(errs, "notifications.pushover.priority must be -2, -1, 0, 1, or 2")
+	}
+	if n.Gotify.Enabled {
+		if strings.TrimSpace(n.Gotify.ServerURL) == "" {
+			errs = append(errs, "notifications.gotify.server_url is required when Gotify is enabled")
+		}
+		if strings.TrimSpace(n.Gotify.AppToken) == "" {
+			errs = append(errs, "notifications.gotify.app_token is required when Gotify is enabled")
+		}
+	}
+	if u := strings.TrimSpace(n.Gotify.ServerURL); u != "" && !validHTTPURL(u) {
+		errs = append(errs, "notifications.gotify.server_url must be an http or https URL")
+	}
+	if n.Gotify.Priority != nil && (*n.Gotify.Priority < 0 || *n.Gotify.Priority > 10) {
+		errs = append(errs, "notifications.gotify.priority must be between 0 and 10")
+	}
+	if n.Teams.Enabled && strings.TrimSpace(n.Teams.WebhookURL) == "" {
+		errs = append(errs, "notifications.teams.webhook_url is required when Microsoft Teams is enabled")
+	}
+	if u := strings.TrimSpace(n.Teams.WebhookURL); u != "" && !validHTTPURL(u) {
+		errs = append(errs, "notifications.teams.webhook_url must be an http or https URL")
+	}
 	return errs
+}
+
+func validPushoverPriority(p string) bool {
+	switch strings.TrimSpace(p) {
+	case "-2", "-1", "0", "1", "2":
+		return true
+	default:
+		return false
+	}
 }
 
 func validHTTPURL(raw string) bool {
