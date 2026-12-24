@@ -77,6 +77,14 @@ func (f *fakeCtrl) UpdateDataCap(req DataCapRequest) error    { return f.err }
 func (f *fakeCtrl) UpdateThresholds(req ThresholdsRequest) error {
 	return f.err
 }
+func (f *fakeCtrl) SetProfile(name string) error {
+	f.status.Profile.Current = name
+	return f.err
+}
+func (f *fakeCtrl) SetNetworkManagerMode(mode string) error {
+	f.status.NetworkManager.Mode = mode
+	return f.err
+}
 
 type errString string
 
@@ -274,6 +282,39 @@ func TestUnixNotificationsAndAuthRecovery(t *testing.T) {
 	resp.Body.Close()
 	if ctrl.authOn {
 		t.Fatal("password protection was not disabled")
+	}
+}
+
+func TestProfileAndNetworkManagerEndpoints(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{Profile: ProfileStatus{Current: "balanced"}, NetworkManager: NetworkManagerStatus{Mode: "auto"}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/profile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("profile GET=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/profile", "application/json", bytes.NewReader([]byte(`{"profile":"gaming"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.Profile.Current != "gaming" {
+		t.Fatalf("profile POST=%d current=%s", resp.StatusCode, ctrl.status.Profile.Current)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/network-manager", "application/json", bytes.NewReader([]byte(`{"mode":"enabled"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.NetworkManager.Mode != "enabled" {
+		t.Fatalf("nm POST=%d mode=%s", resp.StatusCode, ctrl.status.NetworkManager.Mode)
 	}
 }
 

@@ -50,6 +50,11 @@ type DemoController struct {
 	dnsServers     map[string][]string
 	speed          api.SpeedtestResponse
 	prometheusOn   bool
+	profile        string
+	nmMode         string
+	nmDetected     bool
+	nmReconcile    uint64
+	nmLast         time.Time
 }
 
 func NewDemoController() *DemoController {
@@ -84,6 +89,9 @@ func NewDemoController() *DemoController {
 		dnsServers:   map[string][]string{"eth0": {"1.1.1.1", "9.9.9.9"}, "wlan0": {"8.8.8.8"}, "usb0": {"1.1.1.1"}},
 		speed:        api.SpeedtestResponse{Results: map[string]api.SpeedtestResult{}},
 		prometheusOn: true,
+		profile:      "balanced",
+		nmMode:       "auto",
+		nmDetected:   true,
 	}
 	d.seed(now)
 	return d
@@ -205,7 +213,11 @@ func (d *DemoController) Status() api.Status {
 		Thresholds:          d.thresholds,
 		Auth:                api.AuthStatus{Enabled: d.authEnabled},
 		WebAuth:             d.authEnabled,
+		Profile:             d.profileStatusLocked(),
+		NetworkManager:      d.nmStatusLocked(),
 	}
+	st.Thresholds.Profile = st.Profile.Current
+	st.Thresholds.Presets = st.Profile.Presets
 	st.Hooks = d.hooks
 	st.DNS = api.DNSStatus{Enabled: d.dnsEnabled, Interfaces: d.dnsServers}
 	st.Speedtest = d.speed

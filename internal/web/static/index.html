@@ -52,6 +52,7 @@
         </div>
         <div class="hero-meta">
           <span id="mode-pill" class="pill">Auto</span>
+          <span id="nm-badge" class="pill pill-standby" hidden>NetworkManager</span>
           <span id="uptime" class="muted">Uptime —</span>
         </div>
       </div>
@@ -326,6 +327,38 @@
         </button>
       </div>
       <div id="advanced-body" class="saver-body" hidden>
+        <div class="profile-block">
+          <div class="saver-row">
+            <div>
+              <strong data-i18n="failoverProfile">Failover profile</strong>
+              <p class="muted" data-i18n="profileHelp">Pick a tuned preset or keep custom thresholds. Applying a profile updates live settings immediately.</p>
+            </div>
+            <span id="profile-pill" class="pill pill-standby">Balanced</span>
+          </div>
+          <div id="profile-grid" class="profile-grid" role="listbox" aria-label="Failover profile"></div>
+          <p id="profile-status" class="channel-status" hidden></p>
+        </div>
+        <div id="nm-panel" class="nm-panel" hidden>
+          <div class="saver-row">
+            <div>
+              <strong data-i18n="nmHarmony">NetworkManager harmony</strong>
+              <p class="muted" data-i18n="nmHelp">When NetworkManager reconnects Wi-Fi or renews DHCP, netshift re-applies default-route metrics without fighting the desktop.</p>
+            </div>
+            <span id="nm-pill" class="pill pill-standby">Auto</span>
+          </div>
+          <label class="saver-field"><span data-i18n="nmMode">Harmony mode</span>
+            <select id="nm-mode">
+              <option value="auto" data-i18n="nmAuto">Auto</option>
+              <option value="enabled" data-i18n="nmEnabled">Enabled</option>
+              <option value="disabled" data-i18n="nmDisabled">Disabled</option>
+            </select>
+          </label>
+          <p class="muted" id="nm-meta"></p>
+          <div class="channel-actions">
+            <button class="btn" id="nm-apply" type="button" data-i18n="apply">Apply</button>
+          </div>
+          <p id="nm-status" class="channel-status" hidden></p>
+        </div>
         <div class="adv-grid">
           <label class="saver-field"><span data-i18n="latencyThreshold">Latency threshold (ms)</span>
             <input id="th-latency" type="number" min="1" step="1" value="150">

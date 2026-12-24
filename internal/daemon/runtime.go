@@ -454,6 +454,7 @@ func (d *Daemon) UpdateThresholds(req api.ThresholdsRequest) error {
 		return fmt.Errorf("probe_interval must be <= cellular saver interval")
 	}
 	d.cfg = next
+	d.cfg.RefreshProfile()
 	d.syncEngineSettingsLocked()
 	d.mu.Unlock()
 	d.wakeProbe(d.primaryWake)
@@ -828,6 +829,10 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	}
 	st.Auth = api.AuthStatus{Enabled: d.authRequiredLocked()}
 	st.WebAuth = d.authRequiredLocked()
+	st.Profile = d.profileStatusLocked()
+	st.NetworkManager = d.nmStatusLocked()
+	st.Thresholds.Profile = st.Profile.Current
+	st.Thresholds.Presets = st.Profile.Presets
 }
 
 func (d *Daemon) isCellularLocked(name, role string) bool {

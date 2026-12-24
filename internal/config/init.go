@@ -61,6 +61,10 @@ cellular_saver:
   interval_seconds: 30
 # Runtime Web UI / API overrides. Survives daemon restarts.
 state_file: /var/lib/netshift/state.json
+# Optional failover preset: balanced (default), gaming, or server.
+profile: balanced
+# Desktop NetworkManager coexistence: auto (default), enabled, or disabled.
+network_manager: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

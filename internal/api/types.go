@@ -42,29 +42,31 @@ type LastSwitch struct {
 }
 
 type Status struct {
-	Mode                string              `json:"mode"`
-	Active              string              `json:"active"`
-	ActiveRole          string              `json:"active_role"`
-	Uptime              string              `json:"uptime"`
-	UptimeSec           float64             `json:"uptime_seconds"`
-	LastSwitch          *LastSwitch         `json:"last_switch,omitempty"`
-	Interfaces          []InterfaceStatus   `json:"interfaces"`
-	WebListen           string              `json:"web_listen,omitempty"`
-	WebAuth             bool                `json:"web_auth,omitempty"`
-	AutoDHCP            bool                `json:"auto_dhcp"`
-	BackupInterface     string              `json:"backup_interface,omitempty"`
-	EcoStandby          bool                `json:"eco_standby"`
-	CellularSaver       CellularSaverStatus `json:"cellular_saver"`
-	BackupProbeInterval string              `json:"backup_probe_interval,omitempty"`
-	Usage               UsageStatus         `json:"usage"`
-	DataCap             DataCapStatus       `json:"data_cap"`
-	Thresholds          ThresholdsStatus    `json:"thresholds"`
-	FailoverTest        FailoverTestStatus  `json:"failover_test"`
-	Auth                AuthStatus          `json:"auth"`
-	Hooks               HooksStatus         `json:"hooks"`
-	DNS                 DNSStatus           `json:"dns"`
-	Speedtest           SpeedtestResponse   `json:"speedtest"`
-	Integrations        IntegrationsStatus  `json:"integrations"`
+	Mode                string               `json:"mode"`
+	Active              string               `json:"active"`
+	ActiveRole          string               `json:"active_role"`
+	Uptime              string               `json:"uptime"`
+	UptimeSec           float64              `json:"uptime_seconds"`
+	LastSwitch          *LastSwitch          `json:"last_switch,omitempty"`
+	Interfaces          []InterfaceStatus    `json:"interfaces"`
+	WebListen           string               `json:"web_listen,omitempty"`
+	WebAuth             bool                 `json:"web_auth,omitempty"`
+	AutoDHCP            bool                 `json:"auto_dhcp"`
+	BackupInterface     string               `json:"backup_interface,omitempty"`
+	EcoStandby          bool                 `json:"eco_standby"`
+	CellularSaver       CellularSaverStatus  `json:"cellular_saver"`
+	BackupProbeInterval string               `json:"backup_probe_interval,omitempty"`
+	Usage               UsageStatus          `json:"usage"`
+	DataCap             DataCapStatus        `json:"data_cap"`
+	Thresholds          ThresholdsStatus     `json:"thresholds"`
+	FailoverTest        FailoverTestStatus   `json:"failover_test"`
+	Auth                AuthStatus           `json:"auth"`
+	Hooks               HooksStatus          `json:"hooks"`
+	DNS                 DNSStatus            `json:"dns"`
+	Speedtest           SpeedtestResponse    `json:"speedtest"`
+	Integrations        IntegrationsStatus   `json:"integrations"`
+	Profile             ProfileStatus        `json:"profile"`
+	NetworkManager      NetworkManagerStatus `json:"network_manager"`
 }
 
 // UsageStatus is cumulative traffic since the last reset.
@@ -88,11 +90,48 @@ type DataCapStatus struct {
 
 // ThresholdsStatus is the live failover / probe policy.
 type ThresholdsStatus struct {
+	LatencyThresholdMs  float64         `json:"latency_threshold_ms"`
+	PacketLossThreshold float64         `json:"packet_loss_threshold"`
+	ProbeInterval       string          `json:"probe_interval"`
+	Cooldown            string          `json:"cooldown"`
+	RecoveryWindow      string          `json:"recovery_window"`
+	Profile             string          `json:"profile,omitempty"`
+	Presets             []ProfilePreset `json:"presets,omitempty"`
+}
+
+// ProfilePreset is one built-in failover policy.
+type ProfilePreset struct {
+	Name                string  `json:"name"`
 	LatencyThresholdMs  float64 `json:"latency_threshold_ms"`
 	PacketLossThreshold float64 `json:"packet_loss_threshold"`
 	ProbeInterval       string  `json:"probe_interval"`
 	Cooldown            string  `json:"cooldown"`
 	RecoveryWindow      string  `json:"recovery_window"`
+}
+
+// ProfileStatus is the live profile plus available presets.
+type ProfileStatus struct {
+	Current string          `json:"current"`
+	Presets []ProfilePreset `json:"presets"`
+}
+
+// ProfileRequest switches the live failover profile.
+type ProfileRequest struct {
+	Profile string `json:"profile"`
+}
+
+// NetworkManagerStatus is desktop NetworkManager coexistence state.
+type NetworkManagerStatus struct {
+	Detected        bool       `json:"detected"`
+	Mode            string     `json:"mode"`
+	Active          bool       `json:"active"`
+	Reconciliations uint64     `json:"reconciliations"`
+	LastReconcileAt *time.Time `json:"last_reconcile_at,omitempty"`
+}
+
+// NetworkManagerRequest updates the NetworkManager harmony mode.
+type NetworkManagerRequest struct {
+	Mode string `json:"mode"`
 }
 
 // FailoverTestStatus reports an in-flight simulated failover.
@@ -218,6 +257,8 @@ type Controller interface {
 	TestFailover(duration time.Duration) error
 	UpdateDataCap(DataCapRequest) error
 	UpdateThresholds(ThresholdsRequest) error
+	SetProfile(name string) error
+	SetNetworkManagerMode(mode string) error
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

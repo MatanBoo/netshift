@@ -25,23 +25,25 @@ const (
 )
 
 type Config struct {
-	Interfaces    InterfacesConfig    `yaml:"interfaces"`
-	Probes        ProbesConfig        `yaml:"probes"`
-	Failover      FailoverConfig      `yaml:"failover"`
-	Routing       RoutingConfig       `yaml:"routing"`
-	API           APIConfig           `yaml:"api"`
-	Web           WebConfig           `yaml:"web"`
-	History       HistoryConfig       `yaml:"history"`
-	Hooks         HooksConfig         `yaml:"hooks"`
-	Notifications NotificationsConfig `yaml:"notifications"`
-	Log           LogConfig           `yaml:"log"`
-	AutoDHCP      bool                `yaml:"auto_dhcp"`
-	AutoDetectUSB bool                `yaml:"auto_detect_usb"`
-	EcoStandby    bool                `yaml:"eco_standby"`
-	CellularSaver CellularSaverConfig `yaml:"cellular_saver"`
-	StateFile     string              `yaml:"state_file"`
-	DNS           DNSConfig           `yaml:"dns"`
-	Prometheus    PrometheusConfig    `yaml:"prometheus"`
+	Interfaces     InterfacesConfig    `yaml:"interfaces"`
+	Probes         ProbesConfig        `yaml:"probes"`
+	Failover       FailoverConfig      `yaml:"failover"`
+	Routing        RoutingConfig       `yaml:"routing"`
+	API            APIConfig           `yaml:"api"`
+	Web            WebConfig           `yaml:"web"`
+	History        HistoryConfig       `yaml:"history"`
+	Hooks          HooksConfig         `yaml:"hooks"`
+	Notifications  NotificationsConfig `yaml:"notifications"`
+	Log            LogConfig           `yaml:"log"`
+	AutoDHCP       bool                `yaml:"auto_dhcp"`
+	AutoDetectUSB  bool                `yaml:"auto_detect_usb"`
+	EcoStandby     bool                `yaml:"eco_standby"`
+	CellularSaver  CellularSaverConfig `yaml:"cellular_saver"`
+	StateFile      string              `yaml:"state_file"`
+	DNS            DNSConfig           `yaml:"dns"`
+	Prometheus     PrometheusConfig    `yaml:"prometheus"`
+	Profile        string              `yaml:"profile"`
+	NetworkManager string              `yaml:"network_manager"`
 }
 
 // CellularSaverConfig is the user-facing Eco Standby / Cellular Saver policy.
@@ -310,12 +312,16 @@ func Defaults() Config {
 			Interfaces:      []string{},
 			IntervalSeconds: 30,
 		},
-		StateFile: DefaultStatePath,
+		StateFile:      DefaultStatePath,
+		Profile:        ProfileBalanced,
+		NetworkManager: NetworkManagerAuto,
 	}
 	cfg.Notifications.Normalize()
 	cfg.NormalizeCellularSaver()
 	cfg.NormalizeInterfaces()
 	cfg.NormalizeHooks()
+	cfg.NormalizeNetworkManager()
+	cfg.NormalizeProfile()
 	return cfg
 }
 
@@ -330,6 +336,10 @@ func Load(path string) (Config, error) {
 	// Leave nested enabled unset so an omitted cellular_saver.enabled key
 	// follows the legacy eco_standby bool.
 	cfg.CellularSaver.Enabled = nil
+	// Leave profile unset so an omitted key keeps YAML thresholds as-is
+	// instead of re-applying the balanced preset over custom values.
+	cfg.Profile = ""
+	cfg.NetworkManager = ""
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -346,6 +356,8 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeCellularSaver()
 	cfg.NormalizeInterfaces()
 	cfg.NormalizeHooks()
+	cfg.NormalizeNetworkManager()
+	cfg.NormalizeProfile()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -503,6 +515,13 @@ func (c Config) Validate() error {
 	case "debug", "info", "warn", "error":
 	default:
 		errs = append(errs, "log.level must be debug, info, warn, or error")
+	}
+
+	if !ValidConfigProfile(c.Profile) && strings.ToLower(strings.TrimSpace(c.Profile)) != ProfileCustom {
+		errs = append(errs, "profile must be balanced, gaming, or server")
+	}
+	if !ValidNetworkManagerMode(c.NetworkManager) {
+		errs = append(errs, "network_manager must be auto, enabled, or disabled")
 	}
 
 	errs = append(errs, validateNotifications(c.Notifications)...)
