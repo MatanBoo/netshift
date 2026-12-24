@@ -209,6 +209,45 @@ const I18N = {
     nmReconcile: "Reconciliations",
     nmSaved: "NetworkManager mode saved",
     nmBadge: "NM harmony",
+    performanceOverview: "Performance overview",
+    performanceOverviewHelp: "Live WAN health, recent latency, and the last few switches",
+    showMoreHistory: "Show more",
+    showLessHistory: "Show less",
+    catNetwork: "Network & Failover",
+    catCellular: "Cellular & Data",
+    catAlerts: "Alerts & Automation",
+    catSystem: "System & Security",
+    subInterfaces: "Interfaces & Priority Chain",
+    subProfile: "Failover Profile & Thresholds",
+    subSpeedtest: "Per-Interface Speedtest",
+    subSimTest: "Simulated Failover Test",
+    subUsageCap: "Live Data Usage & Data Cap",
+    notificationChannels: "Notification Channels",
+    failoverHooks: "Failover Hooks",
+    webUiPassword: "Web UI Password",
+    notifyChannelsHelp: "Discord, Telegram, ntfy, Slack, email, Pushover, Gotify, Teams, webhook",
+    speedtestHelp: "Measure download, upload, and ping on one WAN without moving server traffic.",
+    simTestHelp: "Switch to backup for a few seconds, then always return to primary from a server-side timer.",
+    test: "Test",
+    emailChannel: "Email",
+    smtpHost: "SMTP host",
+    smtpPort: "SMTP port",
+    smtpUser: "Username",
+    smtpPassword: "Password",
+    smtpFrom: "From",
+    smtpTo: "To",
+    savedPassword: "A password is saved. Leave blank to keep it.",
+    clearPassword: "Clear password",
+    apiToken: "API token",
+    userKey: "User key",
+    savedUserKey: "A user key is saved. Leave blank to keep it.",
+    appToken: "App token",
+    summaryNetwork: "{profile} · {count} interfaces",
+    summaryCellular: "Eco {eco} · {usage}",
+    summaryAlerts: "{count} active channels",
+    summarySystem: "Password {password} · NM {nm}",
+    passwordOn: "ON",
+    passwordOff: "OFF",
   },
   he: {
     tagline: "מעבר גיבוי בין כמה קווי WAN",
@@ -420,6 +459,45 @@ const I18N = {
     nmReconcile: "יישומים מחדש",
     nmSaved: "מצב NetworkManager נשמר",
     nmBadge: "הרמוניית NM",
+    performanceOverview: "סקירת ביצועים",
+    performanceOverviewHelp: "בריאות קווים חיה, השהיה אחרונה והמעברים האחרונים",
+    showMoreHistory: "הצג עוד",
+    showLessHistory: "הצג פחות",
+    catNetwork: "רשת ומעבר אוטומטי",
+    catCellular: "סלולר ונתונים",
+    catAlerts: "התראות ואוטומציה",
+    catSystem: "מערכת ואבטחה",
+    subInterfaces: "ממשקים ושרשרת עדיפויות",
+    subProfile: "פרופיל מעבר וספים",
+    subSpeedtest: "בדיקת מהירות לכל ממשק",
+    subSimTest: "בדיקת מעבר גיבוי מדומה",
+    subUsageCap: "צריכת נתונים חיה ותקרת נתונים",
+    notificationChannels: "ערוצי התראה",
+    failoverHooks: "הוקי מעבר גיבוי",
+    webUiPassword: "סיסמת ממשק הווב",
+    notifyChannelsHelp: "Discord, Telegram, ntfy, Slack, דוא״ל, Pushover, Gotify, Teams, webhook",
+    speedtestHelp: "מדידת הורדה, העלאה ופינג על קו WAN אחד בלי להזיז את תעבורת השרת.",
+    simTestHelp: "מעבר לגיבוי לכמה שניות, ואז חזרה תמיד לקו הראשי לפי טיימר בשרת.",
+    test: "בדיקה",
+    emailChannel: "דוא״ל",
+    smtpHost: "שרת SMTP",
+    smtpPort: "פורט SMTP",
+    smtpUser: "שם משתמש",
+    smtpPassword: "סיסמה",
+    smtpFrom: "מאת",
+    smtpTo: "אל",
+    savedPassword: "סיסמה שמורה. השאירו ריק כדי לשמור אותה.",
+    clearPassword: "מחיקת סיסמה",
+    apiToken: "אסימון API",
+    userKey: "מפתח משתמש",
+    savedUserKey: "מפתח משתמש שמור. השאירו ריק כדי לשמור אותו.",
+    appToken: "אסימון אפליקציה",
+    summaryNetwork: "{profile} · {count} ממשקים",
+    summaryCellular: "חיסכון {eco} · {usage}",
+    summaryAlerts: "{count} ערוצים פעילים",
+    summarySystem: "סיסמה {password} · NM {nm}",
+    passwordOn: "פועלת",
+    passwordOff: "כבויה",
   },
 };
 
@@ -442,6 +520,8 @@ const state = {
   authRequired: false,
   hooksDirty: false,
   dnsDirty: false,
+  historyExpanded: false,
+  openChannels: {},
 };
 
 const els = {
@@ -450,6 +530,12 @@ const els = {
   iface: document.getElementById("active-iface"),
   mode: document.getElementById("mode-pill"),
   uptime: document.getElementById("uptime"),
+  health: document.getElementById("health-pill"),
+  heroPing: document.getElementById("hero-ping"),
+  heroLoss: document.getElementById("hero-loss"),
+  heroSwitches: document.getElementById("hero-switches"),
+  historyMore: document.getElementById("history-more"),
+  speedtestList: document.getElementById("speedtest-list"),
   grid: document.getElementById("wan-grid"),
   history: document.getElementById("history"),
   autoDHCP: document.getElementById("auto-dhcp"),
@@ -746,11 +832,16 @@ function renderUsage(st) {
 function renderHistory(events) {
   if (!events || events.length === 0) {
     els.history.innerHTML = `<li class="empty">${t("noSwitches")}</li>`;
+    if (els.historyMore) els.historyMore.hidden = true;
     return;
   }
-  els.history.innerHTML = events
-    .slice()
-    .reverse()
+  const ordered = events.slice().reverse();
+  const visible = state.historyExpanded ? ordered : ordered.slice(0, 4);
+  if (els.historyMore) {
+    els.historyMore.hidden = ordered.length <= 4;
+    els.historyMore.textContent = state.historyExpanded ? t("showLessHistory") : t("showMoreHistory");
+  }
+  els.history.innerHTML = visible
     .map((ev) => {
       const when = formatWhen(ev.time);
       const p = ev.primary || {};
@@ -789,7 +880,15 @@ function render(snapshot) {
     els.mode.textContent = t("auto");
     els.mode.className = "pill pill-active";
   }
-  els.uptime.innerHTML = t("uptime") + " " + ltr(st.uptime || "—");
+  els.uptime.innerHTML = ltr(st.uptime || "—");
+  const activeIface = (st.interfaces || []).find((iface) => iface.name === st.active) || (st.interfaces || [])[0] || {};
+  if (els.heroPing) els.heroPing.innerHTML = ltr(fmtLatency(activeIface));
+  if (els.heroLoss) els.heroLoss.innerHTML = ltr(Number(activeIface.loss_pct || 0).toFixed(1) + "%");
+  if (els.health) {
+    els.health.textContent = healthLabel(activeIface.state);
+    els.health.className = "pill " + healthClass(activeIface.state);
+  }
+  renderHeroSwitches(st);
   if (els.autoDHCP && document.activeElement !== els.autoDHCP) {
     els.autoDHCP.checked = !!st.auto_dhcp;
   }
@@ -811,6 +910,8 @@ function render(snapshot) {
   renderDNS(st);
   renderIntegrations(st);
   renderHistory(snapshot.history || []);
+  renderSpeedtestList(st);
+  renderCategorySummaries(st);
 }
 
 function setLive(kind) {
@@ -877,6 +978,16 @@ function formatHeaders(headers) {
   return Object.keys(headers).map((k) => k + ": " + (headers[k] || "")).join("\n");
 }
 
+const NOTIFY_CHANNELS = ["discord", "telegram", "ntfy", "slack", "email", "pushover", "gotify", "teams", "webhook"];
+
+function setChannelOpen(channel, open) {
+  const panel = document.querySelector(`[data-channel-panel="${channel}"]`);
+  if (!panel) return;
+  panel.hidden = !open;
+  if (open) state.openChannels[channel] = true;
+  else delete state.openChannels[channel];
+}
+
 function fillNotifications(cfg) {
   state.notifications = cfg;
   state.notifyLoaded = true;
@@ -915,6 +1026,50 @@ function fillNotifications(cfg) {
   document.getElementById("webhook-url-hint").hidden = !webhook.url_set;
   document.getElementById("webhook-headers").value = formatHeaders(webhook.headers);
   document.getElementById("webhook-headers-hint").hidden = !webhook.headers_set;
+
+  const slack = cfg.slack || {};
+  setSwitch(document.getElementById("slack-enabled"), !!slack.enabled);
+  document.getElementById("slack-url").value = "";
+  document.getElementById("slack-url").placeholder = slack.webhook_url_set ? "Saved webhook URL" : "https://hooks.slack.com/services/…";
+  document.getElementById("slack-url-hint").hidden = !slack.webhook_url_set;
+
+  const email = cfg.email || {};
+  setSwitch(document.getElementById("email-enabled"), !!email.enabled);
+  if (document.activeElement !== document.getElementById("email-host")) document.getElementById("email-host").value = email.host || "";
+  if (document.activeElement !== document.getElementById("email-port")) document.getElementById("email-port").value = String(email.port || 587);
+  if (document.activeElement !== document.getElementById("email-username")) document.getElementById("email-username").value = email.username || "";
+  document.getElementById("email-password").value = "";
+  document.getElementById("email-password").placeholder = email.password_set ? "Saved password" : "";
+  document.getElementById("email-password-hint").hidden = !email.password_set;
+  if (document.activeElement !== document.getElementById("email-from")) document.getElementById("email-from").value = email.from || "";
+  if (document.activeElement !== document.getElementById("email-to")) document.getElementById("email-to").value = email.to || "";
+
+  const pushover = cfg.pushover || {};
+  setSwitch(document.getElementById("pushover-enabled"), !!pushover.enabled);
+  document.getElementById("pushover-token").value = "";
+  document.getElementById("pushover-token-hint").hidden = !pushover.api_token_set;
+  document.getElementById("pushover-user").value = "";
+  document.getElementById("pushover-user-hint").hidden = !pushover.user_key_set;
+  if (document.activeElement !== document.getElementById("pushover-priority")) document.getElementById("pushover-priority").value = pushover.priority || "";
+
+  const gotify = cfg.gotify || {};
+  setSwitch(document.getElementById("gotify-enabled"), !!gotify.enabled);
+  if (document.activeElement !== document.getElementById("gotify-server")) document.getElementById("gotify-server").value = gotify.server_url || "";
+  document.getElementById("gotify-token").value = "";
+  document.getElementById("gotify-token-hint").hidden = !gotify.app_token_set;
+  if (document.activeElement !== document.getElementById("gotify-priority")) document.getElementById("gotify-priority").value = String(gotify.priority == null ? 5 : gotify.priority);
+
+  const teams = cfg.teams || {};
+  setSwitch(document.getElementById("teams-enabled"), !!teams.enabled);
+  document.getElementById("teams-url").value = "";
+  document.getElementById("teams-url").placeholder = teams.webhook_url_set ? "Saved webhook URL" : "https://outlook.office.com/webhook/…";
+  document.getElementById("teams-url-hint").hidden = !teams.webhook_url_set;
+
+  NOTIFY_CHANNELS.forEach((channel) => {
+    const enabled = !!(cfg[channel] && cfg[channel].enabled);
+    if (enabled || state.openChannels[channel]) setChannelOpen(channel, true);
+  });
+  renderCategorySummaries((state.snapshot && state.snapshot.status) || {});
 }
 
 async function loadNotifications() {
@@ -973,6 +1128,55 @@ function channelPayload(channel) {
       },
     };
   }
+  if (channel === "slack") {
+    return {
+      slack: {
+        enabled: document.getElementById("slack-enabled").checked,
+        webhook_url: secretValue(document.getElementById("slack-url"), cfg.slack && cfg.slack.webhook_url_set),
+      },
+    };
+  }
+  if (channel === "email") {
+    return {
+      email: {
+        enabled: document.getElementById("email-enabled").checked,
+        host: document.getElementById("email-host").value.trim(),
+        port: Number(document.getElementById("email-port").value) || 587,
+        username: document.getElementById("email-username").value.trim(),
+        password: secretValue(document.getElementById("email-password"), cfg.email && cfg.email.password_set),
+        from: document.getElementById("email-from").value.trim(),
+        to: document.getElementById("email-to").value.trim(),
+      },
+    };
+  }
+  if (channel === "pushover") {
+    return {
+      pushover: {
+        enabled: document.getElementById("pushover-enabled").checked,
+        api_token: secretValue(document.getElementById("pushover-token"), cfg.pushover && cfg.pushover.api_token_set),
+        user_key: secretValue(document.getElementById("pushover-user"), cfg.pushover && cfg.pushover.user_key_set),
+        priority: document.getElementById("pushover-priority").value.trim(),
+      },
+    };
+  }
+  if (channel === "gotify") {
+    return {
+      gotify: {
+        enabled: document.getElementById("gotify-enabled").checked,
+        server_url: document.getElementById("gotify-server").value.trim(),
+        app_token: secretValue(document.getElementById("gotify-token"), cfg.gotify && cfg.gotify.app_token_set),
+        priority: Number(document.getElementById("gotify-priority").value) || 0,
+      },
+    };
+  }
+  if (channel === "teams") {
+    return {
+      teams: {
+        enabled: document.getElementById("teams-enabled").checked,
+        webhook_url: secretValue(document.getElementById("teams-url"), cfg.teams && cfg.teams.webhook_url_set),
+      },
+    };
+  }
   return {
     webhook: {
       enabled: document.getElementById("webhook-enabled").checked,
@@ -985,18 +1189,19 @@ function channelPayload(channel) {
 function bindNotifications() {
   const expand = document.getElementById("notify-expand");
   const body = document.getElementById("notify-body");
-  expand.addEventListener("click", () => {
-    const open = body.hidden;
-    body.hidden = !open;
-    expand.setAttribute("aria-expanded", open ? "true" : "false");
-  });
+  if (expand && body) {
+    expand.addEventListener("click", () => {
+      const open = body.hidden;
+      body.hidden = !open;
+      expand.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
 
-  document.querySelectorAll(".channel-tabs .tab[data-channel]").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      document.querySelectorAll(".channel-tabs .tab[data-channel]").forEach((item) => item.classList.toggle("is-active", item === tab));
-      document.querySelectorAll("[data-channel-panel]").forEach((panel) => {
-        panel.classList.toggle("is-active", panel.dataset.channelPanel === tab.dataset.channel);
-      });
+  document.querySelectorAll("[data-channel-open]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const channel = btn.dataset.channelOpen;
+      const panel = document.querySelector(`[data-channel-panel="${channel}"]`);
+      setChannelOpen(channel, panel && panel.hidden);
     });
   });
 
@@ -1026,10 +1231,12 @@ function bindNotifications() {
     });
   });
 
-  ["discord", "telegram", "ntfy", "webhook"].forEach((channel) => {
+  NOTIFY_CHANNELS.forEach((channel) => {
     const toggle = document.getElementById(channel + "-enabled");
+    if (!toggle) return;
     toggle.addEventListener("change", async () => {
       setSwitch(toggle, toggle.checked);
+      if (toggle.checked) setChannelOpen(channel, true);
       try {
         const body = channelPayload(channel);
         await saveNotifications(body, channel + " " + (toggle.checked ? t("enabled") : t("disabled")));
@@ -1094,6 +1301,11 @@ function bindNotifications() {
       if (channel === "telegram") body.telegram = { bot_token: "__clear__" };
       if (channel === "ntfy") body.ntfy = { token: "__clear__" };
       if (channel === "webhook") body.webhook = { url: "__clear__" };
+      if (channel === "slack") body.slack = { webhook_url: "__clear__" };
+      if (channel === "email") body.email = { password: "__clear__" };
+      if (channel === "pushover") body.pushover = { api_token: "__clear__", user_key: "__clear__" };
+      if (channel === "gotify") body.gotify = { app_token: "__clear__" };
+      if (channel === "teams") body.teams = { webhook_url: "__clear__" };
       try {
         await saveNotifications(body, t("secretCleared"));
         channelStatus(channel, true, t("cleared"));
@@ -1457,7 +1669,7 @@ function renderNetworkManager(st) {
     badge.className = "pill " + (nm.active ? "pill-active" : "pill-standby");
   }
   const panel = document.getElementById("nm-panel");
-  if (panel) panel.hidden = !show;
+  if (panel) panel.hidden = false;
   const pill = document.getElementById("nm-pill");
   if (pill) {
     pill.textContent = nm.active ? t("nmActive") : t("nmIdle");
@@ -1898,6 +2110,7 @@ async function boot() {
   bindAdvanced();
   bindWave2();
   bindChart();
+  bindLayout();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
     state.authRequired = !!auth.required;
@@ -1910,6 +2123,104 @@ async function boot() {
   loadNotifications();
   loadMetrics();
   setInterval(() => loadMetrics().catch(() => {}), 30000);
+}
+
+function renderHeroSwitches(st) {
+  if (!els.heroSwitches) return;
+  const ifaces = st.interfaces || [];
+  if (!ifaces.length) return;
+  els.heroSwitches.innerHTML = ifaces.map((iface) => {
+    const active = iface.name === st.active ? " btn-primary" : "";
+    return `<button class="btn btn-hero${active}" data-hero-switch="${escapeHtml(iface.name)}" type="button">${t("switchIface")} ${ltr(iface.name)}</button>`;
+  }).join("");
+}
+
+function renderSpeedtestList(st) {
+  if (!els.speedtestList) return;
+  const testing = st.speedtest && st.speedtest.running;
+  els.speedtestList.innerHTML = (st.interfaces || []).map((iface) => {
+    return `<div class="speedtest-row">
+      <div><strong>${ltr(iface.name)}</strong><div class="muted">${roleLabel(iface.role)}</div>${speedtestLine(st, iface.name)}</div>
+      <button class="btn" type="button" data-speedtest="${escapeHtml(iface.name)}"${testing ? " disabled" : ""}>${testing ? t("speedtestRunning") : t("speedtest")}</button>
+    </div>`;
+  }).join("");
+}
+
+function renderCategorySummaries(st) {
+  const ifaces = (st && st.interfaces) || [];
+  const profile = ((st && st.profile && st.profile.current) || "balanced");
+  const saver = saverConfig(st || {});
+  const usage = formatBytes(((st && st.interfaces) || []).reduce((sum, iface) => sum + (Number(iface.total_bytes) || 0), 0));
+  const notify = state.notifications || {};
+  const activeChannels = NOTIFY_CHANNELS.filter((channel) => notify[channel] && notify[channel].enabled).length;
+  const password = (st && st.auth && st.auth.enabled) ? t("passwordOn") : t("passwordOff");
+  const nm = (st && st.network_manager && st.network_manager.mode) || "auto";
+  const set = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  set("sum-network", t("summaryNetwork").replace("{profile}", profileLabel(profile)).replace("{count}", String(ifaces.length)));
+  set("sum-cellular", t("summaryCellular").replace("{eco}", saver.enabled ? t("on") : t("off")).replace("{usage}", usage));
+  set("sum-alerts", t("summaryAlerts").replace("{count}", String(activeChannels)));
+  set("sum-system", t("summarySystem").replace("{password}", password).replace("{nm}", nm === "auto" ? t("nmAuto") : nm === "enabled" ? t("nmEnabled") : t("nmDisabled")));
+}
+
+function bindLayout() {
+  document.querySelectorAll(".category-toggle").forEach((btn) => {
+    const key = "netshift.cat." + (btn.closest("[data-category]") || {}).dataset.category;
+    const body = document.getElementById(btn.getAttribute("aria-controls"));
+    const saved = localStorage.getItem(key);
+    const open = saved === "1";
+    if (body) body.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.addEventListener("click", () => {
+      const next = body.hidden;
+      body.hidden = !next;
+      btn.setAttribute("aria-expanded", next ? "true" : "false");
+      localStorage.setItem(key, next ? "1" : "0");
+    });
+  });
+  document.querySelectorAll(".subtabs .tab[data-sub]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const group = tab.dataset.sub;
+      document.querySelectorAll(`.subtabs .tab[data-sub="${group}"]`).forEach((item) => item.classList.toggle("is-active", item === tab));
+      document.querySelectorAll(`[data-subpanel="${group}"]`).forEach((panel) => {
+        panel.classList.toggle("is-active", panel.dataset.panel === tab.dataset.panel);
+      });
+    });
+  });
+  if (els.historyMore) {
+    els.historyMore.addEventListener("click", () => {
+      state.historyExpanded = !state.historyExpanded;
+      if (state.snapshot) renderHistory(state.snapshot.history || []);
+    });
+  }
+  if (els.heroSwitches) {
+    els.heroSwitches.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-hero-switch]");
+      if (btn) doAction(btn.dataset.heroSwitch);
+    });
+  }
+  if (els.speedtestList) {
+    els.speedtestList.addEventListener("click", async (ev) => {
+      const stest = ev.target.closest("[data-speedtest]");
+      if (!stest) return;
+      stest.disabled = true;
+      stest.textContent = t("speedtestRunning");
+      try {
+        await api("/api/v1/speedtest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ interface: stest.dataset.speedtest }),
+        });
+        toast(t("speedtestDone"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+        await refresh();
+      }
+    });
+  }
 }
 
 function renderChain(st) {

@@ -13,13 +13,16 @@ import (
 )
 
 type socketCtrl struct {
-	status   api.Status
-	saverOn  bool
-	notifyOn bool
-	authOn   bool
-	password string
-	cap      api.DataCapRequest
-	reset    bool
+	status     api.Status
+	saverOn    bool
+	notifyOn   bool
+	notifyView notify.View
+	notifyUpd  notify.Update
+	notifyTest string
+	authOn     bool
+	password   string
+	cap        api.DataCapRequest
+	reset      bool
 }
 
 func (s *socketCtrl) Status() api.Status {
@@ -105,15 +108,45 @@ func (s *socketCtrl) SetNetworkManagerMode(mode string) error {
 	s.status.NetworkManager.Active = mode != "disabled"
 	return nil
 }
-func (s *socketCtrl) Notifications() notify.View { return notify.View{Enabled: s.notifyOn} }
+func (s *socketCtrl) Notifications() notify.View {
+	view := s.notifyView
+	view.Enabled = s.notifyOn
+	return view
+}
 func (s *socketCtrl) UpdateNotifications(upd notify.Update) (notify.View, error) {
+	s.notifyUpd = upd
 	if upd.Enabled != nil {
 		s.notifyOn = *upd.Enabled
 	}
+	if upd.Slack != nil {
+		if upd.Slack.Enabled != nil {
+			s.notifyView.Slack.Enabled = *upd.Slack.Enabled
+		}
+		if upd.Slack.WebhookURL != nil && *upd.Slack.WebhookURL != "" && *upd.Slack.WebhookURL != "********" {
+			s.notifyView.Slack.WebhookURLSet = true
+			s.notifyView.Slack.WebhookURL = "********"
+		}
+	}
+	if upd.Email != nil {
+		if upd.Email.Enabled != nil {
+			s.notifyView.Email.Enabled = *upd.Email.Enabled
+		}
+		if upd.Email.Host != nil {
+			s.notifyView.Email.Host = *upd.Email.Host
+		}
+		if upd.Email.Password != nil && *upd.Email.Password != "" && *upd.Email.Password != "********" {
+			s.notifyView.Email.PasswordSet = true
+			s.notifyView.Email.Password = "********"
+		}
+	}
 	return s.Notifications(), nil
 }
-func (s *socketCtrl) TestNotifications(context.Context, string) notify.TestResponse {
-	return notify.TestResponse{Results: []notify.ChannelResult{{Channel: "discord", OK: true}}}
+func (s *socketCtrl) TestNotifications(_ context.Context, channel string) notify.TestResponse {
+	s.notifyTest = channel
+	if channel == "" {
+		channel = "discord"
+	}
+	return notify.TestResponse{Results: []notify.ChannelResult{{Channel: channel, OK: true}}}
 }
 func (s *socketCtrl) AuthRequired() bool { return s.authOn }
 func (s *socketCtrl) SetAuthPassword(password string) error {
@@ -200,6 +233,30 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"notify", "test", "--socket", sock}); code != 0 {
 		t.Fatalf("notify test exit %d", code)
+	}
+	if code := Run([]string{"notify", "list", "--socket", sock}); code != 0 {
+		t.Fatalf("notify list exit %d", code)
+	}
+	if code := Run([]string{"notify", "slack", "set", "--webhook-url", "https://hooks.slack.example/secret", "--socket", sock}); code != 0 {
+		t.Fatalf("notify slack set exit %d", code)
+	}
+	if s := ctrl.notifyUpd.Slack; s == nil || s.WebhookURL == nil || *s.WebhookURL != "https://hooks.slack.example/secret" {
+		t.Fatalf("slack set payload=%+v", ctrl.notifyUpd.Slack)
+	}
+	if code := Run([]string{"notify", "slack", "on", "--socket", sock}); code != 0 || !ctrl.notifyView.Slack.Enabled {
+		t.Fatalf("notify slack on exit %d enabled=%v", code, ctrl.notifyView.Slack.Enabled)
+	}
+	if code := Run([]string{"notify", "email", "set", "--host", "smtp.example.com", "--password", "smtp-secret", "--from", "a@example.com", "--to", "b@example.com", "--socket", sock}); code != 0 {
+		t.Fatalf("notify email set exit %d", code)
+	}
+	if ctrl.notifyUpd.Email == nil || ctrl.notifyUpd.Email.Host == nil || *ctrl.notifyUpd.Email.Host != "smtp.example.com" {
+		t.Fatalf("email set payload=%+v", ctrl.notifyUpd.Email)
+	}
+	if code := Run([]string{"notify", "test", "gotify", "--socket", sock}); code != 0 || ctrl.notifyTest != "gotify" {
+		t.Fatalf("notify test gotify exit %d channel=%q", code, ctrl.notifyTest)
+	}
+	if code := Run([]string{"notify", "teams", "test", "--socket", sock}); code != 0 || ctrl.notifyTest != "teams" {
+		t.Fatalf("notify teams test exit %d channel=%q", code, ctrl.notifyTest)
 	}
 
 	if code := Run([]string{"web-auth", "status", "--socket", sock}); code != 0 {

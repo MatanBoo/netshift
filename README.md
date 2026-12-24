@@ -124,7 +124,7 @@ sudo netshift status --json
 - **Hysteresis and cooldown.** After a switch, `failover.cooldown` holds the new path. Failback waits until primary stays healthy for `failover.recovery_window`.
 - **Built-in Auto-DHCP for USB tethering.** Toggleable in the Web UI. Brings a backup tether UP and leases IPv4 with a built-in DHCPv4 client when NetworkManager is not already doing that job.
 - **Cellular Saver.** Eco standby slows backup cellular probes (30s by default) while primary is healthy, then escalates to the fast 2s cadence the moment primary degrades.
-- **Toggleable multi-channel notifications.** Discord, Telegram, ntfy, and a generic webhook, each with its own enable switch plus a master mute.
+- **Toggleable multi-channel notifications.** Discord, Telegram, ntfy, Slack, email (SMTP), Pushover, Gotify, Microsoft Teams, and a generic webhook, each with its own enable switch plus a master mute.
 - **Persistent runtime state.** Dashboard changes to Auto-DHCP, Cellular Saver, notifications, thresholds, data-cap policy, and usage counters survive restarts in `/var/lib/netshift/state.json`.
 - **Live interface counters and cellular data cap.** RX/TX usage is accumulated from sysfs, survives USB reconnects, and can alert or pause automatic failover when a cap is reached.
 - **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
@@ -207,7 +207,8 @@ These figures come from a live test on Matan's home server.
 | `netshift profile [set <balanced\|gaming\|server>] [--json]` | Show the current profile and presets, or apply one live |
 | `netshift nm [status\|mode <auto\|enabled\|disabled>] [--json]` | Show or change NetworkManager harmony |
 | `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
-| `netshift notify [on\|off\|test] [--json]` | Master notification switch, channel summary, or a test send |
+| `netshift notify [list\|on\|off\|test [channel]] [--json]` | List channels, master mute, or send a test alert |
+| `netshift notify <channel> [on\|off\|set\|test]` | Enable, configure, or test Discord, Telegram, ntfy, webhook, Slack, email, Pushover, Gotify, or Teams |
 | `netshift web-auth [status\|set\|disable]` | Show, set, or recover Web UI password protection |
 | `netshift interfaces [--json]` | List every WAN with priority, role, state, metric, latency, and loss |
 | `netshift interfaces reorder <iface1,iface2,...>` | Persist a new priority order |
@@ -269,7 +270,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `hooks.timeout` | `15s` | Hook timeout |
 | `dns.enabled` | `false` | Apply the active WAN DNS servers after a switch |
 | `prometheus.enabled` | `true` | Serve Prometheus text at `/metrics` |
-| `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, and webhook alerts |
+| `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, Slack, email, Pushover, Gotify, Teams, and webhook alerts |
 
 Unknown YAML fields are rejected. Durations must include units (`30s`, `150ms`).
 
@@ -394,9 +395,9 @@ The installed app caches the shell (HTML, CSS, JS, icons). Live `/api/` response
 
 ## Notifications
 
-`netshift` can send failover, failback, manual-switch, and link up/down alerts to Discord, Telegram, ntfy, or a generic JSON webhook. Delivery is asynchronous with a short HTTP timeout, so a slow endpoint never delays routing.
+`netshift` can send failover, failback, manual-switch, and link up/down alerts to Discord, Telegram, ntfy, Slack, email (SMTP with STARTTLS on 587 or implicit TLS on 465), Pushover, Gotify, Microsoft Teams, or a generic JSON webhook. Delivery is asynchronous with a short HTTP timeout, so a slow endpoint never delays routing.
 
-Configure channels in `/etc/netshift/config.yaml` or from the dashboard **Notifications** card:
+Configure channels in `/etc/netshift/config.yaml`, from the dashboard **Alerts & Automation** category, or with `netshift notify <channel> set`:
 
 ```yaml
 notifications:
@@ -423,6 +424,30 @@ notifications:
     enabled: false
     url: ""
     headers: {}
+  slack:
+    enabled: false
+    webhook_url: ""
+  email:
+    enabled: false
+    host: smtp.example.com
+    port: 587
+    username: ""
+    password: ""
+    from: netshift@example.com
+    to: ops@example.com
+  pushover:
+    enabled: false
+    api_token: ""
+    user_key: ""
+    priority: ""
+  gotify:
+    enabled: false
+    server_url: ""
+    app_token: ""
+    priority: 5
+  teams:
+    enabled: false
+    webhook_url: ""
 ```
 
 Each channel has its own `enabled` flag, so you can turn Discord off without deleting the webhook URL. The Web UI master toggle mutes every channel in one click.
