@@ -855,7 +855,7 @@ function renderHistory(events) {
           <div class="snap">
             <span class="pill ${healthClass(p.state)}">${t("primary")} ${healthLabel(p.state)}</span>
             <span class="pill ${healthClass(b.state)}">${t("backup")} ${healthLabel(b.state)}</span>
-            <span class="pill">${t("loss")} ${ltr(Number(p.loss_pct || 0).toFixed(1) + "% / " + Number(b.loss_pct || 0).toFixed(1) + "%")}</span>
+            <span class="pill"><span>${t("loss")}</span>${ltr(Number(p.loss_pct || 0).toFixed(1) + "% / " + Number(b.loss_pct || 0).toFixed(1) + "%")}</span>
           </div>
         </div>
       </li>`;

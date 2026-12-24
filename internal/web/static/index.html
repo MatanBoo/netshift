@@ -107,7 +107,7 @@
       <section class="card category" data-category="network">
         <button class="category-toggle" type="button" aria-expanded="false" aria-controls="cat-network">
           <span class="chevron" aria-hidden="true">›</span>
-          <span class="category-icon" aria-hidden="true">⇄</span>
+          <span class="category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-1.4L21.8 8l-5.4 5.4L15 12l3-3H7V7Zm10 10H6l3 3-1.4 1.4L2.2 16l5.4-5.4L9 12l-3 3h11v2Z"/></svg></span>
           <span class="category-copy">
             <strong data-i18n="catNetwork">Network &amp; Failover</strong>
             <span class="muted" id="sum-network">—</span>
@@ -219,7 +219,7 @@
       <section class="card category" data-category="cellular">
         <button class="category-toggle" type="button" aria-expanded="false" aria-controls="cat-cellular">
           <span class="chevron" aria-hidden="true">›</span>
-          <span class="category-icon" aria-hidden="true">◉</span>
+          <span class="category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm0 3.2A5.8 5.8 0 1 0 17.8 12 5.8 5.8 0 0 0 12 6.2Zm0 3.3A2.5 2.5 0 1 1 9.5 12 2.5 2.5 0 0 1 12 9.5Z"/></svg></span>
           <span class="category-copy">
             <strong data-i18n="catCellular">Cellular &amp; Data</strong>
             <span class="muted" id="sum-cellular">—</span>
@@ -232,18 +232,11 @@
           </div>
 
           <div class="subpanel is-active" data-subpanel="cellular" data-panel="saver" id="saver-card">
-            <div class="saver-head">
-              <div class="saver-title">
-                <h2><span data-i18n="cellularSaver">Cellular Saver</span> <span class="muted" data-i18n="ecoStandby">(Eco Standby)</span></h2>
-                <span class="muted" data-i18n="saverHelp">Slow selected standby links to save battery and data</span>
-              </div>
-              <span id="saver-pill" class="pill pill-active">On</span>
-            </div>
             <button class="saver-expand" id="saver-expand" type="button" hidden aria-expanded="true" aria-controls="saver-body"></button>
             <div id="saver-body" class="saver-body">
               <div class="saver-row">
                 <div>
-                  <strong data-i18n="cellularSaver">Cellular Saver</strong>
+                  <strong><span data-i18n="cellularSaver">Cellular Saver</span> <span class="muted" data-i18n="ecoStandby">(Eco Standby)</span></strong>
                   <p class="muted" data-i18n="saverOnHelp">On by default. Selected standby links probe slowly while the active link is healthy.</p>
                 </div>
                 <label class="switch">
@@ -339,7 +332,7 @@
       <section class="card category" data-category="alerts">
         <button class="category-toggle" type="button" aria-expanded="false" aria-controls="cat-alerts">
           <span class="chevron" aria-hidden="true">›</span>
-          <span class="category-icon" aria-hidden="true">◔</span>
+          <span class="category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 1 7 7v3.2l1.6 2.4H3.4L5 13.2V10a7 7 0 0 1 7-7Zm0 18a2.5 2.5 0 0 1-2.4-2h4.8A2.5 2.5 0 0 1 12 21Z"/></svg></span>
           <span class="category-copy">
             <strong data-i18n="catAlerts">Alerts &amp; Automation</strong>
             <span class="muted" id="sum-alerts">—</span>
@@ -637,7 +630,7 @@
       <section class="card category" data-category="system">
         <button class="category-toggle" type="button" aria-expanded="false" aria-controls="cat-system">
           <span class="chevron" aria-hidden="true">›</span>
-          <span class="category-icon" aria-hidden="true">▣</span>
+          <span class="category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm0 4.2 5 1.9V11c0 3.4-2.1 6.6-5 8-2.9-1.4-5-4.6-5-8V8.1l5-1.9Z"/></svg></span>
           <span class="category-copy">
             <strong data-i18n="catSystem">System &amp; Security</strong>
             <span class="muted" id="sum-system">—</span>
