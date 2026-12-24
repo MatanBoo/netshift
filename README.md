@@ -82,6 +82,7 @@ sudo netshift status --json
 - **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
 - **Safe failover self-test.** The dashboard can switch to backup for a few seconds and always returns to primary from a server-side timer.
 - **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, English/Hebrew RTL, and optional password protection, installable on Android and iPhone.
+- **Android status display APK.** A lightweight native kiosk app that turns a USB-tethered backup phone into an always-on full-screen WAN dashboard.
 - **3+ WAN priority chain.** Ordered failover and failback across Ethernet, Wi-Fi, USB tethering, or any other NICs, with staggered default-route metrics.
 - **Failover hooks.** Optional `on_failover`, `on_failback`, and `on_degraded` scripts run asynchronously with a timeout and are recorded in history.
 - **Automatic DNS failover.** Optional per-WAN DNS servers, applied with `resolvectl` or an atomic `/etc/resolv.conf` fallback. Off by default.
@@ -340,6 +341,38 @@ ssh -L 8085:127.0.0.1:8085 user@homelab
 
 The installed app caches the shell (HTML, CSS, JS, icons). Live `/api/` responses are never cached.
 
+## Android Status Display App (APK)
+
+A native Android companion lives in [`android/`](android/). It is meant for a spare phone that stays plugged into the Linux server over USB tethering — for example a Samsung Galaxy A12 on LineageOS 20 / Android 13 — and shows live `netshift` health from across the room.
+
+The dashboard is full-screen and kiosk-friendly in landscape or portrait. A color-coded hero banner is green when the primary WAN is healthy, amber when failover is running on backup or cellular, and red when the active link is degraded, every interface is down, or the server is unreachable. Interface cards follow the v0.3 priority chain and show latency, packet loss, RX/TX/total usage, Cellular Saver, and data-cap state. Recent failover events sit in a compact strip. Quick WAN switches stay locked behind a padlock until you tap it. `EN / עברית` flips the layout to RTL.
+
+### Install on a Galaxy A12 (or any Android 8+ phone)
+
+1. Download `netshift-android.apk` from the latest [GitHub Release](https://github.com/MatanBoo/netshift/releases), or build it locally (below).
+2. Enable USB debugging on the phone, or copy the APK onto the device and allow installs from that source.
+3. Sideload:
+
+```bash
+adb install -r netshift-android.apk
+```
+
+4. Open **netshift**, enter the server URL (`http://<server-lan-ip>:8085`, the USB-tether gateway, or a Tailscale name such as `http://debianserver.tail5c878b.ts.net:8085`), optionally add the Web UI password, tap **Test connection**, then **Save**.
+5. Leave the phone on a stand next to the server. **Keep screen on** is enabled by default (and also while charging). Turn on **Dim / Night Mode** for a pure-black 24/7 desk display.
+
+The app talks to the same Web UI API as the dashboard: `POST /api/v1/login` (session cookie `netshift_session` plus `Authorization: Bearer`), `GET /api/v1/status` every 2 seconds, and `GET /api/v1/history` every 10 seconds. Cleartext HTTP is allowed so LAN, USB tethering, and Tailscale URLs work without TLS.
+
+### Build the APK
+
+```bash
+cd android
+./gradlew testDebugUnitTest
+./gradlew assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease   # sideload-signed release APK
+```
+
+Tagged GitHub Releases attach `netshift-android.apk`. Pull requests that touch `android/` also upload a debug APK artifact from the Android workflow.
+
 ## Notifications
 
 `netshift` can send failover, failback, manual-switch, and link up/down alerts to Discord, Telegram, ntfy, or a generic JSON webhook. Delivery is asynchronous with a short HTTP timeout, so a slow endpoint never delays routing.
@@ -428,7 +461,14 @@ make build
 make dist               # linux/amd64 and linux/arm64
 ```
 
-Cross-compiled binaries are written to `dist/`. Tagged releases also publish `.tar.gz`, `.deb`, and `.rpm` assets plus `checksums.txt`.
+Cross-compiled binaries are written to `dist/`. Tagged releases also publish `.tar.gz`, `.deb`, `.rpm`, `netshift-android.apk`, and `checksums.txt`.
+
+Android companion:
+
+```bash
+cd android
+./gradlew testDebugUnitTest assembleDebug assembleRelease
+```
 
 ## License
 
