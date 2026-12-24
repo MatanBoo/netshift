@@ -1,4 +1,22 @@
-# netshift
+<p align="center">
+  <img src="internal/web/static/icons/icon.svg" width="88" height="88" alt="netshift logo">
+</p>
+
+<h1 align="center">netshift</h1>
+
+<p align="center">
+  <a href="https://github.com/MatanBoo/netshift/releases"><img src="https://img.shields.io/github/v/release/MatanBoo/netshift" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MatanBoo/netshift" alt="License: Apache-2.0"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/MatanBoo/netshift" alt="Go version"></a>
+  <a href="https://github.com/MatanBoo/netshift/actions/workflows/ci.yml"><img src="https://github.com/MatanBoo/netshift/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+<p align="center">
+  <a href="https://matanboo.github.io/netshift/">Website</a> ·
+  <a href="https://github.com/MatanBoo/netshift/releases">Releases</a> ·
+  <a href="docs/docker.md">Docker</a> ·
+  <a href="docs/raspberry-pi.md">Raspberry Pi</a>
+</p>
 
 Lightweight Linux multi-WAN failover daemon, CLI, and embedded Web UI / mobile PWA. `netshift` keeps two or more uplinks online at the same time, probes each one independently, and moves the IPv4 default route along an ordered priority chain when the active WAN disconnects or stays unstable.
 
@@ -14,7 +32,27 @@ Existing `primary` + `backup` configs keep working with no changes.
 
 ## Quick Start / Installation
 
-### 1. Headless servers (one-line install)
+Project site: [https://matanboo.github.io/netshift/](https://matanboo.github.io/netshift/). After a successful install, open the Web UI at `http://<server-lan-ip>:8085` and confirm health with `netshift status`.
+
+### 1. APT repository (Debian / Ubuntu / Raspberry Pi OS)
+
+The signed repository lives at [https://matanboo.github.io/netshift/apt/](https://matanboo.github.io/netshift/apt/). Use a `signed-by` keyring. Do not use deprecated `apt-key`.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+sudo install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://matanboo.github.io/netshift/apt/gpg.key \
+  | sudo gpg --dearmor -o /usr/share/keyrings/netshift-archive-keyring.gpg
+echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/netshift-archive-keyring.gpg] https://matanboo.github.io/netshift/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/netshift.list
+sudo apt-get update
+sudo apt-get install -y netshift
+```
+
+This works on Debian 12/13, Ubuntu 22.04/24.04, and 64-bit Raspberry Pi OS. See [docs/raspberry-pi.md](docs/raspberry-pi.md) for USB tethering notes.
+
+### 2. Headless servers (one-line install)
 
 On a systemd Linux host, this downloads the latest public GitHub Release, verifies the SHA256 checksum, installs `/usr/local/bin/netshift`, writes a first-run config if needed, and starts the service:
 
@@ -31,18 +69,28 @@ curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/inst
 
 The installer never overwrites an existing `/etc/netshift/config.yaml`. Uninstall leaves that file and `/var/lib/netshift` in place.
 
-After a successful install, open the Web UI at `http://<server-lan-ip>:8085` and confirm health with `netshift status`.
-
-### 2. Desktop Linux (`.deb` / `.rpm`)
+### 3. Desktop Linux (`.deb` / `.rpm`)
 
 Download the matching package from [GitHub Releases](https://github.com/MatanBoo/netshift/releases):
 
-- Debian, Ubuntu, or Mint: double-click `netshift_*.deb`, or run `sudo apt install ./netshift_*.deb`
+- Debian, Ubuntu, Mint, or Raspberry Pi OS: double-click `netshift_*.deb`, or run `sudo apt install ./netshift_*.deb`
 - Fedora, RHEL, or Rocky: double-click `netshift_*.rpm`, or run `sudo dnf install ./netshift_*.rpm`
 
 The package installs the same systemd service, creates the `netshift` user, and starts the daemon. If `/etc/netshift/config.yaml` is still the unedited packaged template, post-install detects the current default-route interface as primary and a secondary USB, Ethernet, or Wi-Fi NIC as backup. Upgrades never clobber an edited config.
 
-### 3. Build from source
+### 4. Docker and Raspberry Pi
+
+Docker needs host networking so the daemon can see real WAN interfaces:
+
+```bash
+git clone https://github.com/MatanBoo/netshift.git
+cd netshift
+docker compose up -d --build
+```
+
+Details: [docs/docker.md](docs/docker.md). On a 64-bit Pi, prefer the APT instructions above or the `arm64` `.deb`; [docs/raspberry-pi.md](docs/raspberry-pi.md) covers USB tethering and low-footprint tips.
+
+### 5. Build from source
 
 ```bash
 sudo apt update

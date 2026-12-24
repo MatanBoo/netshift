@@ -1,0 +1,12 @@
+.git
+.github
+android
+bin
+dist
+site
+docs
+*.deb
+*.rpm
+checksums.txt
+**/*_test.go
+internal/web/preview

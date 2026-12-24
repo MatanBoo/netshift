@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="description" content="netshift is a lightweight Linux multi-WAN failover daemon with an embedded Web UI, SSH CLI, USB tethering backup, and a signed APT repository.">
+  <title>netshift — Linux multi-WAN failover</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+
+  <header class="wrap topbar">
+    <a class="brand" href="./">
+      <img src="assets/logo.svg" alt="">
+      <div>
+        <strong>netshift</strong>
+        <span>multi-WAN failover</span>
+      </div>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#install">Install</a>
+      <a href="#features">Features</a>
+      <a href="#footprint">Footprint</a>
+      <a href="https://github.com/MatanBoo/netshift">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">One static binary · daemon, CLI, Web UI, PWA</p>
+      <h1>Keep the good uplink.<br>Fail over before the call drops.</h1>
+      <p class="lede">netshift watches every WAN on its own sockets and moves the IPv4 default route when a link dies or stays unstable. Use it on a homelab server, a Raspberry Pi, or a Linux laptop that has to survive flaky Wi-Fi with Ethernet or phone tethering as backup.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#install">Install netshift</a>
+        <a class="btn" href="https://github.com/MatanBoo/netshift/releases">Download releases</a>
+        <a class="btn" href="https://github.com/MatanBoo/netshift">View source</a>
+      </div>
+    </section>
+
+    <section>
+      <div class="grid-2">
+        <article class="card">
+          <h2>Linux servers and homelabs</h2>
+          <p>Pair Ethernet or Wi-Fi with a second LAN, USB-tethered Android or iPhone, or a 3+ WAN priority chain. Auto-DHCP can bring a tether up, Cellular Saver slows backup probes, and the dashboard stays reachable on the LAN or Tailscale.</p>
+        </article>
+        <article class="card">
+          <h2>Desktops, laptops, and gamers</h2>
+          <p>When café Wi-Fi or a cheap ISP starts dropping packets, netshift fails over on sustained loss and latency, then fails back after the primary stays healthy. Hysteresis and cooldown stop route flapping mid-match or mid-upload.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p class="section-lead">Debian, Ubuntu, and Raspberry Pi OS can use the signed APT repository. Headless hosts can use the one-line installer. Docker is available when you want host networking without a host package.</p>
+
+      <div class="tabs" role="tablist" aria-label="Install methods">
+        <button class="tab" type="button" role="tab" data-tab="apt" aria-selected="true">APT</button>
+        <button class="tab" type="button" role="tab" data-tab="script" aria-selected="false">One-line script</button>
+        <button class="tab" type="button" role="tab" data-tab="docker" aria-selected="false">Docker Compose</button>
+        <button class="tab" type="button" role="tab" data-tab="packages" aria-selected="false">.deb / .rpm</button>
+      </div>
+
+      <article class="card panel is-active" data-panel="apt" role="tabpanel">
+        <p>Works on Debian 12/13, Ubuntu 22.04/24.04, and 64-bit Raspberry Pi OS with modern <code>signed-by</code> keyrings. Do not use deprecated <code>apt-key</code>.</p>
+        <div class="code">
+          <button class="btn copy" type="button" data-copy="apt-cmd">Copy</button>
+          <pre id="apt-cmd">sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+sudo install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://matanboo.github.io/netshift/apt/gpg.key \
+  | sudo gpg --dearmor -o /usr/share/keyrings/netshift-archive-keyring.gpg
+echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/netshift-archive-keyring.gpg] https://matanboo.github.io/netshift/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/netshift.list
+sudo apt-get update
+sudo apt-get install -y netshift</pre>
+        </div>
+      </article>
+
+      <article class="card panel" data-panel="script" role="tabpanel">
+        <p>Downloads the latest GitHub Release, verifies SHA256, installs the systemd unit, and starts the daemon. Existing <code>/etc/netshift/config.yaml</code> is left untouched.</p>
+        <div class="code">
+          <button class="btn copy" type="button" data-copy="script-cmd">Copy</button>
+          <pre id="script-cmd">curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh</pre>
+        </div>
+      </article>
+
+      <article class="card panel" data-panel="docker" role="tabpanel">
+        <p>Host networking is required so the daemon can see real WAN interfaces and rewrite default-route metrics. See <a href="https://github.com/MatanBoo/netshift/blob/main/docs/docker.md">docs/docker.md</a>.</p>
+        <div class="code">
+          <button class="btn copy" type="button" data-copy="docker-cmd">Copy</button>
+          <pre id="docker-cmd">git clone https://github.com/MatanBoo/netshift.git
+cd netshift
+docker compose up -d --build</pre>
+        </div>
+      </article>
+
+      <article class="card panel" data-panel="packages" role="tabpanel">
+        <p>Grab the matching package from <a href="https://github.com/MatanBoo/netshift/releases">GitHub Releases</a>. amd64 and arm64 builds are published for every tag.</p>
+        <div class="code">
+          <button class="btn copy" type="button" data-copy="pkg-cmd">Copy</button>
+          <pre id="pkg-cmd"># Debian / Ubuntu / Mint / Raspberry Pi OS
+sudo apt install ./netshift_*.deb
+
+# Fedora / RHEL / Rocky
+sudo dnf install ./netshift_*.rpm</pre>
+        </div>
+      </article>
+    </section>
+
+    <section id="features">
+      <h2>What you get</h2>
+      <p class="section-lead">Every live dashboard control is also available over SSH. The Web UI, mobile PWA, and CLI talk to the same daemon.</p>
+      <div class="features">
+        <article class="card">
+          <h3>Multi-WAN priority chain</h3>
+          <p>Order Ethernet, Wi-Fi, USB tethering, or any other NICs. Existing primary + backup configs keep working.</p>
+        </article>
+        <article class="card">
+          <h3>Latency and loss failover</h3>
+          <p>Each WAN is probed independently. Failover triggers on link loss or sustained packet loss and latency, with cooldown and recovery hysteresis.</p>
+        </article>
+        <article class="card">
+          <h3>Cellular Saver and data cap</h3>
+          <p>Standby cellular probes slow down while the primary is healthy, then snap back to the fast cadence. Usage counters can alert or pause failover at a cap.</p>
+        </article>
+        <article class="card">
+          <h3>Web UI, PWA, and SSH CLI</h3>
+          <p>Embedded dashboard with English/Hebrew RTL, installable PWA, and 100% CLI parity over the local Unix socket.</p>
+        </article>
+        <article class="card">
+          <h3>Hooks and DNS failover</h3>
+          <p>Optional on_failover, on_failback, and on_degraded scripts. Per-WAN DNS can follow the active uplink.</p>
+        </article>
+        <article class="card">
+          <h3>Speedtest, Prometheus, Home Assistant</h3>
+          <p>Bound per-interface speed tests, unauthenticated <code>/metrics</code>, and a Home Assistant REST summary.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="footprint">
+      <h2>Measured hardware footprint</h2>
+      <p class="section-lead">Live numbers from Matan’s home server, not a synthetic micro-benchmark.</p>
+      <div class="stats">
+        <article class="card stat"><strong>~14 MB</strong><span>RAM, peak 16.2 MB</span></article>
+        <article class="card stat"><strong>~0.5%</strong><span>CPU on the test host</span></article>
+        <article class="card stat"><strong>8.8 MiB</strong><span>stripped static binary</span></article>
+        <article class="card stat"><strong>~9.2s</strong><span>live failover to USB tether</span></article>
+      </div>
+      <article class="card" style="margin-top:14px">
+        <div class="table-wrap">
+          <table>
+            <tbody>
+              <tr><th>Hardware</th><td>HP Compaq Elite 8300 MT, Intel Core i7-3770 @ 3.40 GHz, 16 GB DDR3-1600</td></tr>
+              <tr><th>OS</th><td>Debian 13 trixie, kernel 6.12</td></tr>
+              <tr><th>Cellular Saver escalate</th><td>Backup probing rose from 30s → 2s in 4.1s</td></tr>
+              <tr><th>Automatic failback</th><td>Clean return after the 60s recovery window (~82.6s total)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>Apache License 2.0 · Copyright 2026 Matan Agai / MatanBoo</span>
+    <span>
+      <a href="https://github.com/MatanBoo/netshift">GitHub</a> ·
+      <a href="https://github.com/MatanBoo/netshift/releases">Releases</a> ·
+      <a href="https://github.com/MatanBoo/netshift/blob/main/LICENSE">License</a> ·
+      <a href="apt/">APT repo</a>
+    </span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

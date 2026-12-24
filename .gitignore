@@ -1,6 +1,8 @@
 /bin/
 /dist/
 /netshift
+/apt-dist/
+/pages-dist/
 *.deb
 *.rpm
 checksums.txt

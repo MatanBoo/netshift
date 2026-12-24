@@ -43,6 +43,36 @@ jobs:
         run: |
           set -eu
           sh -n scripts/install.sh
+          sh -n scripts/build-apt-repo.sh
           for script in packaging/*.sh; do
             sh -n "$script"
           done
+
+      - name: Validate workflow YAML and landing site files
+        run: |
+          set -eu
+          python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
+          python3 - <<'PY'
+          import pathlib, yaml
+          for path in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              with path.open(encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"yaml ok: {path}")
+          PY
+          test -f site/index.html
+          test -f site/styles.css
+          test -f site/app.js
+          test -f site/assets/logo.svg
+          test -f Dockerfile
+          test -f docker-compose.yml
+          python3 - <<'PY'
+          import pathlib
+          html = pathlib.Path("site/index.html").read_text(encoding="utf-8")
+          if "signed-by=/usr/share/keyrings/netshift-archive-keyring.gpg" not in html:
+              raise SystemExit("landing site is missing signed-by APT instructions")
+          if "apt-key add" in html:
+              raise SystemExit("landing site must not recommend deprecated apt-key add")
+          PY
+
+      - name: Build Docker image
+        run: docker build -t netshift:ci .
