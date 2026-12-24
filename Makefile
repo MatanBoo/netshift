@@ -10,7 +10,7 @@ BINDIR ?= $(PREFIX)/bin
 SYSCONFDIR ?= /etc/netshift
 UNITDIR ?= /etc/systemd/system
 
-.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist preview
+.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist packages preview
 
 all: build
 
@@ -44,6 +44,15 @@ linux-arm64:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/netshift-linux-arm64 ./cmd/netshift
 
 dist: linux-amd64 linux-arm64
+
+# Requires nfpm on PATH. VERSION should be a semver without the leading v.
+packages: dist
+	cp dist/netshift-linux-amd64 dist/netshift
+	GOARCH=amd64 VERSION=$(VERSION) nfpm package -f packaging/nfpm.yaml -p deb -t dist
+	GOARCH=amd64 VERSION=$(VERSION) nfpm package -f packaging/nfpm.yaml -p rpm -t dist
+	cp dist/netshift-linux-arm64 dist/netshift
+	GOARCH=arm64 VERSION=$(VERSION) nfpm package -f packaging/nfpm.yaml -p deb -t dist
+	GOARCH=arm64 VERSION=$(VERSION) nfpm package -f packaging/nfpm.yaml -p rpm -t dist
 
 install: build
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SYSCONFDIR) $(DESTDIR)$(UNITDIR)

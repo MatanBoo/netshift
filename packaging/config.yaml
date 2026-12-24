@@ -70,8 +70,9 @@ api:
 web:
   # Embedded dashboard and mobile PWA served from this same binary.
   enabled: true
-  # Use 0.0.0.0:8080 to reach the UI from phones on the LAN or Tailscale.
-  listen: 127.0.0.1:8080
+  # Packaged and one-line installs bind all interfaces on 8085 so phones on
+  # the LAN or Tailscale can open the dashboard immediately.
+  listen: 0.0.0.0:8085
   # Optional. When set, /api and write actions require this password
   # (HTTP Basic, Bearer token, or the in-app login form).
   password: ""

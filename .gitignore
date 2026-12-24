@@ -1,6 +1,9 @@
 /bin/
 /dist/
 /netshift
+*.deb
+*.rpm
+checksums.txt
 *.exe
 *.test
 *.out
