@@ -528,6 +528,7 @@ func ListenAndServe(ctx context.Context, ctrl api.Controller, cfg config.WebConf
 	srv := &http.Server{
 		Handler:           Handler(ctrl, cfg),
 		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	log.Info("web UI listening", "addr", ln.Addr().String(), "auth", cfg.AuthRequired())
 	errCh := make(chan error, 1)

@@ -386,11 +386,6 @@ func (d *DemoController) History(limit int) any {
 	return out
 }
 
-// DemoHandler serves the real embedded UI against live sample dual-WAN state.
-func DemoHandler() *DemoController {
-	return NewDemoController()
-}
-
 func DemoWebConfig() config.WebConfig {
 	return config.WebConfig{Enabled: true, Listen: "127.0.0.1:8080"}
 }

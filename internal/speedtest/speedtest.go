@@ -84,13 +84,6 @@ func (r *Runner) Latest() map[string]Result {
 	return out
 }
 
-func (r *Runner) LatestFor(iface string) (Result, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	got, ok := r.results[iface]
-	return got, ok
-}
-
 func (r *Runner) Running() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

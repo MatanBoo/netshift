@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -152,6 +154,15 @@ func (d *Daemon) persistRuntimeState() error {
 	d.mu.Lock()
 	path := strings.TrimSpace(d.cfg.StateFile)
 	st := d.runtimeStateLocked()
+	raw, err := json.Marshal(st)
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	if bytes.Equal(raw, d.lastStateJSON) {
+		d.mu.Unlock()
+		return nil
+	}
 	d.mu.Unlock()
 	if path == "" {
 		return nil
@@ -160,6 +171,9 @@ func (d *Daemon) persistRuntimeState() error {
 		d.log.Warn("could not persist runtime state", "path", path, "err", err)
 		return err
 	}
+	d.mu.Lock()
+	d.lastStateJSON = raw
+	d.mu.Unlock()
 	return nil
 }
 
@@ -170,7 +184,12 @@ func (d *Daemon) sampleUsageAndCap() {
 		return
 	}
 	ifaces := d.ifaceNamesLocked()
-	d.usage.Sample(ifaces)
+	usage := d.usage
+	d.mu.Unlock()
+
+	usage.Sample(ifaces)
+
+	d.mu.Lock()
 	reachedNow := d.evaluateDataCapLocked()
 	d.engine.SetBackupBlocked(d.backupBlockedLocked())
 	persist := time.Since(d.lastUsagePersist) >= usagePersistEvery
@@ -627,7 +646,13 @@ func (d *Daemon) CreateSession() (string, error) {
 	if d.sessions == nil {
 		d.sessions = map[string]time.Time{}
 	}
-	d.sessions[id] = time.Now().Add(sessionTTL)
+	now := time.Now()
+	for sid, exp := range d.sessions {
+		if now.After(exp) {
+			delete(d.sessions, sid)
+		}
+	}
+	d.sessions[id] = now.Add(sessionTTL)
 	d.mu.Unlock()
 	return id, nil
 }

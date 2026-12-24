@@ -31,15 +31,15 @@ type HookRecord struct {
 }
 
 type Event struct {
-	Time       time.Time         `json:"time"`
-	From       string            `json:"from"`
-	To         string            `json:"to"`
-	Reason     string            `json:"reason"`
-	Mode       string            `json:"mode"`
-	Primary    Metrics           `json:"primary"`
-	Backup     Metrics           `json:"backup"`
+	Time       time.Time          `json:"time"`
+	From       string             `json:"from"`
+	To         string             `json:"to"`
+	Reason     string             `json:"reason"`
+	Mode       string             `json:"mode"`
+	Primary    Metrics            `json:"primary"`
+	Backup     Metrics            `json:"backup"`
 	Interfaces map[string]Metrics `json:"interfaces,omitempty"`
-	Hook       *HookRecord       `json:"hook,omitempty"`
+	Hook       *HookRecord        `json:"hook,omitempty"`
 }
 
 // Log is a concurrency-safe ring buffer with optional JSONL persistence.
@@ -87,12 +87,17 @@ func (l *Log) Load() error {
 	if err := sc.Err(); err != nil {
 		return err
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	trimmed := false
 	if len(loaded) > l.size {
-		loaded = loaded[len(loaded)-l.size:]
+		loaded = append([]Event(nil), loaded[len(loaded)-l.size:]...)
+		trimmed = true
 	}
+	l.mu.Lock()
 	l.events = loaded
+	l.mu.Unlock()
+	if trimmed {
+		return l.rewrite(loaded)
+	}
 	return nil
 }
 
@@ -100,11 +105,17 @@ func (l *Log) Append(ev Event) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.events = append(l.events, ev)
-	if len(l.events) > l.size {
-		l.events = append([]Event(nil), l.events[len(l.events)-l.size:]...)
+	overflow := len(l.events) > l.size
+	if overflow {
+		trimmed := make([]Event, l.size)
+		copy(trimmed, l.events[len(l.events)-l.size:])
+		l.events = trimmed
 	}
 	if l.path == "" {
 		return nil
+	}
+	if overflow {
+		return l.rewriteLocked()
 	}
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
 		return err
@@ -119,6 +130,42 @@ func (l *Log) Append(ev Event) error {
 		return fmt.Errorf("write history: %w", err)
 	}
 	return nil
+}
+
+func (l *Log) rewrite(events []Event) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.path == "" {
+		return nil
+	}
+	return writeEvents(l.path, events)
+}
+
+func (l *Log) rewriteLocked() error {
+	return writeEvents(l.path, l.events)
+}
+
+func writeEvents(path string, events []Event) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".netshift-history-*.jsonl")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	enc := json.NewEncoder(tmp)
+	for _, ev := range events {
+		if err := enc.Encode(ev); err != nil {
+			_ = tmp.Close()
+			return fmt.Errorf("write history: %w", err)
+		}
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }
 
 func (l *Log) Recent(limit int) []Event {

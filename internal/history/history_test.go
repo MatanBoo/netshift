@@ -26,7 +26,7 @@ func TestRingBufferAndJSONL(t *testing.T) {
 	if err := loaded.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded.Recent(10)) != 3 {
-		t.Fatalf("jsonl should retain all persisted events, got %d", len(loaded.Recent(10)))
+	if len(loaded.Recent(10)) != 2 {
+		t.Fatalf("jsonl should retain the bounded ring, got %d", len(loaded.Recent(10)))
 	}
 }

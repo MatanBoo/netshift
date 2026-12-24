@@ -160,16 +160,23 @@ func NewManager(cfg config.NotificationsConfig, log *slog.Logger) *Manager {
 		host = "netshift"
 	}
 	return &Manager{
-		cfg:         cfg,
-		log:         log,
-		client:      &http.Client{Timeout: DefaultTimeout},
+		cfg: cfg,
+		log: log,
+		client: &http.Client{
+			Timeout: DefaultTimeout,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				IdleConnTimeout:       30 * time.Second,
+				TLSHandshakeTimeout:   5 * time.Second,
+				ResponseHeaderTimeout: 8 * time.Second,
+				ExpectContinueTimeout: 1 * time.Second,
+			},
+		},
 		hostname:    host,
 		telegramAPI: telegramAPI,
 		timeout:     DefaultTimeout,
 	}
 }
-
-func (m *Manager) Hostname() string { return m.hostname }
 
 func (m *Manager) Config() config.NotificationsConfig {
 	m.mu.RLock()
@@ -215,7 +222,7 @@ func (m *Manager) Notify(ev Event) {
 		return
 	}
 	ev = m.prepare(ev)
-	go m.deliver(cfg, ev, false)
+	go m.deliver(cfg, ev)
 }
 
 // Test sends a real notification and waits for per-channel results.
@@ -280,7 +287,7 @@ func (m *Manager) prepare(ev Event) Event {
 	return ev
 }
 
-func (m *Manager) deliver(cfg config.NotificationsConfig, ev Event, wait bool) []ChannelResult {
+func (m *Manager) deliver(cfg config.NotificationsConfig, ev Event) {
 	type job struct {
 		name string
 		fn   func(context.Context, config.NotificationsConfig, Event) error
@@ -299,30 +306,22 @@ func (m *Manager) deliver(cfg config.NotificationsConfig, ev Event, wait bool) [
 		jobs = append(jobs, job{"webhook", m.sendWebhook})
 	}
 
-	results := make([]ChannelResult, len(jobs))
 	var wg sync.WaitGroup
-	for i, j := range jobs {
+	for _, j := range jobs {
 		wg.Add(1)
-		go func(i int, j job) {
+		go func(j job) {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
 			defer cancel()
 			err := j.fn(ctx, cfg, ev)
 			if err != nil {
 				m.log.Warn("notification delivery failed", "channel", j.name, "event", ev.Kind, "err", err)
-				results[i] = ChannelResult{Channel: j.name, Error: err.Error()}
 				return
 			}
 			m.log.Debug("notification delivered", "channel", j.name, "event", ev.Kind)
-			results[i] = ChannelResult{Channel: j.name, OK: true}
-		}(i, j)
+		}(j)
 	}
-	if wait {
-		wg.Wait()
-		return results
-	}
-	go wg.Wait()
-	return nil
+	wg.Wait()
 }
 
 func eventEnabled(events config.NotificationEventsConfig, kind string) bool {
@@ -507,9 +506,6 @@ func Merge(dst *config.NotificationsConfig, upd Update) error {
 					continue
 				}
 				if config.IsMaskedOrEmpty(v) {
-					if _, ok := merged[k]; ok {
-						continue
-					}
 					continue
 				}
 				merged[k] = v

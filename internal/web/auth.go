@@ -111,12 +111,6 @@ func resolveAuth(ctrl api.Controller, cfg config.WebConfig) LiveAuth {
 	return base
 }
 
-// Auth wraps an API handler with optional password / bearer-token checks.
-// Static UI assets stay public so the login form can load; live data does not.
-func Auth(cfg config.WebConfig, next http.Handler) http.Handler {
-	return AuthLive(staticAuth{password: strings.TrimSpace(cfg.Password), token: strings.TrimSpace(cfg.Token)}, next)
-}
-
 // AuthLive protects API routes using the current password / session state.
 func AuthLive(auth LiveAuth, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

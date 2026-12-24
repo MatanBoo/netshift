@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -117,7 +118,7 @@ func (p *LinuxProber) Probe(ctx context.Context, iface string, src net.IP, targe
 	}
 	if p.UseICMP && time.Now().Before(deadline) {
 		seq := int(p.seq.Add(1) & 0xffff)
-		lat, err := icmpProbe(iface, src, dst, seq, time.Until(deadline))
+		lat, err := icmpProbe(ctx, iface, src, dst, seq, time.Until(deadline))
 		if err == nil {
 			res.Success = true
 			res.Latency = lat
@@ -140,7 +141,7 @@ func tcpProbe(ctx context.Context, iface string, src, dst net.IP, port int, time
 		Control:   bindControl(iface),
 	}
 	start := time.Now()
-	conn, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(dst.String(), fmt.Sprintf("%d", port)))
+	conn, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(dst.String(), strconv.Itoa(port)))
 	if err != nil {
 		return 0, err
 	}
@@ -148,7 +149,7 @@ func tcpProbe(ctx context.Context, iface string, src, dst net.IP, port int, time
 	return time.Since(start), nil
 }
 
-func icmpProbe(iface string, src, dst net.IP, seq int, timeout time.Duration) (time.Duration, error) {
+func icmpProbe(ctx context.Context, iface string, src, dst net.IP, seq int, timeout time.Duration) (time.Duration, error) {
 	if timeout <= 0 {
 		return 0, fmt.Errorf("icmp probe timeout exhausted")
 	}
@@ -161,7 +162,13 @@ func icmpProbe(iface string, src, dst net.IP, seq int, timeout time.Duration) (t
 	if err := bindPacketConn(conn, iface); err != nil {
 		return 0, err
 	}
-	_ = conn.SetDeadline(time.Now().Add(timeout))
+	deadline := time.Now().Add(timeout)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = conn.SetDeadline(deadline)
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 
 	id := os.Getpid() & 0xffff
 	msg := icmp.Message{
@@ -182,9 +189,9 @@ func icmpProbe(iface string, src, dst net.IP, seq int, timeout time.Duration) (t
 		return 0, err
 	}
 
-	buf := make([]byte, 1500)
+	var buf [1500]byte
 	for {
-		n, peer, err := conn.ReadFrom(buf)
+		n, peer, err := conn.ReadFrom(buf[:])
 		if err != nil {
 			return 0, err
 		}

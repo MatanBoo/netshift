@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/MatanBoo/netshift/internal/health"
@@ -66,15 +67,14 @@ func AggregateRound(results []TargetResult) RoundResult {
 // ProbeAll runs probes concurrently for every target.
 func ProbeAll(ctx context.Context, p Prober, iface string, src net.IP, targets []string, timeout time.Duration) []TargetResult {
 	results := make([]TargetResult, len(targets))
-	done := make(chan struct{}, len(targets))
+	var wg sync.WaitGroup
+	wg.Add(len(targets))
 	for i, target := range targets {
 		go func(i int, target string) {
+			defer wg.Done()
 			results[i] = p.Probe(ctx, iface, src, target, timeout)
-			done <- struct{}{}
 		}(i, target)
 	}
-	for range targets {
-		<-done
-	}
+	wg.Wait()
 	return results
 }

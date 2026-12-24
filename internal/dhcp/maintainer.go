@@ -58,13 +58,6 @@ func (m *Maintainer) Managed() bool {
 	return m.managed
 }
 
-// CurrentLease returns the lease last applied by this maintainer.
-func (m *Maintainer) CurrentLease() Lease {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.lease
-}
-
 // Stop ends DHCP management and renewal immediately.
 func (m *Maintainer) Stop() {
 	m.mu.Lock()

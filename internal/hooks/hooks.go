@@ -33,7 +33,6 @@ type Result struct {
 	Output     string        `json:"output,omitempty"`
 	Error      string        `json:"error,omitempty"`
 	TimedOut   bool          `json:"timed_out,omitempty"`
-	DryRun     bool          `json:"dry_run,omitempty"`
 }
 
 // Run executes command asynchronously-safe with a timeout. The caller may

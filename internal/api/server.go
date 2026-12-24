@@ -34,6 +34,7 @@ type LocalAuthController interface {
 type Server struct {
 	ctrl       Controller
 	httpServer *http.Server
+	tcpServer  *http.Server
 	unixLn     net.Listener
 	tcpLn      net.Listener
 }
@@ -426,6 +427,7 @@ func ListenAndServe(ctx context.Context, ctrl Controller, socket, tcpListen stri
 	srv.httpServer = &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	if socket != "" {
@@ -452,10 +454,12 @@ func ListenAndServe(ctx context.Context, ctrl Controller, socket, tcpListen stri
 			return fmt.Errorf("listen tcp %s: %w", tcpListen, err)
 		}
 		srv.tcpLn = ln
-		go func() {
-			tcpSrv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
-			_ = tcpSrv.Serve(ln)
-		}()
+		srv.tcpServer = &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		go func() { _ = srv.tcpServer.Serve(ln) }()
 	}
 
 	<-ctx.Done()
@@ -468,6 +472,11 @@ func (s *Server) Close() error {
 	var err error
 	if s.httpServer != nil {
 		err = s.httpServer.Shutdown(ctx)
+	}
+	if s.tcpServer != nil {
+		if tcpErr := s.tcpServer.Shutdown(ctx); err == nil {
+			err = tcpErr
+		}
 	}
 	if s.unixLn != nil {
 		_ = s.unixLn.Close()
@@ -497,6 +506,8 @@ func UnixClient(socket string) *http.Client {
 				var d net.Dialer
 				return d.DialContext(ctx, "unix", socket)
 			},
+			IdleConnTimeout: 30 * time.Second,
+			MaxIdleConns:    2,
 		},
 	}
 }
