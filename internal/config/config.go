@@ -15,6 +15,7 @@ const (
 	DefaultPath          = "/etc/netshift/config.yaml"
 	DefaultSocket        = "/run/netshift/netshift.sock"
 	DefaultHistoryPath   = "/var/lib/netshift/history.jsonl"
+	DefaultStatePath     = "/var/lib/netshift/state.json"
 	DefaultActiveMetric  = 100
 	DefaultStandbyMetric = 500
 	DefaultWebListen     = "127.0.0.1:8080"
@@ -36,6 +37,8 @@ type Config struct {
 	Log           LogConfig           `yaml:"log"`
 	AutoDHCP      bool                `yaml:"auto_dhcp"`
 	AutoDetectUSB bool                `yaml:"auto_detect_usb"`
+	EcoStandby    bool                `yaml:"eco_standby"`
+	StateFile     string              `yaml:"state_file"`
 }
 
 type InterfacesConfig struct {
@@ -49,12 +52,13 @@ type InterfaceConfig struct {
 }
 
 type ProbesConfig struct {
-	Targets  []string `yaml:"targets"`
-	Interval Duration `yaml:"interval"`
-	Timeout  Duration `yaml:"timeout"`
-	Methods  []string `yaml:"methods"`
-	TCPPorts []int    `yaml:"tcp_ports"`
-	Window   Duration `yaml:"window"`
+	Targets              []string `yaml:"targets"`
+	Interval             Duration `yaml:"interval"`
+	Timeout              Duration `yaml:"timeout"`
+	Methods              []string `yaml:"methods"`
+	TCPPorts             []int    `yaml:"tcp_ports"`
+	Window               Duration `yaml:"window"`
+	StandbyProbeInterval Duration `yaml:"standby_probe_interval"`
 }
 
 type FailoverConfig struct {
@@ -107,12 +111,12 @@ type LogConfig struct {
 // channel is already enabled, while an explicit false mutes every channel
 // without discarding saved credentials.
 type NotificationsConfig struct {
-	Enabled  *bool                    `yaml:"enabled"`
-	Events   NotificationEventsConfig `yaml:"events"`
-	Discord  DiscordNotifyConfig      `yaml:"discord"`
-	Telegram TelegramNotifyConfig     `yaml:"telegram"`
-	Ntfy     NtfyNotifyConfig         `yaml:"ntfy"`
-	Webhook  WebhookNotifyConfig      `yaml:"webhook"`
+	Enabled  *bool                    `yaml:"enabled" json:"enabled"`
+	Events   NotificationEventsConfig `yaml:"events" json:"events"`
+	Discord  DiscordNotifyConfig      `yaml:"discord" json:"discord"`
+	Telegram TelegramNotifyConfig     `yaml:"telegram" json:"telegram"`
+	Ntfy     NtfyNotifyConfig         `yaml:"ntfy" json:"ntfy"`
+	Webhook  WebhookNotifyConfig      `yaml:"webhook" json:"webhook"`
 }
 
 type NotificationEventsConfig struct {
@@ -124,28 +128,28 @@ type NotificationEventsConfig struct {
 }
 
 type DiscordNotifyConfig struct {
-	Enabled    bool   `yaml:"enabled"`
-	WebhookURL string `yaml:"webhook_url"`
+	Enabled    bool   `yaml:"enabled" json:"enabled"`
+	WebhookURL string `yaml:"webhook_url" json:"webhook_url"`
 }
 
 type TelegramNotifyConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	BotToken string `yaml:"bot_token"`
-	ChatID   string `yaml:"chat_id"`
+	Enabled  bool   `yaml:"enabled" json:"enabled"`
+	BotToken string `yaml:"bot_token" json:"bot_token"`
+	ChatID   string `yaml:"chat_id" json:"chat_id"`
 }
 
 type NtfyNotifyConfig struct {
-	Enabled   bool   `yaml:"enabled"`
-	ServerURL string `yaml:"server_url"`
-	Topic     string `yaml:"topic"`
-	Token     string `yaml:"token"`
-	Priority  string `yaml:"priority"`
+	Enabled   bool   `yaml:"enabled" json:"enabled"`
+	ServerURL string `yaml:"server_url" json:"server_url"`
+	Topic     string `yaml:"topic" json:"topic"`
+	Token     string `yaml:"token" json:"token"`
+	Priority  string `yaml:"priority" json:"priority"`
 }
 
 type WebhookNotifyConfig struct {
-	Enabled bool              `yaml:"enabled"`
-	URL     string            `yaml:"url"`
-	Headers map[string]string `yaml:"headers"`
+	Enabled bool              `yaml:"enabled" json:"enabled"`
+	URL     string            `yaml:"url" json:"url"`
+	Headers map[string]string `yaml:"headers" json:"headers"`
 }
 
 func BoolPtr(v bool) *bool { return &v }
@@ -207,12 +211,13 @@ func Defaults() Config {
 			Backup:  InterfaceConfig{Name: "usb0"},
 		},
 		Probes: ProbesConfig{
-			Targets:  []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"},
-			Interval: Duration(2 * time.Second),
-			Timeout:  Duration(1 * time.Second),
-			Methods:  []string{"tcp", "icmp"},
-			TCPPorts: []int{443, 53},
-			Window:   Duration(30 * time.Second),
+			Targets:              []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"},
+			Interval:             Duration(2 * time.Second),
+			Timeout:              Duration(1 * time.Second),
+			Methods:              []string{"tcp", "icmp"},
+			TCPPorts:             []int{443, 53},
+			Window:               Duration(30 * time.Second),
+			StandbyProbeInterval: Duration(30 * time.Second),
 		},
 		Failover: FailoverConfig{
 			PacketLossThreshold: 20,
@@ -246,6 +251,8 @@ func Defaults() Config {
 		},
 		AutoDHCP:      true,
 		AutoDetectUSB: true,
+		EcoStandby:    true,
+		StateFile:     DefaultStatePath,
 	}
 	cfg.Notifications.Normalize()
 	return cfg
@@ -266,6 +273,12 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	cfg.Notifications.Normalize()
+	if strings.TrimSpace(cfg.StateFile) == "" {
+		cfg.StateFile = DefaultStatePath
+	}
+	if cfg.Probes.StandbyProbeInterval.Duration() <= 0 {
+		cfg.Probes.StandbyProbeInterval = Duration(30 * time.Second)
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -315,6 +328,12 @@ func (c Config) Validate() error {
 	}
 	if c.Probes.Window.Duration() < c.Probes.Interval.Duration() {
 		errs = append(errs, "probes.window must be >= probes.interval")
+	}
+	if c.Probes.StandbyProbeInterval.Duration() <= 0 {
+		errs = append(errs, "probes.standby_probe_interval must be > 0")
+	}
+	if c.Probes.StandbyProbeInterval.Duration() > 0 && c.Probes.StandbyProbeInterval.Duration() < c.Probes.Interval.Duration() {
+		errs = append(errs, "probes.standby_probe_interval must be >= probes.interval")
 	}
 	if len(c.Probes.Methods) == 0 {
 		errs = append(errs, "probes.methods must include tcp and/or icmp")

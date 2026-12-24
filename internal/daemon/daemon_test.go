@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/dhcp"
+	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/MatanBoo/netshift/internal/tether"
@@ -51,6 +53,25 @@ func (f *fakeProber) Probe(ctx context.Context, iface string, src net.IP, target
 	return probe.TargetResult{Target: target, Success: ok, Latency: f.latency}
 }
 
+type countingProber struct {
+	fakeProber
+	counts sync.Map
+}
+
+func (c *countingProber) Probe(ctx context.Context, iface string, src net.IP, target string, timeout time.Duration) probe.TargetResult {
+	val, _ := c.counts.LoadOrStore(iface, &atomic.Int64{})
+	val.(*atomic.Int64).Add(1)
+	return c.fakeProber.Probe(ctx, iface, src, target, timeout)
+}
+
+func (c *countingProber) count(iface string) int64 {
+	val, ok := c.counts.Load(iface)
+	if !ok {
+		return 0
+	}
+	return val.(*atomic.Int64).Load()
+}
+
 func testConfig() config.Config {
 	cfg := config.Defaults()
 	cfg.Interfaces.Primary.Name = "eth0"
@@ -67,6 +88,9 @@ func testConfig() config.Config {
 	cfg.History.Size = 20
 	cfg.AutoDHCP = false
 	cfg.AutoDetectUSB = false
+	cfg.EcoStandby = false
+	cfg.StateFile = ""
+	cfg.Probes.StandbyProbeInterval = config.Duration(200 * time.Millisecond)
 	return cfg
 }
 
@@ -219,6 +243,183 @@ func TestDaemonDetectsUSBBackupName(t *testing.T) {
 	}
 	if st.Interfaces[1].Name != "enxda0c7573d807" {
 		t.Fatalf("status backup name=%s", st.Interfaces[1].Name)
+	}
+}
+
+func TestDaemonRuntimeStateSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.json")
+	cfg := testConfig()
+	cfg.AutoDHCP = true
+	cfg.EcoStandby = true
+	cfg.StateFile = statePath
+	cfg.Notifications.Discord.WebhookURL = "https://discord.com/api/webhooks/keep-me"
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	d := New(cfg, log, checker, &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 20 * time.Millisecond}, &route.Memory{})
+	d.SetMaintainer(&dhcp.Maintainer{})
+
+	if err := d.SetAutoDHCP(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetEcoStandby(false); err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	discordOn := true
+	url := "https://discord.com/api/webhooks/keep-me"
+	if _, err := d.UpdateNotifications(notify.Update{
+		Enabled: &enabled,
+		Discord: &notify.DiscordUpdate{Enabled: &discordOn, WebhookURL: &url},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("state permissions=%o", info.Mode().Perm())
+	}
+
+	restartedCfg := testConfig()
+	restartedCfg.AutoDHCP = true
+	restartedCfg.EcoStandby = true
+	restartedCfg.StateFile = statePath
+	restarted := New(restartedCfg, log, checker, &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 20 * time.Millisecond}, &route.Memory{})
+	if err := restarted.LoadRuntimeState(); err != nil {
+		t.Fatal(err)
+	}
+	st := restarted.Status()
+	if st.AutoDHCP {
+		t.Fatal("auto_dhcp should stay off after restart")
+	}
+	if st.EcoStandby {
+		t.Fatal("eco_standby should stay off after restart")
+	}
+	view := restarted.Notifications()
+	if !view.Enabled || !view.Discord.Enabled || !view.Discord.WebhookURLSet {
+		t.Fatalf("notifications not restored: %+v", view)
+	}
+	if restarted.notify.Config().Discord.WebhookURL != url {
+		t.Fatal("notification secret was not restored from state.json")
+	}
+}
+
+func TestEcoStandbySlowProbeAndFastEscalation(t *testing.T) {
+	cfg := testConfig()
+	cfg.EcoStandby = true
+	cfg.Probes.Interval = config.Duration(25 * time.Millisecond)
+	cfg.Probes.Timeout = config.Duration(10 * time.Millisecond)
+	cfg.Probes.Window = config.Duration(80 * time.Millisecond)
+	cfg.Probes.StandbyProbeInterval = config.Duration(180 * time.Millisecond)
+	cfg.Failover.MinSamples = 2
+
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	prober := &countingProber{fakeProber: fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 12 * time.Millisecond}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := New(cfg, log, checker, prober, &route.Memory{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.probeLoop(ctx, d.primary)
+	go d.backupProbeLoop(ctx)
+
+	deadline := time.Now().Add(250 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		d.evaluate(time.Now())
+		time.Sleep(15 * time.Millisecond)
+	}
+	st := d.Status()
+	if !st.EcoStandby {
+		t.Fatal("expected eco_standby in status")
+	}
+	if st.BackupProbeInterval != cfg.Probes.StandbyProbeInterval.String() {
+		t.Fatalf("expected slow backup cadence, got %s status=%+v", st.BackupProbeInterval, st)
+	}
+	primarySlow := prober.count("eth0")
+	backupSlow := prober.count("usb0")
+	if primarySlow < backupSlow*2 {
+		t.Fatalf("backup should be probed less often while primary is healthy: primary=%d backup=%d", primarySlow, backupSlow)
+	}
+	if len(st.Interfaces) < 2 || st.Interfaces[1].State == "down" || st.Interfaces[1].State == "degraded" {
+		t.Fatalf("slow backup probes should not mark backup stale/degraded: %+v", st.Interfaces)
+	}
+
+	prober.mu.Lock()
+	prober.success["eth0"] = false
+	prober.mu.Unlock()
+	checker.set("eth0", probe.LinkStatus{Exists: true, LinkUp: false})
+
+	before := prober.count("usb0")
+	deadline = time.Now().Add(200 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		d.probeOnce(ctx, d.primary, cfg.Probes.Timeout.Duration())
+		d.evaluate(time.Now())
+		if d.Status().BackupProbeInterval == cfg.Probes.Interval.String() && prober.count("usb0") > before {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	st = d.Status()
+	if st.BackupProbeInterval != cfg.Probes.Interval.String() {
+		t.Fatalf("expected fast backup cadence after primary degradation, got %s", st.BackupProbeInterval)
+	}
+	if prober.count("usb0") <= before {
+		t.Fatal("backup probing should escalate immediately after primary failure")
+	}
+
+	if err := d.Switch("backup"); err != nil {
+		t.Fatal(err)
+	}
+	if d.Status().BackupProbeInterval != cfg.Probes.Interval.String() {
+		t.Fatal("backup should stay on the fast interval while it is active")
+	}
+
+	if err := d.SetEcoStandby(false); err != nil {
+		t.Fatal(err)
+	}
+	if d.Status().BackupProbeInterval != cfg.Probes.Interval.String() {
+		t.Fatal("disabling eco standby should restore the fast probe interval")
+	}
+}
+
+func TestEcoStandbyHighLatencyEscalates(t *testing.T) {
+	cfg := testConfig()
+	cfg.EcoStandby = true
+	cfg.Failover.LatencyThreshold = config.Duration(30 * time.Millisecond)
+	cfg.Probes.StandbyProbeInterval = config.Duration(180 * time.Millisecond)
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	prober := &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 12 * time.Millisecond}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := New(cfg, log, checker, prober, &route.Memory{})
+
+	ctx := context.Background()
+	for i := 0; i < 4; i++ {
+		d.probeOnce(ctx, d.primary, cfg.Probes.Timeout.Duration())
+		d.probeOnce(ctx, d.backup, cfg.Probes.Timeout.Duration())
+	}
+	if d.Status().BackupProbeInterval != cfg.Probes.StandbyProbeInterval.String() {
+		t.Fatalf("expected slow cadence, got %s", d.Status().BackupProbeInterval)
+	}
+
+	prober.mu.Lock()
+	prober.latency = 80 * time.Millisecond
+	prober.mu.Unlock()
+	d.probeOnce(ctx, d.primary, cfg.Probes.Timeout.Duration())
+	if d.Status().BackupProbeInterval != cfg.Probes.Interval.String() {
+		t.Fatalf("high primary latency should restore fast backup probes, got %s", d.Status().BackupProbeInterval)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultsValidate(t *testing.T) {
@@ -17,6 +18,15 @@ func TestDefaultsValidate(t *testing.T) {
 	}
 	if !cfg.AutoDetectUSB {
 		t.Fatal("auto_detect_usb should default to true")
+	}
+	if !cfg.EcoStandby {
+		t.Fatal("eco_standby should default to true")
+	}
+	if cfg.Probes.StandbyProbeInterval.Duration() != 30*time.Second {
+		t.Fatalf("standby_probe_interval=%s", cfg.Probes.StandbyProbeInterval)
+	}
+	if cfg.StateFile != DefaultStatePath {
+		t.Fatalf("state_file=%s", cfg.StateFile)
 	}
 }
 

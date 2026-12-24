@@ -9,12 +9,13 @@ import (
 )
 
 type fakeCtrl struct {
-	status   Status
-	history  any
-	switched string
-	autoed   bool
-	autoDHCP *bool
-	err      error
+	status     Status
+	history    any
+	switched   string
+	autoed     bool
+	autoDHCP   *bool
+	ecoStandby *bool
+	err        error
 }
 
 func (f *fakeCtrl) Status() Status { return f.status }
@@ -35,6 +36,16 @@ func (f *fakeCtrl) Auto() error {
 func (f *fakeCtrl) SetAutoDHCP(enabled bool) error {
 	f.autoDHCP = &enabled
 	f.status.AutoDHCP = enabled
+	return f.err
+}
+func (f *fakeCtrl) SetEcoStandby(enabled bool) error {
+	f.ecoStandby = &enabled
+	f.status.EcoStandby = enabled
+	if enabled {
+		f.status.BackupProbeInterval = "30s"
+	} else {
+		f.status.BackupProbeInterval = "2s"
+	}
 	return f.err
 }
 func (f *fakeCtrl) History(limit int) any { return f.history }
@@ -91,6 +102,15 @@ func TestStatusSwitchAutoHistory(t *testing.T) {
 		t.Fatal("auto-dhcp was not disabled")
 	}
 
+	resp, err = http.Post(srv.URL+"/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{"enabled":false}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ctrl.ecoStandby == nil || *ctrl.ecoStandby {
+		t.Fatal("eco-standby was not disabled")
+	}
+
 	resp, err = http.Get(srv.URL + "/v1/history?limit=5")
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +125,19 @@ func TestSwitchRequiresTarget(t *testing.T) {
 	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
 	defer srv.Close()
 	resp, err := http.Post(srv.URL+"/v1/switch", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}
+
+func TestEcoStandbyRequiresEnabled(t *testing.T) {
+	srv := httptest.NewServer(NewMux(&fakeCtrl{}))
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/v1/eco-standby", "application/json", bytes.NewReader([]byte(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}

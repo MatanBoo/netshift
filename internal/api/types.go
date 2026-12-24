@@ -35,17 +35,19 @@ type LastSwitch struct {
 }
 
 type Status struct {
-	Mode            string            `json:"mode"`
-	Active          string            `json:"active"`
-	ActiveRole      string            `json:"active_role"`
-	Uptime          string            `json:"uptime"`
-	UptimeSec       float64           `json:"uptime_seconds"`
-	LastSwitch      *LastSwitch       `json:"last_switch,omitempty"`
-	Interfaces      []InterfaceStatus `json:"interfaces"`
-	WebListen       string            `json:"web_listen,omitempty"`
-	WebAuth         bool              `json:"web_auth,omitempty"`
-	AutoDHCP        bool              `json:"auto_dhcp"`
-	BackupInterface string            `json:"backup_interface,omitempty"`
+	Mode                string            `json:"mode"`
+	Active              string            `json:"active"`
+	ActiveRole          string            `json:"active_role"`
+	Uptime              string            `json:"uptime"`
+	UptimeSec           float64           `json:"uptime_seconds"`
+	LastSwitch          *LastSwitch       `json:"last_switch,omitempty"`
+	Interfaces          []InterfaceStatus `json:"interfaces"`
+	WebListen           string            `json:"web_listen,omitempty"`
+	WebAuth             bool              `json:"web_auth,omitempty"`
+	AutoDHCP            bool              `json:"auto_dhcp"`
+	BackupInterface     string            `json:"backup_interface,omitempty"`
+	EcoStandby          bool              `json:"eco_standby"`
+	BackupProbeInterval string            `json:"backup_probe_interval,omitempty"`
 }
 
 type SwitchRequest struct {
@@ -53,6 +55,10 @@ type SwitchRequest struct {
 }
 
 type AutoDHCPRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+type EcoStandbyRequest struct {
 	Enabled *bool `json:"enabled"`
 }
 
@@ -70,5 +76,6 @@ type Controller interface {
 	Switch(target string) error
 	Auto() error
 	SetAutoDHCP(enabled bool) error
+	SetEcoStandby(enabled bool) error
 	History(limit int) any
 }

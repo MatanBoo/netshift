@@ -17,6 +17,8 @@ const els = {
   grid: document.getElementById("wan-grid"),
   history: document.getElementById("history"),
   autoDHCP: document.getElementById("auto-dhcp"),
+  ecoStandby: document.getElementById("eco-standby"),
+  ecoCaption: document.getElementById("eco-standby-caption"),
   toast: document.getElementById("toast"),
   login: document.getElementById("login"),
   loginForm: document.getElementById("login-form"),
@@ -204,6 +206,13 @@ function render(snapshot) {
   els.uptime.textContent = "Uptime " + (st.uptime || "—");
   if (els.autoDHCP && document.activeElement !== els.autoDHCP) {
     els.autoDHCP.checked = !!st.auto_dhcp;
+  }
+  if (els.ecoStandby && document.activeElement !== els.ecoStandby) {
+    els.ecoStandby.checked = !!st.eco_standby;
+  }
+  if (els.ecoCaption) {
+    const cadence = st.backup_probe_interval ? " Current backup cadence: " + st.backup_probe_interval + "." : "";
+    els.ecoCaption.textContent = "Slows backup checks to every 30s while primary is healthy to save cellular battery and data." + cadence;
   }
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active)).join("");
   renderHistory(snapshot.history || []);
@@ -587,6 +596,27 @@ if (els.autoDHCP) {
       if (err.message !== "auth") toast(err.message);
     } finally {
       els.autoDHCP.disabled = false;
+    }
+  });
+}
+
+if (els.ecoStandby) {
+  els.ecoStandby.addEventListener("change", async () => {
+    const enabled = els.ecoStandby.checked;
+    els.ecoStandby.disabled = true;
+    try {
+      await api("/api/v1/eco-standby", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      toast(enabled ? "Eco Standby enabled" : "Eco Standby disabled");
+      await refresh();
+    } catch (err) {
+      els.ecoStandby.checked = !enabled;
+      if (err.message !== "auth") toast(err.message);
+    } finally {
+      els.ecoStandby.disabled = false;
     }
   });
 }
