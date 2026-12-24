@@ -41,6 +41,15 @@ type DemoController struct {
 	authEnabled    bool
 	passwordHash   string
 	sessions       map[string]time.Time
+	chain          []string
+	wlan           []api.ProbeSample
+	wlanRX         uint64
+	wlanTX         uint64
+	hooks          api.HooksStatus
+	dnsEnabled     bool
+	dnsServers     map[string][]string
+	speed          api.SpeedtestResponse
+	prometheusOn   bool
 }
 
 func NewDemoController() *DemoController {
@@ -67,7 +76,14 @@ func NewDemoController() *DemoController {
 		thresholds: api.ThresholdsStatus{
 			LatencyThresholdMs: 150, PacketLossThreshold: 20, ProbeInterval: "2s", Cooldown: "30s", RecoveryWindow: "60s",
 		},
-		sessions: map[string]time.Time{},
+		sessions:     map[string]time.Time{},
+		chain:        []string{"eth0", "wlan0", "usb0"},
+		wlanRX:       2_147_483_648,
+		wlanTX:       536_870_912,
+		hooks:        api.HooksStatus{Enabled: true, Timeout: "15s", OnFailover: "logger -t netshift failover", OnFailback: "logger -t netshift failback"},
+		dnsServers:   map[string][]string{"eth0": {"1.1.1.1", "9.9.9.9"}, "wlan0": {"8.8.8.8"}, "usb0": {"1.1.1.1"}},
+		speed:        api.SpeedtestResponse{Results: map[string]api.SpeedtestResult{}},
+		prometheusOn: true,
 	}
 	d.seed(now)
 	return d
@@ -75,6 +91,7 @@ func NewDemoController() *DemoController {
 
 func (d *DemoController) seed(now time.Time) {
 	d.primary = make([]api.ProbeSample, 0, 48)
+	d.wlan = make([]api.ProbeSample, 0, 48)
 	d.backup = make([]api.ProbeSample, 0, 48)
 	for i := 47; i >= 0; i-- {
 		t := now.Add(-time.Duration(i) * 2 * time.Second)
@@ -82,6 +99,11 @@ func (d *DemoController) seed(now time.Time) {
 			Time:      t,
 			Success:   true,
 			LatencyMs: 17 + 4*math.Sin(float64(47-i)/5) + float64((47-i)%3),
+		})
+		d.wlan = append(d.wlan, api.ProbeSample{
+			Time:      t,
+			Success:   true,
+			LatencyMs: 28 + 5*math.Sin(float64(47-i)/6) + float64((47-i)%2),
 		})
 		ok := i != 19 && i != 18
 		lat := 41 + 7*math.Sin(float64(47-i)/4) + float64((47-i)%4)
@@ -126,10 +148,15 @@ func (d *DemoController) seed(now time.Time) {
 func (d *DemoController) tickLocked(now time.Time) {
 	d.primaryRX += uint64(80_000 + d.rng.Intn(40_000))
 	d.primaryTX += uint64(20_000 + d.rng.Intn(12_000))
+	d.wlanRX += uint64(20_000 + d.rng.Intn(10_000))
+	d.wlanTX += uint64(6_000 + d.rng.Intn(4_000))
 	d.backupRX += uint64(8_000 + d.rng.Intn(6_000))
 	d.backupTX += uint64(2_000 + d.rng.Intn(2_000))
 	d.primary = appendSample(d.primary, api.ProbeSample{
 		Time: now, Success: true, LatencyMs: 16 + d.rng.Float64()*8,
+	})
+	d.wlan = appendSample(d.wlan, api.ProbeSample{
+		Time: now, Success: true, LatencyMs: 26 + d.rng.Float64()*10,
 	})
 	ok := d.rng.Float64() > 0.04
 	lat := 0.0
@@ -155,10 +182,7 @@ func (d *DemoController) Status() api.Status {
 		d.tickLocked(now)
 	}
 	uptime := now.Sub(d.startedAt)
-	role := "primary"
-	if d.active == "usb0" {
-		role = "backup"
-	}
+	role := d.demoRoleLocked(d.active)
 	st := api.Status{
 		Mode:            d.mode,
 		Active:          d.active,
@@ -175,23 +199,17 @@ func (d *DemoController) Status() api.Status {
 			IntervalSeconds: d.ecoIntervalSec,
 		},
 		BackupProbeInterval: demoBackupInterval(d.ecoStandby, d.active, d.ecoIntervalSec),
-		Interfaces: []api.InterfaceStatus{
-			demoIface("eth0", "primary", "192.168.1.24", "192.168.1.1", d.primary, 1.2),
-			demoIface("usb0", "backup", "192.168.42.18", "192.168.42.129", d.backup, 4.8),
-		},
-		Usage:      api.UsageStatus{ResetAt: d.usageReset},
-		DataCap:    d.dataCapViewLocked(),
-		Thresholds: d.thresholds,
-		Auth:       api.AuthStatus{Enabled: d.authEnabled},
-		WebAuth:    d.authEnabled,
+		Interfaces:          d.demoInterfacesLocked(),
+		Usage:               api.UsageStatus{ResetAt: d.usageReset},
+		DataCap:             d.dataCapViewLocked(),
+		Thresholds:          d.thresholds,
+		Auth:                api.AuthStatus{Enabled: d.authEnabled},
+		WebAuth:             d.authEnabled,
 	}
-	st.Interfaces[0].RXBytes = d.primaryRX
-	st.Interfaces[0].TXBytes = d.primaryTX
-	st.Interfaces[0].TotalBytes = d.primaryRX + d.primaryTX
-	st.Interfaces[1].RXBytes = d.backupRX
-	st.Interfaces[1].TXBytes = d.backupTX
-	st.Interfaces[1].TotalBytes = d.backupRX + d.backupTX
-	st.Interfaces[1].Cellular = true
+	st.Hooks = d.hooks
+	st.DNS = api.DNSStatus{Enabled: d.dnsEnabled, Interfaces: d.dnsServers}
+	st.Speedtest = d.speed
+	st.Integrations = d.Integrations()
 	if d.testUntil.After(now) {
 		st.Mode = "test"
 		st.FailoverTest = api.FailoverTestStatus{Running: true, RemainingSeconds: d.testUntil.Sub(now).Seconds(), Until: d.testUntil}
@@ -270,10 +288,7 @@ func percentile(vals []float64, p int) float64 {
 func (d *DemoController) Switch(target string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	to := "eth0"
-	if target == "backup" || target == "usb0" {
-		to = "usb0"
-	}
+	to := d.resolveDemoTargetLocked(target)
 	from := d.active
 	d.mode = "manual"
 	d.active = to

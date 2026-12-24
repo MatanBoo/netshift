@@ -78,6 +78,7 @@ body {
 .topbar, .shell {
   width: min(1080px, calc(100% - 28px));
   margin: 0 auto;
+  min-width: 0;
 }
 
 .topbar {
@@ -264,6 +265,30 @@ html[dir="rtl"] .saver-expand[aria-expanded="true"] .chevron { transform: scaleX
 .switch input:disabled { cursor: wait; }
 
 .wan-grid { display: grid; gap: 16px; }
+.chain-card { padding: 18px; }
+.priority-chain { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chain-step { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 999px; background: var(--idle-bg); }
+.chain-step.is-active { background: var(--active-bg); color: var(--accent); }
+.wan-actions, .wan-toggles { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.wan-actions .btn { flex: 1 1 120px; }
+.speed-line { margin: 0; }
+.dns-ifaces { display: grid; gap: 10px; }
+#ha-yaml, #prom-url, #ha-url {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+#ha-yaml { width: 100%; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; }
+#hooks-card .saver-field input,
+#dns-card .saver-field input,
+#integrations-card .saver-field textarea {
+  max-width: none;
+  width: 100%;
+}
+.card, .saver-body, .wan-grid { min-width: 0; max-width: 100%; }
 
 .wan { padding: 18px; display: grid; gap: 14px; }
 .wan-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
@@ -605,7 +630,7 @@ bdi, .ltr {
 @media (min-width: 760px) {
   .hero { grid-template-columns: 1.3fr 0.9fr; align-items: center; padding: 26px; }
   .hero-actions { justify-items: stretch; }
-  .wan-grid { grid-template-columns: 1fr 1fr; }
+  .wan-grid { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .usage-grid, .cap-fields, .adv-grid { grid-template-columns: 1fr 1fr; }
 }

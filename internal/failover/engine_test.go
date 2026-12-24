@@ -282,3 +282,38 @@ func TestInitialSelectionPrefersBackupWhenPrimaryDown(t *testing.T) {
 		t.Fatalf("active=%s", e.Active())
 	}
 }
+
+func TestThreeWANFailoverAndFailback(t *testing.T) {
+	e := New(Settings{
+		PrimaryName: "eth0", BackupName: "usb0", Chain: []string{"eth0", "wlan0", "usb0"},
+		MinSamples: 5, LossThreshold: 20, LatencyThreshold: 150 * time.Millisecond,
+		Cooldown: 30 * time.Second, RecoveryWindow: 60 * time.Second,
+	})
+	now := time.Unix(1000, 0)
+	eth := healthy("eth0", RolePrimary)
+	wlan := healthy("wlan0", RoleStandby)
+	usb := healthy("usb0", RoleBackup)
+	e.SelectInitialAll(now, []Snapshot{eth, wlan, usb})
+	if e.Active() != "eth0" {
+		t.Fatalf("active=%s", e.Active())
+	}
+	eth.LinkUp = false
+	eth.Connectivity = false
+	dec := e.EvaluateAll(now.Add(time.Second), []Snapshot{eth, wlan, usb})
+	if !dec.Switch || dec.To != "wlan0" {
+		t.Fatalf("expected failover to wlan0, got %+v", dec)
+	}
+	wlan.LinkUp = false
+	wlan.Connectivity = false
+	dec = e.EvaluateAll(now.Add(2*time.Second), []Snapshot{eth, wlan, usb})
+	if !dec.Switch || dec.To != "usb0" {
+		t.Fatalf("expected failover to usb0, got %+v", dec)
+	}
+	eth = healthy("eth0", RolePrimary)
+	wlan = healthy("wlan0", RoleStandby)
+	_ = e.EvaluateAll(now.Add(40*time.Second), []Snapshot{eth, wlan, usb})
+	dec = e.EvaluateAll(now.Add(101*time.Second), []Snapshot{eth, wlan, usb})
+	if !dec.Switch || dec.To != "eth0" {
+		t.Fatalf("expected failback to eth0, got %+v active=%s", dec, e.Active())
+	}
+}

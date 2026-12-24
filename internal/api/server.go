@@ -293,7 +293,131 @@ func NewMux(ctrl Controller) http.Handler {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	registerWave2(mux, ctrl, "/v1")
 	return mux
+}
+
+func registerWave2(mux *http.ServeMux, ctrl Controller, prefix string) {
+	w2, ok := ctrl.(Wave2Controller)
+	if !ok {
+		return
+	}
+	mux.HandleFunc(prefix+"/interfaces", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		writeJSON(w, http.StatusOK, w2.Interfaces())
+	})
+	mux.HandleFunc(prefix+"/interfaces/reorder", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req ReorderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := w2.ReorderInterfaces(req.Interfaces); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, w2.Interfaces())
+	})
+	mux.HandleFunc(prefix+"/hooks", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, w2.Hooks())
+		case http.MethodPost:
+			var req HooksRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if strings.TrimSpace(req.Test) != "" {
+				res, err := w2.TestHook(req.Test)
+				if err != nil {
+					writeError(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				writeJSON(w, http.StatusOK, res)
+				return
+			}
+			if err := w2.UpdateHooks(req); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, w2.Hooks())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	mux.HandleFunc(prefix+"/dns", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, w2.DNS())
+		case http.MethodPost:
+			var req DNSRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if err := w2.UpdateDNS(req); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, w2.DNS())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	mux.HandleFunc(prefix+"/speedtest", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, w2.SpeedtestResults())
+		case http.MethodPost:
+			var req SpeedtestRequest
+			if r.Body != nil {
+				_ = json.NewDecoder(r.Body).Decode(&req)
+			}
+			res, err := w2.StartSpeedtest(req.Interface)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+	mux.HandleFunc(prefix+"/integrations", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		writeJSON(w, http.StatusOK, w2.Integrations())
+	})
+	mux.HandleFunc(prefix+"/integrations/homeassistant", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		writeJSON(w, http.StatusOK, w2.HomeAssistant())
+	})
+	mux.HandleFunc(prefix+"/prometheus", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !w2.PrometheusEnabled() {
+			writeError(w, http.StatusNotFound, "prometheus metrics are disabled")
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(w2.PrometheusText()))
+	})
 }
 
 func ListenAndServe(ctx context.Context, ctrl Controller, socket, tcpListen string) error {
@@ -367,7 +491,7 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 // UnixClient returns an HTTP client that talks to the daemon Unix socket.
 func UnixClient(socket string) *http.Client {
 	return &http.Client{
-		Timeout: 20 * time.Second,
+		Timeout: 45 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				var d net.Dialer

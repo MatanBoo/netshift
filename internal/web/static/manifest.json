@@ -1,7 +1,7 @@
 {
   "name": "netshift",
   "short_name": "netshift",
-  "description": "Live dual-WAN failover dashboard for phones and desktops.",
+  "description": "Live multi-WAN failover dashboard for phones and desktops.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

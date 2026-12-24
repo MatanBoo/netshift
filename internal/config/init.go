@@ -39,6 +39,11 @@ interfaces:
     # detect a USB tethering netdev by driver name.
     name: %s
     gateway: %q
+  # Optional ordered chain for 3+ WANs. When omitted, primary then backup is used.
+  # chain:
+  #   - name: eth0
+  #   - name: wlan0
+  #   - name: usb0
 
 # Bring backup / USB tethering links up and acquire IPv4 via the built-in
 # DHCPv4 client. Disable if NetworkManager or dhcpcd already manages DHCP.
@@ -109,10 +114,22 @@ history:
   path: /var/lib/netshift/history.jsonl
 
 hooks:
-  # Optional executable run after a successful switch. Disabled when empty.
-  # The process receives NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON, NETSHIFT_MODE.
+  enabled: true
+  timeout: 15s
+  # Optional executables. They run asynchronously and never block routing.
+  # Environment: NETSHIFT_EVENT, NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON, NETSHIFT_ACTIVE, NETSHIFT_MODE.
+  on_failover: ""
+  on_failback: ""
+  on_degraded: ""
   on_switch: ""
   on_switch_timeout: 10s
+
+# Automatic DNS failover is off by default so existing resolvers stay untouched.
+dns:
+  enabled: false
+
+prometheus:
+  enabled: true
 
 notifications:
   # Master switch. Set false to mute every channel without deleting saved URLs or tokens.

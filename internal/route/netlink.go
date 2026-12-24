@@ -12,16 +12,15 @@ import (
 // NetlinkManager adjusts default-route metrics without bringing links down.
 type NetlinkManager struct{}
 
-func (NetlinkManager) Apply(active Spec, standby Spec) error {
-	return NetlinkManager{}.Reconcile(active, standby)
+func (NetlinkManager) Apply(specs ...Spec) error {
+	return NetlinkManager{}.Reconcile(specs...)
 }
 
-func (NetlinkManager) Reconcile(active Spec, standby Spec) error {
-	if err := ensureDefault(active); err != nil {
-		return err
-	}
-	if err := ensureDefault(standby); err != nil {
-		return err
+func (NetlinkManager) Reconcile(specs ...Spec) error {
+	for _, spec := range specs {
+		if err := ensureDefault(spec); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 [Unit]
-Description=netshift dual-WAN failover daemon
+Description=netshift multi-WAN failover daemon
 Documentation=https://github.com/MatanBoo/netshift
 After=network-online.target
 Wants=network-online.target
@@ -41,7 +41,7 @@ RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
-ReadWritePaths=/var/lib/netshift /run/netshift
+ReadWritePaths=/var/lib/netshift /run/netshift /etc/resolv.conf
 
 [Install]
 WantedBy=multi-user.target

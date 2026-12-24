@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,12 @@ var cliValueFlags = map[string]bool{
 	"-cooldown": true, "--cooldown": true,
 	"-recovery": true, "--recovery": true,
 	"-range": true, "--range": true,
+	"-on-failover": true, "--on-failover": true,
+	"-on-failback": true, "--on-failback": true,
+	"-on-degraded": true, "--on-degraded": true,
+	"-test": true, "--test": true,
+	"-set": true, "--set": true,
+	"-timeout": true, "--timeout": true,
 }
 
 func cmdCellularSaver(args []string) int {
@@ -729,4 +736,284 @@ func printNotifyChannel(name string, enabled, configured bool) {
 		cfg = "configured"
 	}
 	fmt.Printf("%s: %s (%s)\n", name, state, cfg)
+}
+
+func cmdInterfaces(args []string) int {
+	fs := flag.NewFlagSet("interfaces", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var view api.InterfacesResponse
+	switch strings.ToLower(mode) {
+	case "":
+		if err := apiGET(sock, "/v1/interfaces", &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	case "reorder":
+		if len(fs.Args()) == 0 {
+			fmt.Fprintln(os.Stderr, "usage: netshift interfaces reorder <iface1,iface2,...>")
+			return 2
+		}
+		names := strings.Split(fs.Args()[0], ",")
+		if err := apiPOST(sock, "/v1/interfaces/reorder", api.ReorderRequest{Interfaces: names}, &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift interfaces [reorder <iface1,iface2,...>]")
+		return 2
+	}
+	if *asJSON {
+		return printJSON(view)
+	}
+	printInterfaces(view)
+	return 0
+}
+
+func printInterfaces(view api.InterfacesResponse) {
+	fmt.Printf("active: %s\n", view.Active)
+	fmt.Printf("chain: %s\n", strings.Join(view.Chain, " -> "))
+	for _, iface := range view.Interfaces {
+		latency := iface.Latency
+		if latency == "" {
+			latency = "—"
+		}
+		fmt.Printf("%d %s role=%s state=%s metric=%d latency=%s loss=%.1f%%\n",
+			iface.Priority, iface.Name, iface.Role, iface.State, iface.Metric, latency, iface.LossPct)
+	}
+}
+
+func cmdHooks(args []string) int {
+	fs := flag.NewFlagSet("hooks", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	onFailover := fs.String("on-failover", "", "command to run on failover")
+	onFailback := fs.String("on-failback", "", "command to run on failback")
+	onDegraded := fs.String("on-degraded", "", "command to run on degraded")
+	testEvent := fs.String("test", "", "dry-run a hook event")
+	timeout := fs.String("timeout", "", "hook timeout such as 15s")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	if *testEvent != "" {
+		var res api.HookResult
+		if err := apiPOST(sock, "/v1/hooks", api.HooksRequest{Test: *testEvent}, &res); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(res)
+		}
+		fmt.Printf("hook %s exit=%d duration=%dms\n%s", res.Event, res.ExitCode, res.DurationMs, res.Output)
+		if res.Error != "" {
+			fmt.Printf("error: %s\n", res.Error)
+		}
+		return 0
+	}
+	req := api.HooksRequest{}
+	changed := false
+	if enabled, ok := parseOnOff(mode); ok {
+		req.Enabled = &enabled
+		changed = true
+	} else if mode != "" {
+		fmt.Fprintln(os.Stderr, "usage: netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event]")
+		return 2
+	}
+	if flagWasSet(fs, "on-failover") {
+		req.OnFailover = onFailover
+		changed = true
+	}
+	if flagWasSet(fs, "on-failback") {
+		req.OnFailback = onFailback
+		changed = true
+	}
+	if flagWasSet(fs, "on-degraded") {
+		req.OnDegraded = onDegraded
+		changed = true
+	}
+	if flagWasSet(fs, "timeout") {
+		req.Timeout = timeout
+		changed = true
+	}
+	var view api.HooksStatus
+	if changed {
+		if err := apiPOST(sock, "/v1/hooks", req, &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/hooks", &view); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(view)
+	}
+	state := "off"
+	if view.Enabled {
+		state = "on"
+	}
+	fmt.Printf("hooks are %s (timeout %s)\n", state, view.Timeout)
+	fmt.Printf("on_failover: %s\n", emptyDash(view.OnFailover))
+	fmt.Printf("on_failback: %s\n", emptyDash(view.OnFailback))
+	fmt.Printf("on_degraded: %s\n", emptyDash(view.OnDegraded))
+	return 0
+}
+
+func emptyDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+func cmdDNS(args []string) int {
+	fs := flag.NewFlagSet("dns", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	set := fs.String("set", "", "iface=dns1,dns2")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	req := api.DNSRequest{}
+	changed := false
+	if enabled, ok := parseOnOff(mode); ok {
+		req.Enabled = &enabled
+		changed = true
+	} else if mode != "" {
+		fmt.Fprintln(os.Stderr, "usage: netshift dns [on|off] [--set iface=dns1,dns2]")
+		return 2
+	}
+	if flagWasSet(fs, "set") {
+		name, servers, ok := strings.Cut(*set, "=")
+		if !ok || strings.TrimSpace(name) == "" {
+			fmt.Fprintln(os.Stderr, "usage: netshift dns --set iface=dns1,dns2")
+			return 2
+		}
+		req.Set = map[string][]string{strings.TrimSpace(name): splitCSV(servers)}
+		changed = true
+	}
+	var view api.DNSStatus
+	if changed {
+		if err := apiPOST(sock, "/v1/dns", req, &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/dns", &view); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(view)
+	}
+	state := "off"
+	if view.Enabled {
+		state = "on"
+	}
+	fmt.Printf("dns failover is %s\n", state)
+	names := make([]string, 0, len(view.Interfaces))
+	for name := range view.Interfaces {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Printf("%s: %s\n", name, emptyDash(strings.Join(view.Interfaces[name], ", ")))
+	}
+	return 0
+}
+
+func cmdSpeedtest(args []string) int {
+	fs := flag.NewFlagSet("speedtest", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	if mode == "" {
+		var view api.SpeedtestResponse
+		if err := apiGET(sock, "/v1/speedtest", &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(view)
+		}
+		printSpeedtestStatus(view)
+		return 0
+	}
+	var res api.SpeedtestResult
+	if err := apiPOST(sock, "/v1/speedtest", api.SpeedtestRequest{Interface: mode}, &res); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	printSpeedtestResult(res)
+	return 0
+}
+
+func printSpeedtestStatus(view api.SpeedtestResponse) {
+	if view.Running {
+		fmt.Println("speedtest running")
+	}
+	if len(view.Results) == 0 {
+		fmt.Println("no speedtest results")
+		return
+	}
+	for _, res := range view.Results {
+		printSpeedtestResult(res)
+	}
+}
+
+func printSpeedtestResult(res api.SpeedtestResult) {
+	fmt.Printf("%s ping=%.1fms down=%.2f Mbps up=%.2f Mbps duration=%dms\n",
+		res.Interface, res.PingMs, res.DownloadMbps, res.UploadMbps, res.DurationMs)
+	if res.Warning != "" {
+		fmt.Printf("warning: %s\n", res.Warning)
+	}
+	if res.Error != "" {
+		fmt.Printf("error: %s\n", res.Error)
+	}
+}
+
+func cmdIntegrations(args []string) int {
+	fs := flag.NewFlagSet("integrations", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var view api.IntegrationsStatus
+	if err := apiGET(sock, "/v1/integrations", &view); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(view)
+	}
+	fmt.Printf("prometheus: %s (%s)\n", onOff(view.PrometheusEnabled), view.PrometheusURL)
+	fmt.Printf("home assistant: %s\n", view.HomeAssistantURL)
+	if view.HomeAssistantYAML != "" {
+		fmt.Println(view.HomeAssistantYAML)
+	}
+	return 0
+}
+
+func onOff(v bool) string {
+	if v {
+		return "on"
+	}
+	return "off"
 }

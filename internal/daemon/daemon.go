@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +12,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/dhcp"
+	"github.com/MatanBoo/netshift/internal/dnsfailover"
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
@@ -21,6 +20,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/speedtest"
 	"github.com/MatanBoo/netshift/internal/tether"
 	"github.com/MatanBoo/netshift/internal/usage"
 	"github.com/MatanBoo/netshift/internal/web"
@@ -50,6 +50,7 @@ type Daemon struct {
 	startedAt time.Time
 	primary   *ifaceRuntime
 	backup    *ifaceRuntime
+	ifaces    []*ifaceRuntime
 	notify    *notify.Manager
 	cfgPath   string
 
@@ -63,6 +64,13 @@ type Daemon struct {
 	backupWake       chan struct{}
 	primarySlowWait  bool
 	backupSlowWait   bool
+	wakes            map[string]chan struct{}
+	slowWait         map[string]bool
+	dnsMgr           *dnsfailover.Manager
+	speed            *speedtest.Runner
+	failoverTotal    uint64
+	lastHook         *history.HookRecord
+	degradedSeen     map[string]bool
 
 	usage            *usage.Tracker
 	usageReader      usage.Reader
@@ -89,6 +97,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		engine: failover.New(failover.Settings{
 			PrimaryName:      primary,
 			BackupName:       backup,
+			Chain:            cfg.ChainNames(),
 			MinSamples:       cfg.Failover.MinSamples,
 			LossThreshold:    cfg.Failover.PacketLossThreshold,
 			LatencyThreshold: cfg.Failover.LatencyThreshold.Duration(),
@@ -117,8 +126,17 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		maintainer:       defaultMaintainer(log),
 		primaryWake:      make(chan struct{}, 1),
 		backupWake:       make(chan struct{}, 1),
+		wakes:            map[string]chan struct{}{},
+		slowWait:         map[string]bool{},
+		dnsMgr:           dnsfailover.New(),
+		speed:            speedtest.New(nil),
+		degradedSeen:     map[string]bool{},
 	}
+	d.wakes[primary] = d.primaryWake
+	d.wakes[backup] = d.backupWake
+	d.rebuildIfacesLocked()
 	d.initRuntime()
+	d.syncEngineSettingsLocked()
 	return d
 }
 
@@ -142,6 +160,8 @@ func (d *Daemon) LoadRuntimeState() error {
 		d.notify.SetConfig(d.cfg.Notifications)
 	}
 	d.applyLoadedState(st)
+	d.rebuildIfacesLocked()
+	d.syncEngineSettingsLocked()
 	return nil
 }
 
@@ -183,8 +203,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	probeCtx, cancelProbes := context.WithCancel(ctx)
 	defer cancelProbes()
-	go d.probeLoop(probeCtx, d.primary)
-	go d.backupProbeLoop(probeCtx)
+	d.startProbeLoops(probeCtx)
 
 	apiErr := make(chan error, 2)
 	go func() {
@@ -218,6 +237,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			if d.maintainer != nil {
 				d.maintainer.Stop()
 			}
+			d.restoreDNS()
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -226,6 +246,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			if d.maintainer != nil {
 				d.maintainer.Stop()
 			}
+			d.restoreDNS()
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -244,10 +265,38 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 }
 
+func (d *Daemon) startProbeLoops(ctx context.Context) {
+	d.mu.Lock()
+	ifaces := append([]*ifaceRuntime(nil), d.ifaces...)
+	d.mu.Unlock()
+	for _, iface := range ifaces {
+		iface := iface
+		wake := d.wakeChan(iface.cfg.Name)
+		go d.dynamicProbeLoop(ctx, iface, wake, func(slow bool) {
+			d.mu.Lock()
+			if d.slowWait == nil {
+				d.slowWait = map[string]bool{}
+			}
+			d.slowWait[iface.cfg.Name] = slow
+			if iface == d.primary {
+				d.primarySlowWait = slow
+			}
+			if iface == d.backup {
+				d.backupSlowWait = slow
+			}
+			d.mu.Unlock()
+		})
+	}
+}
+
 func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
-	d.dynamicProbeLoop(ctx, iface, d.primaryWake, func(slow bool) {
+	d.dynamicProbeLoop(ctx, iface, d.wakeChan(iface.cfg.Name), func(slow bool) {
 		d.mu.Lock()
 		d.primarySlowWait = slow
+		if d.slowWait == nil {
+			d.slowWait = map[string]bool{}
+		}
+		d.slowWait[iface.cfg.Name] = slow
 		d.mu.Unlock()
 	})
 }
@@ -256,8 +305,26 @@ func (d *Daemon) backupProbeLoop(ctx context.Context) {
 	d.dynamicProbeLoop(ctx, d.backup, d.backupWake, func(slow bool) {
 		d.mu.Lock()
 		d.backupSlowWait = slow
+		if d.slowWait == nil {
+			d.slowWait = map[string]bool{}
+		}
+		d.slowWait[d.backup.cfg.Name] = slow
 		d.mu.Unlock()
 	})
+}
+
+func (d *Daemon) wakeChan(name string) chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.wakes == nil {
+		d.wakes = map[string]chan struct{}{}
+	}
+	if ch, ok := d.wakes[name]; ok {
+		return ch
+	}
+	ch := make(chan struct{}, 1)
+	d.wakes[name] = ch
+	return ch
 }
 
 func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
@@ -351,20 +418,23 @@ func (d *Daemon) ifaceTarget(iface *ifaceRuntime) (string, string) {
 
 func (d *Daemon) evaluate(now time.Time) {
 	d.mu.Lock()
-	primary := d.snapshotLocked(d.primary, now)
-	backup := d.snapshotLocked(d.backup, now)
-	decision := d.engine.Evaluate(now, primary, backup)
+	snaps := d.snapshotsLocked(now)
+	primary, backup := d.primaryBackupSnapsLocked(snaps)
+	decision := d.engine.EvaluateAll(now, snaps)
 	active := d.engine.Active()
 	mode := d.engine.Mode()
+	d.noteDegradedLocked(snaps)
 	d.mu.Unlock()
 
 	if decision.Switch {
 		d.log.Info("switching active WAN", "from", decision.From, "to", decision.To, "reason", decision.Reason)
 		d.recordSwitch(now, decision, primary, backup)
-		d.runHook(decision)
+		d.runHook(decision, mode)
 		d.notifySwitch(decision, mode)
+		d.applyDNS(active)
+		d.failoverTotal++
 	}
-	if err := d.applyRoutes(active, primary, backup); err != nil {
+	if err := d.applyRoutesAll(active, snaps); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
 	}
 	d.escalateSlowProbes()
@@ -401,16 +471,41 @@ func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Sna
 }
 
 func (d *Daemon) applyRoutes(active string, primary, backup failover.Snapshot) error {
+	return d.applyRoutesAll(active, []failover.Snapshot{primary, backup})
+}
+
+func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error {
+	d.mu.Lock()
 	activeMetric := d.cfg.Routing.ActiveMetric
 	standbyMetric := d.cfg.Routing.StandbyMetric
-	pSpec := route.Spec{Iface: primary.Name, Gateway: parseIP(primary.Gateway), Metric: standbyMetric}
-	bSpec := route.Spec{Iface: backup.Name, Gateway: parseIP(backup.Gateway), Metric: standbyMetric}
-	if active == primary.Name {
-		pSpec.Metric = activeMetric
-	} else {
-		bSpec.Metric = activeMetric
+	chain := d.cfg.ChainNames()
+	d.mu.Unlock()
+	byName := map[string]failover.Snapshot{}
+	for _, s := range snaps {
+		byName[s.Name] = s
 	}
-	return d.routes.Reconcile(pSpec, bSpec)
+	specs := make([]route.Spec, 0, len(snaps))
+	standbyIdx := 0
+	order := chain
+	if len(order) == 0 {
+		for _, s := range snaps {
+			order = append(order, s.Name)
+		}
+	}
+	for _, name := range order {
+		s, ok := byName[name]
+		if !ok {
+			continue
+		}
+		metric := standbyMetric + standbyIdx*100
+		if name == active {
+			metric = activeMetric
+		} else {
+			standbyIdx++
+		}
+		specs = append(specs, route.Spec{Iface: s.Name, Gateway: parseIP(s.Gateway), Metric: metric})
+	}
+	return d.routes.Reconcile(specs...)
 }
 
 func parseIP(s string) net.IP {
@@ -429,6 +524,7 @@ func (d *Daemon) recordSwitch(now time.Time, decision failover.Decision, primary
 		Mode:    string(d.engine.Mode()),
 		Primary: metricsFrom(primary, d.cfg),
 		Backup:  metricsFrom(backup, d.cfg),
+		Hook:    d.lastHook,
 	}
 	if err := d.hist.Append(ev); err != nil {
 		d.log.Warn("failed to persist history", "err", err)
@@ -447,51 +543,60 @@ func metricsFrom(s failover.Snapshot, cfg config.Config) history.Metrics {
 	}
 }
 
-func (d *Daemon) runHook(decision failover.Decision) {
-	hook := d.cfg.Hooks.OnSwitch
-	if hook == "" {
-		return
+func (d *Daemon) runHook(decision failover.Decision, mode failover.Mode) {
+	event := d.hookEventName(decision, mode)
+	d.dispatchHook(event, decision.From, decision.To, decision.Reason, decision.To, string(mode), false)
+}
+
+func (d *Daemon) hookEventName(decision failover.Decision, mode failover.Mode) string {
+	if mode == failover.ModeManual {
+		return "manual"
 	}
-	timeout := d.cfg.Hooks.OnSwitchTimeout.Duration()
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, hook)
-	cmd.Env = append(os.Environ(),
-		"NETSHIFT_FROM="+decision.From,
-		"NETSHIFT_TO="+decision.To,
-		"NETSHIFT_REASON="+decision.Reason,
-		"NETSHIFT_MODE="+string(d.engine.Mode()),
-	)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		d.log.Warn("on_switch hook failed", "err", err, "output", string(out))
+	d.mu.Lock()
+	chain := d.engine.Chain()
+	d.mu.Unlock()
+	fromPri, toPri := 0, 0
+	for i, name := range chain {
+		if name == decision.From {
+			fromPri = i + 1
+		}
+		if name == decision.To {
+			toPri = i + 1
+		}
 	}
+	if toPri > 0 && fromPri > 0 && toPri < fromPri {
+		return "failback"
+	}
+	return "failover"
 }
 
 func (d *Daemon) Status() api.Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
-	primary := d.snapshotLocked(d.primary, now)
-	backup := d.snapshotLocked(d.backup, now)
+	snaps := d.snapshotsLocked(now)
 	active := d.engine.Active()
-	role := "primary"
-	if active == backup.Name {
-		role = "backup"
-	}
+	role := string(d.roleForLocked(active))
 	uptime := time.Since(d.startedAt)
 	if d.startedAt.IsZero() {
 		uptime = 0
 	}
+	ifaceViews := make([]api.InterfaceStatus, 0, len(d.ifaces))
+	for i, iface := range d.ifaces {
+		snap := snaps[i]
+		view := ifaceStatus(snap, iface, d.cfg)
+		view.Priority = i + 1
+		view.Metric = d.metricForLocked(iface.cfg.Name, active)
+		view.DNS = append([]string(nil), iface.cfg.DNS...)
+		ifaceViews = append(ifaceViews, view)
+	}
 	st := api.Status{
-		Mode:       string(d.engine.Mode()),
-		Active:     active,
-		ActiveRole: role,
-		Uptime:     uptime.Truncate(time.Second).String(),
-		UptimeSec:  uptime.Seconds(),
-		Interfaces: []api.InterfaceStatus{
-			ifaceStatus(primary, d.primary, d.cfg),
-			ifaceStatus(backup, d.backup, d.cfg),
-		},
+		Mode:                string(d.engine.Mode()),
+		Active:              active,
+		ActiveRole:          role,
+		Uptime:              uptime.Truncate(time.Second).String(),
+		UptimeSec:           uptime.Seconds(),
+		Interfaces:          ifaceViews,
 		AutoDHCP:            d.autoDHCP,
 		BackupInterface:     d.backup.cfg.Name,
 		EcoStandby:          d.ecoStandby,
@@ -555,8 +660,8 @@ func (d *Daemon) Switch(target string) error {
 		return err
 	}
 	now := time.Now()
-	primary := d.snapshotLocked(d.primary, now)
-	backup := d.snapshotLocked(d.backup, now)
+	snaps := d.snapshotsLocked(now)
+	primary, backup := d.primaryBackupSnapsLocked(snaps)
 	decision, err := d.engine.ForceManual(now, resolved)
 	active := d.engine.Active()
 	d.mu.Unlock()
@@ -571,30 +676,34 @@ func (d *Daemon) Switch(target string) error {
 	d.mu.Unlock()
 	if decision.Switch {
 		d.recordSwitch(now, decision, primary, backup)
-		d.runHook(decision)
+		d.runHook(decision, failover.ModeManual)
 		d.notifySwitch(decision, failover.ModeManual)
+		d.applyDNS(active)
+		d.failoverTotal++
 	}
 	d.escalateSlowProbes()
-	return d.applyRoutes(active, primary, backup)
+	return d.applyRoutesAll(active, snaps)
 }
 
 func (d *Daemon) Auto() error {
 	d.mu.Lock()
 	d.engine.EnableAuto()
 	now := time.Now()
-	primary := d.snapshotLocked(d.primary, now)
-	backup := d.snapshotLocked(d.backup, now)
-	decision := d.engine.Evaluate(now, primary, backup)
+	snaps := d.snapshotsLocked(now)
+	primary, backup := d.primaryBackupSnapsLocked(snaps)
+	decision := d.engine.EvaluateAll(now, snaps)
 	active := d.engine.Active()
 	mode := d.engine.Mode()
 	d.mu.Unlock()
 	if decision.Switch {
 		d.recordSwitch(now, decision, primary, backup)
-		d.runHook(decision)
+		d.runHook(decision, mode)
 		d.notifySwitch(decision, mode)
+		d.applyDNS(active)
+		d.failoverTotal++
 	}
 	d.escalateSlowProbes()
-	return d.applyRoutes(active, primary, backup)
+	return d.applyRoutesAll(active, snaps)
 }
 
 func (d *Daemon) History(limit int) any {
@@ -697,7 +806,16 @@ func (d *Daemon) maintainBackup() {
 	d.mu.Lock()
 	if live != "" && live != d.backup.cfg.Name {
 		d.log.Info("backup interface resolved", "configured", configured, "live", live)
+		old := d.backup.cfg.Name
 		d.backup.cfg.Name = live
+		if n := len(d.cfg.Interfaces.Chain); n > 0 {
+			d.cfg.Interfaces.Chain[n-1].Name = live
+		}
+		if d.wakes != nil {
+			if ch, ok := d.wakes[old]; ok {
+				d.wakes[live] = ch
+			}
+		}
 		d.engine.SetBackupName(live)
 		d.backup.window = health.NewWindow(window)
 		d.backup.ring = health.NewRing(health.DefaultRingSize)
@@ -802,14 +920,18 @@ func (d *Daemon) escalateSlowProbes() {
 	d.mu.Lock()
 	now := time.Now()
 	fast := d.fastProbeIntervalLocked()
-	wakePrimary := d.primarySlowWait && d.probeIntervalLocked(d.primary, now) <= fast
-	wakeBackup := d.backupSlowWait && d.probeIntervalLocked(d.backup, now) <= fast
-	d.mu.Unlock()
-	if wakePrimary {
-		d.wakeProbe(d.primaryWake)
+	var wake []chan struct{}
+	for _, iface := range d.ifaces {
+		name := iface.cfg.Name
+		if d.slowWait[name] && d.probeIntervalLocked(iface, now) <= fast {
+			if ch := d.wakes[name]; ch != nil {
+				wake = append(wake, ch)
+			}
+		}
 	}
-	if wakeBackup {
-		d.wakeProbe(d.backupWake)
+	d.mu.Unlock()
+	for _, ch := range wake {
+		d.wakeProbe(ch)
 	}
 }
 
@@ -883,9 +1005,9 @@ func (d *Daemon) windowDurationLocked(iface *ifaceRuntime, now time.Time) time.D
 // It reads current stats without calling snapshotLocked, which would recurse
 // through windowDurationLocked.
 func (d *Daemon) activeHealthyForEcoLocked(now time.Time) bool {
-	iface := d.primary
-	if d.engine.Active() == d.backup.cfg.Name {
-		iface = d.backup
+	iface := d.ifaceByNameLocked(d.engine.Active())
+	if iface == nil {
+		iface = d.primary
 	}
 	link := iface.link
 	if !(link.Exists && link.LinkUp && link.HasIP && link.HasGW) {

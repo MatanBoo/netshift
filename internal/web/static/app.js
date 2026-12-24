@@ -1,6 +1,6 @@
 const I18N = {
   en: {
-    tagline: "dual-WAN failover",
+    tagline: "multi-WAN failover",
     connecting: "Connecting",
     live: "Live",
     polling: "Polling",
@@ -143,9 +143,47 @@ const I18N = {
     disabled: "disabled",
     noSamples: "No latency samples yet",
     recentLatency: "Recent latency",
+    priorityChain: "Priority chain",
+    priorityChainHelp: "Highest priority healthy WAN carries traffic. Reorder with the arrows on each card.",
+    switchIface: "Switch to this WAN",
+    moveUp: "Raise priority",
+    moveDown: "Lower priority",
+    metric: "Metric",
+    speedtest: "Speedtest",
+    speedtestRunning: "Testing…",
+    speedtestDone: "Speedtest finished",
+    download: "Download",
+    upload: "Upload",
+    ping: "Ping",
+    saverIface: "Cellular Saver",
+    capIface: "Data cap",
+    hooksScripts: "Hooks / Scripts",
+    hooksHelp: "Run commands on failover, failback, or degraded links. Hooks never block routing.",
+    hooksNote: "Commands run asynchronously with NETSHIFT_EVENT, NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON, and NETSHIFT_ACTIVE.",
+    onFailover: "On failover",
+    onFailback: "On failback",
+    onDegraded: "On degraded",
+    hookTimeout: "Timeout",
+    testHook: "Test failover hook",
+    hooksSaved: "Hook settings saved",
+    hookTested: "Hook dry-run finished",
+    dnsFailover: "DNS failover",
+    dnsHelp: "Off by default. When enabled, the active WAN's DNS servers are applied automatically.",
+    dnsNote: "Uses resolvectl when available, otherwise writes /etc/resolv.conf and restores it when disabled.",
+    dnsServers: "DNS servers",
+    dnsSaved: "DNS settings saved",
+    integrations: "Integrations",
+    integrationsHelp: "Prometheus metrics and a Home Assistant REST sensor.",
+    prometheusUrl: "Prometheus /metrics",
+    homeAssistant: "Home Assistant",
+    haYaml: "Home Assistant YAML",
+    copyYaml: "Copy YAML",
+    yamlCopied: "Home Assistant YAML copied",
+    switchedTo: "Switched to",
+    reordered: "Priority chain updated",
   },
   he: {
-    tagline: "מעבר גיבוי בין שני קווי WAN",
+    tagline: "מעבר גיבוי בין כמה קווי WAN",
     connecting: "מתחבר",
     live: "חי",
     polling: "דגימה",
@@ -288,6 +326,44 @@ const I18N = {
     disabled: "כובה",
     noSamples: "עדיין אין דגימות השהיה",
     recentLatency: "השהיה אחרונה",
+    priorityChain: "שרשרת עדיפויות",
+    priorityChainHelp: "קו ה־WAN התקין בעדיפות הגבוהה ביותר נושא את התעבורה. סדרו מחדש עם החצים בכל כרטיס.",
+    switchIface: "עבור לקו זה",
+    moveUp: "העלאת עדיפות",
+    moveDown: "הורדת עדיפות",
+    metric: "מדד",
+    speedtest: "בדיקת מהירות",
+    speedtestRunning: "בודק…",
+    speedtestDone: "בדיקת המהירות הסתיימה",
+    download: "הורדה",
+    upload: "העלאה",
+    ping: "פינג",
+    saverIface: "חוסך סלולר",
+    capIface: "תקרת נתונים",
+    hooksScripts: "הוקים / סקריפטים",
+    hooksHelp: "מריץ פקודות במעבר גיבוי, בחזרה או כשקו מידרדר. ההוקים לא חוסמים את הניתוב.",
+    hooksNote: "הפקודות רצות ברקע עם NETSHIFT_EVENT, NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON ו־NETSHIFT_ACTIVE.",
+    onFailover: "במעבר לגיבוי",
+    onFailback: "בחזרה לקו עדיף",
+    onDegraded: "כשקו מידרדר",
+    hookTimeout: "זמן קצוב",
+    testHook: "בדיקת הוק מעבר",
+    hooksSaved: "הגדרות ההוקים נשמרו",
+    hookTested: "הרצת הבדיקה של ההוק הסתיימה",
+    dnsFailover: "מעבר DNS",
+    dnsHelp: "כבוי כברירת מחדל. כשמופעל, שרתי ה־DNS של הקו הפעיל מוחלים אוטומטית.",
+    dnsNote: "משתמש ב־resolvectl כשזמין, אחרת כותב ל־/etc/resolv.conf ומשחזר אותו כשמכבים.",
+    dnsServers: "שרתי DNS",
+    dnsSaved: "הגדרות ה־DNS נשמרו",
+    integrations: "אינטגרציות",
+    integrationsHelp: "מדדי Prometheus וחיישן REST ל־Home Assistant.",
+    prometheusUrl: "Prometheus /metrics",
+    homeAssistant: "Home Assistant",
+    haYaml: "YAML ל־Home Assistant",
+    copyYaml: "העתקת YAML",
+    yamlCopied: "ה־YAML של Home Assistant הועתק",
+    switchedTo: "עבר אל",
+    reordered: "שרשרת העדיפויות עודכנה",
   },
 };
 
@@ -307,6 +383,8 @@ const state = {
   metricsRange: "24h",
   chartHover: null,
   authRequired: false,
+  hooksDirty: false,
+  dnsDirty: false,
 };
 
 const els = {
@@ -524,17 +602,37 @@ function sparkline(samples) {
   </svg>`;
 }
 
-function renderWAN(iface, active) {
-  const role = iface.role === "backup" ? t("backup") : t("primary");
+function roleLabel(role) {
+  if (role === "backup") return t("backup");
+  if (role === "standby") return t("standby");
+  return t("primary");
+}
+
+function speedtestLine(st, name) {
+  const results = (st.speedtest && st.speedtest.results) || {};
+  const res = results[name];
+  if (st.speedtest && st.speedtest.running && (!res || res.running)) {
+    return `<p class="muted speed-line">${t("speedtestRunning")}</p>`;
+  }
+  if (!res) return "";
+  const warn = res.warning ? `<span class="muted">${escapeHtml(res.warning)}</span>` : "";
+  return `<p class="speed-line"><bdi>${t("download")} ${ltr(Number(res.download_mbps || 0).toFixed(1) + " Mbps")}</bdi> · <bdi>${t("upload")} ${ltr(Number(res.upload_mbps || 0).toFixed(1) + " Mbps")}</bdi> · <bdi>${t("ping")} ${ltr(Number(res.ping_ms || 0).toFixed(1) + " ms")}</bdi> ${warn}</p>`;
+}
+
+function renderWAN(iface, active, st) {
+  const role = roleLabel(iface.role);
   const duty = iface.name === active ? t("active") : t("standby");
   const dutyClass = iface.name === active ? "pill-active" : "pill-standby";
   const link = iface.link_up ? "up" : "down";
   const cellular = iface.cellular ? `<span class="pill pill-cellular">${t("cellular")}</span>` : "";
-  return `<article class="card wan">
+  const saverOn = ((st.cellular_saver && st.cellular_saver.interfaces) || []).includes(iface.name);
+  const capOn = ((st.data_cap && st.data_cap.interfaces) || []).includes(iface.name);
+  const testing = st.speedtest && st.speedtest.running;
+  return `<article class="card wan" data-iface="${escapeHtml(iface.name)}">
     <div class="wan-head">
       <div>
-        <h2>${role}</h2>
-        <div class="sub"><span>${ltr(iface.name)}</span><span>${t("link")} ${link}</span><span>${iface.address ? ltr(iface.address) : t("noAddress")}</span><span>${t("gw")} ${iface.gateway ? ltr(iface.gateway) : "—"}</span></div>
+        <h2>${role} · ${t("priority")} ${ltr(String(iface.priority || ""))}</h2>
+        <div class="sub"><span>${ltr(iface.name)}</span><span>${t("link")} ${link}</span><span>${iface.address ? ltr(iface.address) : t("noAddress")}</span><span>${t("gw")} ${iface.gateway ? ltr(iface.gateway) : "—"}</span><span>${t("metric")} ${ltr(String(iface.metric || "—"))}</span></div>
       </div>
       <div class="pills">
         <span class="pill ${healthClass(iface.state)}">${healthLabel(iface.state)}</span>
@@ -554,6 +652,17 @@ function renderWAN(iface, active) {
       <span>${t("tx")} ${ltr(formatBytes(iface.tx_bytes))}</span>
       <strong>${t("total")} ${ltr(formatBytes(iface.total_bytes))}</strong>
     </div>
+    ${speedtestLine(st, iface.name)}
+    <div class="wan-toggles">
+      <label class="check"><input type="checkbox" data-saver-iface="${escapeHtml(iface.name)}"${saverOn ? " checked" : ""}> ${t("saverIface")}</label>
+      <label class="check"><input type="checkbox" data-cap-iface="${escapeHtml(iface.name)}"${capOn ? " checked" : ""}> ${t("capIface")}</label>
+    </div>
+    <div class="wan-actions">
+      <button class="btn btn-primary" type="button" data-switch-iface="${escapeHtml(iface.name)}">${t("switchIface")}</button>
+      <button class="btn" type="button" data-speedtest="${escapeHtml(iface.name)}"${testing ? " disabled" : ""}>${testing ? t("speedtestRunning") : t("speedtest")}</button>
+      <button class="btn btn-ghost" type="button" data-move="up" data-iface="${escapeHtml(iface.name)}" aria-label="${t("moveUp")}">↑</button>
+      <button class="btn btn-ghost" type="button" data-move="down" data-iface="${escapeHtml(iface.name)}" aria-label="${t("moveDown")}">↓</button>
+    </div>
   </article>`;
 }
 
@@ -565,7 +674,7 @@ function renderUsage(st) {
   }
   if (!els.usageGrid) return;
   els.usageGrid.innerHTML = ifaces.map((iface) => {
-    const role = iface.role === "backup" ? t("backup") : t("primary");
+    const role = roleLabel(iface.role);
     return `<article class="usage-tile ${iface.cellular ? "is-cellular" : ""}">
       <div class="usage-tile-head"><strong>${role}</strong><span>${ltr(iface.name)}</span></div>
       <div class="usage-tile-total">${ltr(formatBytes(iface.total_bytes))}</div>
@@ -606,7 +715,7 @@ function renderHistory(events) {
 function render(snapshot) {
   state.snapshot = snapshot;
   const st = snapshot.status || {};
-  const role = st.active_role === "backup" ? t("backup") : t("primary");
+  const role = roleLabel(st.active_role);
   els.role.textContent = role;
   els.iface.innerHTML = ltr(st.active || "—");
   const mode = (st.mode || "").toLowerCase();
@@ -634,7 +743,11 @@ function render(snapshot) {
   renderThresholds(st);
   renderAuth(st);
   renderUsage(st);
-  els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active)).join("");
+  els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active, st)).join("");
+  renderChain(st);
+  renderHooks(st);
+  renderDNS(st);
+  renderIntegrations(st);
   renderHistory(snapshot.history || []);
 }
 
@@ -986,7 +1099,7 @@ async function doAction(action) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target: action }),
       });
-      toast(action === "backup" ? t("switchedBackup") : t("switchedPrimary"));
+      toast(action === "backup" ? t("switchedBackup") : action === "primary" ? t("switchedPrimary") : t("switchedTo") + " " + action);
     }
     await refresh();
   } catch (err) {
@@ -1572,6 +1685,7 @@ async function boot() {
   bindSaver();
   bindCap();
   bindAdvanced();
+  bindWave2();
   bindChart();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
@@ -1585,6 +1699,250 @@ async function boot() {
   loadNotifications();
   loadMetrics();
   setInterval(() => loadMetrics().catch(() => {}), 30000);
+}
+
+function renderChain(st) {
+  const root = document.getElementById("priority-chain");
+  if (!root) return;
+  root.innerHTML = (st.interfaces || []).map((iface) => {
+    const active = iface.name === st.active ? " is-active" : "";
+    return `<li class="chain-step${active}"><strong>${ltr(String(iface.priority || ""))}</strong><span>${ltr(iface.name)}</span><span class="muted">${roleLabel(iface.role)}</span></li>`;
+  }).join("");
+}
+
+function renderHooks(st) {
+  const hooks = st.hooks || {};
+  const pill = document.getElementById("hooks-pill");
+  if (pill) {
+    pill.textContent = hooks.enabled ? t("on") : t("off");
+    pill.className = "pill " + (hooks.enabled ? "pill-active" : "pill-standby");
+  }
+  if (state.hooksDirty) return;
+  const enabled = document.getElementById("hooks-enabled");
+  if (enabled && document.activeElement !== enabled) enabled.checked = !!hooks.enabled;
+  const setVal = (id, value) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = value || "";
+  };
+  setVal("hook-failover", hooks.on_failover);
+  setVal("hook-failback", hooks.on_failback);
+  setVal("hook-degraded", hooks.on_degraded);
+  setVal("hook-timeout", hooks.timeout || "15s");
+}
+
+function renderDNS(st) {
+  const dns = st.dns || {};
+  const pill = document.getElementById("dns-pill");
+  if (pill) {
+    pill.textContent = dns.enabled ? t("on") : t("off");
+    pill.className = "pill " + (dns.enabled ? "pill-active" : "pill-standby");
+  }
+  if (state.dnsDirty) return;
+  const enabled = document.getElementById("dns-enabled");
+  if (enabled && document.activeElement !== enabled) enabled.checked = !!dns.enabled;
+  const root = document.getElementById("dns-ifaces");
+  if (!root) return;
+  const servers = dns.interfaces || {};
+  root.innerHTML = (st.interfaces || []).map((iface) => {
+    const value = (servers[iface.name] || iface.dns || []).join(", ");
+    return `<label class="saver-field"><span>${ltr(iface.name)} · ${t("dnsServers")}</span><input data-dns-iface="${escapeHtml(iface.name)}" type="text" value="${escapeHtml(value)}" placeholder="1.1.1.1, 9.9.9.9"></label>`;
+  }).join("");
+}
+
+function renderIntegrations(st) {
+  const integ = st.integrations || {};
+  const prom = document.getElementById("prom-url");
+  const ha = document.getElementById("ha-url");
+  const yaml = document.getElementById("ha-yaml");
+  if (prom) prom.textContent = integ.prometheus_url || (location.origin + "/metrics");
+  if (ha) ha.textContent = integ.homeassistant_url || (location.origin + "/api/v1/integrations/homeassistant");
+  if (yaml && document.activeElement !== yaml) {
+    yaml.value = integ.homeassistant_yaml || "";
+    if (!yaml.value) {
+      api("/api/v1/integrations").then((view) => {
+        yaml.value = view.homeassistant_yaml || "";
+        if (prom && view.prometheus_url) prom.textContent = view.prometheus_url;
+        if (ha && view.homeassistant_url) ha.textContent = view.homeassistant_url;
+      }).catch(() => {});
+    }
+  }
+}
+
+function bindExpand(btnId, bodyId) {
+  const btn = document.getElementById(btnId);
+  const body = document.getElementById(bodyId);
+  if (!btn || !body) return;
+  btn.addEventListener("click", () => {
+    const open = body.hidden;
+    body.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+}
+
+function currentIfaceNames() {
+  return ((state.snapshot && state.snapshot.status && state.snapshot.status.interfaces) || []).map((iface) => iface.name);
+}
+
+async function reorderChain(name, dir) {
+  const names = currentIfaceNames();
+  const idx = names.indexOf(name);
+  const swap = dir === "up" ? idx - 1 : idx + 1;
+  if (idx < 0 || swap < 0 || swap >= names.length) return;
+  const next = names.slice();
+  const tmp = next[idx];
+  next[idx] = next[swap];
+  next[swap] = tmp;
+  await api("/api/v1/interfaces/reorder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ interfaces: next }),
+  });
+  toast(t("reordered"));
+  await refresh();
+}
+
+function bindWave2() {
+  bindExpand("hooks-expand", "hooks-body");
+  bindExpand("dns-expand", "dns-body");
+  bindExpand("integrations-expand", "integrations-body");
+  ["hooks-enabled", "hook-failover", "hook-failback", "hook-degraded", "hook-timeout"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", () => { state.hooksDirty = true; });
+    if (el) el.addEventListener("change", () => { state.hooksDirty = true; });
+  });
+  const dnsEnabled = document.getElementById("dns-enabled");
+  if (dnsEnabled) dnsEnabled.addEventListener("change", () => { state.dnsDirty = true; });
+  const dnsRoot = document.getElementById("dns-ifaces");
+  if (dnsRoot) dnsRoot.addEventListener("input", () => { state.dnsDirty = true; });
+
+  const hooksApply = document.getElementById("hooks-apply");
+  if (hooksApply) hooksApply.addEventListener("click", async () => {
+    try {
+      await api("/api/v1/hooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: document.getElementById("hooks-enabled").checked,
+          on_failover: document.getElementById("hook-failover").value,
+          on_failback: document.getElementById("hook-failback").value,
+          on_degraded: document.getElementById("hook-degraded").value,
+          timeout: document.getElementById("hook-timeout").value,
+        }),
+      });
+      state.hooksDirty = false;
+      toast(t("hooksSaved"));
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  const hooksTest = document.getElementById("hooks-test");
+  if (hooksTest) hooksTest.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/v1/hooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ test: "failover" }),
+      });
+      toast(t("hookTested") + (res.output ? ": " + res.output : ""));
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  const dnsApply = document.getElementById("dns-apply");
+  if (dnsApply) dnsApply.addEventListener("click", async () => {
+    const set = {};
+    document.querySelectorAll("[data-dns-iface]").forEach((input) => {
+      set[input.dataset.dnsIface] = String(input.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+    });
+    try {
+      await api("/api/v1/dns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: document.getElementById("dns-enabled").checked, set }),
+      });
+      state.dnsDirty = false;
+      toast(t("dnsSaved"));
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  const copyBtn = document.getElementById("ha-copy");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    const yaml = document.getElementById("ha-yaml");
+    try {
+      await navigator.clipboard.writeText(yaml ? yaml.value : "");
+      toast(t("yamlCopied"));
+    } catch (_) {
+      if (yaml) {
+        yaml.select();
+        document.execCommand("copy");
+        toast(t("yamlCopied"));
+      }
+    }
+  });
+
+  if (els.grid) {
+    els.grid.addEventListener("click", async (ev) => {
+      const sw = ev.target.closest("[data-switch-iface]");
+      const stest = ev.target.closest("[data-speedtest]");
+      const move = ev.target.closest("[data-move]");
+      try {
+        if (sw) {
+          await doAction(sw.dataset.switchIface);
+        } else if (stest) {
+          stest.disabled = true;
+          stest.textContent = t("speedtestRunning");
+          await api("/api/v1/speedtest", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ interface: stest.dataset.speedtest }),
+          });
+          toast(t("speedtestDone"));
+          await refresh();
+        } else if (move) {
+          await reorderChain(move.dataset.iface, move.dataset.move);
+        }
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+        await refresh();
+      }
+    });
+    els.grid.addEventListener("change", async (ev) => {
+      const saver = ev.target.closest("[data-saver-iface]");
+      const cap = ev.target.closest("[data-cap-iface]");
+      const st = (state.snapshot && state.snapshot.status) || {};
+      try {
+        if (saver) {
+          const selected = new Set((st.cellular_saver && st.cellular_saver.interfaces) || []);
+          if (saver.checked) selected.add(saver.dataset.saverIface);
+          else selected.delete(saver.dataset.saverIface);
+          await api("/api/v1/eco-standby", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: !!(st.cellular_saver && st.cellular_saver.enabled), interfaces: Array.from(selected) }),
+          });
+          toast(t("saverSaved"));
+          await refresh();
+        } else if (cap) {
+          const selected = new Set((st.data_cap && st.data_cap.interfaces) || []);
+          if (cap.checked) selected.add(cap.dataset.capIface);
+          else selected.delete(cap.dataset.capIface);
+          await api("/api/v1/data-cap", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ interfaces: Array.from(selected) }),
+          });
+          toast(t("capSaved"));
+          await refresh();
+        }
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+        await refresh();
+      }
+    });
+  }
 }
 
 boot();

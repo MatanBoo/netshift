@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="netshift">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="netshift">
-  <meta name="description" content="Live dual-WAN failover dashboard for netshift.">
+  <meta name="description" content="Live multi-WAN failover dashboard for netshift.">
   <title>netshift</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -26,7 +26,7 @@
       <img class="brand-mark" src="/icons/icon.svg" alt="">
       <div>
         <strong>netshift</strong>
-        <span data-i18n="tagline">dual-WAN failover</span>
+        <span data-i18n="tagline">multi-WAN failover</span>
       </div>
     </div>
     <div class="top-actions">
@@ -180,6 +180,16 @@
       </div>
     </section>
 
+    <section class="card chain-card" id="chain-card">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="priorityChain">Priority chain</h2>
+          <span class="muted" data-i18n="priorityChainHelp">Highest priority healthy WAN carries traffic. Reorder with the arrows on each card.</span>
+        </div>
+      </div>
+      <ol id="priority-chain" class="priority-chain"></ol>
+    </section>
+
     <section class="wan-grid" id="wan-grid" aria-live="polite"></section>
 
     <section class="card chart-card" id="chart-card">
@@ -206,6 +216,103 @@
         <span class="muted" data-i18n="recentSwitches">Recent switches</span>
       </div>
       <ol id="history" class="timeline"></ol>
+    </section>
+
+    <section class="card saver" id="hooks-card">
+      <div class="saver-head">
+        <button class="saver-expand" id="hooks-expand" type="button" aria-expanded="false" aria-controls="hooks-body">
+          <span class="chevron" aria-hidden="true">›</span>
+          <span class="saver-title">
+            <h2 data-i18n="hooksScripts">Hooks / Scripts</h2>
+            <span class="muted" data-i18n="hooksHelp">Run commands on failover, failback, or degraded links. Hooks never block routing.</span>
+          </span>
+        </button>
+        <span id="hooks-pill" class="pill pill-standby">Off</span>
+      </div>
+      <div id="hooks-body" class="saver-body" hidden>
+        <div class="saver-row">
+          <div>
+            <strong data-i18n="hooksScripts">Hooks / Scripts</strong>
+            <p class="muted" data-i18n="hooksNote">Commands run asynchronously with NETSHIFT_EVENT, NETSHIFT_FROM, NETSHIFT_TO, NETSHIFT_REASON, and NETSHIFT_ACTIVE.</p>
+          </div>
+          <label class="switch">
+            <input id="hooks-enabled" type="checkbox" role="switch" aria-label="Hooks">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </label>
+        </div>
+        <label class="saver-field"><span data-i18n="onFailover">On failover</span>
+          <input id="hook-failover" type="text" autocomplete="off" dir="ltr" placeholder="logger -t netshift failover">
+        </label>
+        <label class="saver-field"><span data-i18n="onFailback">On failback</span>
+          <input id="hook-failback" type="text" autocomplete="off" dir="ltr" placeholder="logger -t netshift failback">
+        </label>
+        <label class="saver-field"><span data-i18n="onDegraded">On degraded</span>
+          <input id="hook-degraded" type="text" autocomplete="off" dir="ltr" placeholder="logger -t netshift degraded">
+        </label>
+        <label class="saver-field"><span data-i18n="hookTimeout">Timeout</span>
+          <input id="hook-timeout" type="text" value="15s">
+        </label>
+        <div class="channel-actions">
+          <button class="btn btn-primary" id="hooks-apply" type="button" data-i18n="apply">Apply</button>
+          <button class="btn" id="hooks-test" type="button" data-i18n="testHook">Test failover hook</button>
+        </div>
+        <p id="hooks-status" class="channel-status" hidden></p>
+      </div>
+    </section>
+
+    <section class="card saver" id="dns-card">
+      <div class="saver-head">
+        <button class="saver-expand" id="dns-expand" type="button" aria-expanded="false" aria-controls="dns-body">
+          <span class="chevron" aria-hidden="true">›</span>
+          <span class="saver-title">
+            <h2 data-i18n="dnsFailover">DNS failover</h2>
+            <span class="muted" data-i18n="dnsHelp">Off by default. When enabled, the active WAN's DNS servers are applied automatically.</span>
+          </span>
+        </button>
+        <span id="dns-pill" class="pill pill-standby">Off</span>
+      </div>
+      <div id="dns-body" class="saver-body" hidden>
+        <div class="saver-row">
+          <div>
+            <strong data-i18n="dnsFailover">DNS failover</strong>
+            <p class="muted" data-i18n="dnsNote">Uses resolvectl when available, otherwise writes /etc/resolv.conf and restores it when disabled.</p>
+          </div>
+          <label class="switch">
+            <input id="dns-enabled" type="checkbox" role="switch" aria-label="DNS failover">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div id="dns-ifaces" class="dns-ifaces"></div>
+        <div class="channel-actions">
+          <button class="btn btn-primary" id="dns-apply" type="button" data-i18n="apply">Apply</button>
+        </div>
+        <p id="dns-status" class="channel-status" hidden></p>
+      </div>
+    </section>
+
+    <section class="card saver" id="integrations-card">
+      <div class="saver-head">
+        <button class="saver-expand" id="integrations-expand" type="button" aria-expanded="false" aria-controls="integrations-body">
+          <span class="chevron" aria-hidden="true">›</span>
+          <span class="saver-title">
+            <h2 data-i18n="integrations">Integrations</h2>
+            <span class="muted" data-i18n="integrationsHelp">Prometheus metrics and a Home Assistant REST sensor.</span>
+          </span>
+        </button>
+      </div>
+      <div id="integrations-body" class="saver-body" hidden>
+        <p><strong data-i18n="prometheusUrl">Prometheus /metrics</strong></p>
+        <p class="muted" id="prom-url" dir="ltr">/metrics</p>
+        <p><strong data-i18n="homeAssistant">Home Assistant</strong></p>
+        <p class="muted" id="ha-url" dir="ltr">/api/v1/integrations/homeassistant</p>
+        <label class="saver-field"><span data-i18n="haYaml">Home Assistant YAML</span>
+          <textarea id="ha-yaml" rows="12" readonly dir="ltr"></textarea>
+        </label>
+        <div class="channel-actions">
+          <button class="btn" id="ha-copy" type="button" data-i18n="copyYaml">Copy YAML</button>
+        </div>
+        <p id="integrations-status" class="channel-status" hidden></p>
+      </div>
     </section>
 
     <section class="card saver" id="advanced-card">

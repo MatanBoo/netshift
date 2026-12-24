@@ -1,13 +1,16 @@
 # netshift
 
-Lightweight Linux dual-WAN failover daemon, CLI, and embedded Web UI / mobile PWA. `netshift` keeps two uplinks online at the same time, probes each one independently, and moves the IPv4 default route when the primary WAN disconnects or stays unstable.
+Lightweight Linux multi-WAN failover daemon, CLI, and embedded Web UI / mobile PWA. `netshift` keeps two or more uplinks online at the same time, probes each one independently, and moves the IPv4 default route along an ordered priority chain when the active WAN disconnects or stays unstable.
 
 It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi with Android or iPhone USB tethering. One static binary serves the daemon, the SSH-friendly CLI, and the dashboard. No Node.js, extra frontend server, or separate dashboard package is required.
 
 Typical layout:
 
-- **Primary:** Ethernet or Wi-Fi (for example a TP-Link Archer T4U)
-- **Backup:** Android or iPhone USB tethering (`usb0`, `enx…`, or another secondary NIC)
+- **Priority 1:** Ethernet or Wi-Fi (for example a TP-Link Archer T4U)
+- **Priority 2:** a second LAN/Wi-Fi uplink
+- **Priority 3:** Android or iPhone USB tethering (`usb0`, `enx…`, or another secondary NIC)
+
+Existing `primary` + `backup` configs keep working with no changes.
 
 ## Quick Start / Installation
 
@@ -79,7 +82,12 @@ sudo netshift status --json
 - **24h / 7d history charts.** Compact latency and packet-loss buckets persist in `/var/lib/netshift/metrics.json`.
 - **Safe failover self-test.** The dashboard can switch to backup for a few seconds and always returns to primary from a server-side timer.
 - **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, English/Hebrew RTL, and optional password protection, installable on Android and iPhone.
-- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: Cellular Saver, usage, data cap, failover test, thresholds, history metrics, notifications, and Web UI password recovery.
+- **3+ WAN priority chain.** Ordered failover and failback across Ethernet, Wi-Fi, USB tethering, or any other NICs, with staggered default-route metrics.
+- **Failover hooks.** Optional `on_failover`, `on_failback`, and `on_degraded` scripts run asynchronously with a timeout and are recorded in history.
+- **Automatic DNS failover.** Optional per-WAN DNS servers, applied with `resolvectl` or an atomic `/etc/resolv.conf` fallback. Off by default.
+- **Per-interface speedtest.** Bound HTTP download/upload tests can measure a standby WAN without moving server traffic.
+- **Prometheus and Home Assistant.** Unauthenticated `/metrics` plus an authenticated Home Assistant REST summary.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, history metrics, notifications, and Web UI password recovery.
 
 ## Real-World Performance & Footprint
 
@@ -149,6 +157,12 @@ These figures come from a live test on Matan's home server.
 | `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
 | `netshift notify [on\|off\|test] [--json]` | Master notification switch, channel summary, or a test send |
 | `netshift web-auth [status\|set\|disable]` | Show, set, or recover Web UI password protection |
+| `netshift interfaces [--json]` | List every WAN with priority, role, state, metric, latency, and loss |
+| `netshift interfaces reorder <iface1,iface2,...>` | Persist a new priority order |
+| `netshift hooks [on\|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]` | Show, edit, or dry-run failover hooks |
+| `netshift dns [on\|off] [--set iface=dns1,dns2] [--json]` | Show or update automatic DNS failover |
+| `netshift speedtest [iface] [--json]` | Run or show a per-interface speedtest |
+| `netshift integrations [--json]` | Print Prometheus and Home Assistant endpoints plus sample YAML |
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
 | `netshift init [--output path]` | Write a commented starter config |
 | `netshift validate [--config path]` | Strictly validate a config file |
@@ -166,9 +180,11 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `interfaces.primary.name` | `eth0` | Preferred WAN |
-| `interfaces.backup.name` | `usb0` | Backup WAN, or `auto` to detect a USB tether |
+| `interfaces.primary.name` | `eth0` | Highest-priority WAN when `interfaces.chain` is omitted |
+| `interfaces.backup.name` | `usb0` | Lowest-priority WAN, or `auto` to detect a USB tether |
+| `interfaces.chain` | primary then backup | Optional ordered list of 2, 3, or more WANs |
 | `interfaces.*.gateway` | empty | Optional static IPv4 gateway; empty means auto-detect |
+| `interfaces.*.dns` | empty | Optional per-WAN DNS servers used when DNS failover is enabled |
 | `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
 | `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
 | `eco_standby` | `true` | Cellular Saver master switch |
@@ -196,19 +212,24 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `web.password` | empty | Optional password for HTTP Basic, Bearer, or the in-app login |
 | `web.token` | empty | Optional separate bearer token |
 | `history.path` | `/var/lib/netshift/history.jsonl` | Optional JSONL event log |
-| `hooks.on_switch` | empty | Optional executable run after a switch |
+| `hooks.on_switch` | empty | Legacy executable run after a switch when newer hook keys are empty |
+| `hooks.on_failover` / `on_failback` / `on_degraded` | empty | Asynchronous hook commands |
+| `hooks.timeout` | `15s` | Hook timeout |
+| `dns.enabled` | `false` | Apply the active WAN DNS servers after a switch |
+| `prometheus.enabled` | `true` | Serve Prometheus text at `/metrics` |
 | `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, and webhook alerts |
 
 Unknown YAML fields are rejected. Durations must include units (`30s`, `150ms`).
 
 ### Failover policy
 
-1. Stay on primary while it is healthy.
-2. If primary is completely down (link, IPv4 address, gateway, or 100% probe loss) and backup still has connectivity, fail over immediately.
-3. If primary is unstable across the rolling window (loss **or** latency) **and** backup is healthy, fail over.
+1. Stay on the highest-priority healthy WAN.
+2. If the active WAN is completely down (link, IPv4 address, gateway, or 100% probe loss), fail over immediately to the next usable WAN in the chain.
+3. If the active WAN is unstable across the rolling window (loss **or** latency) **and** a lower-priority WAN is healthy, fail over.
 4. After a switch, wait out `cooldown`.
-5. Fail back only after primary has been continuously healthy for `recovery_window`.
+5. Fail back up the chain only after a higher-priority WAN has been continuously healthy for `recovery_window`.
 6. `netshift switch` enters manual mode; health changes do not move traffic until `netshift auto`.
+7. The active WAN gets `routing.active_metric` (default 100). Standby WANs get staggered higher metrics starting at `routing.standby_metric`.
 
 A single dead probe target does not fail a round: with the default three targets, two must succeed.
 
@@ -360,7 +381,7 @@ Each channel has its own `enabled` flag, so you can turn Discord off without del
 
 When `web.password` or `web.token` is set, those endpoints use the same auth as the rest of `/api/`. Notification changes persist to `state.json` even when `config.yaml` is read-only.
 
-### Preview without a dual-WAN lab
+### Preview without a multi-WAN lab
 
 ```bash
 go run -tags preview ./internal/web/preview

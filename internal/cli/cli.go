@@ -51,6 +51,16 @@ func Run(args []string) int {
 		return cmdNotify(args[1:])
 	case "web-auth":
 		return cmdWebAuth(args[1:])
+	case "interfaces":
+		return cmdInterfaces(args[1:])
+	case "hooks":
+		return cmdHooks(args[1:])
+	case "dns":
+		return cmdDNS(args[1:])
+	case "speedtest":
+		return cmdSpeedtest(args[1:])
+	case "integrations":
+		return cmdIntegrations(args[1:])
 	case "history":
 		return cmdHistory(args[1:])
 	case "init":
@@ -71,7 +81,7 @@ func Run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintf(os.Stderr, `netshift — Linux dual-WAN failover daemon and CLI
+	fmt.Fprintf(os.Stderr, `netshift — Linux multi-WAN failover daemon and CLI
 
 Usage:
   netshift daemon [--config path]
@@ -87,6 +97,12 @@ Usage:
   netshift metrics [--range 24h|7d] [--json] [--socket path] [--config path]
   netshift notify [on|off|test] [--json] [--socket path] [--config path]
   netshift web-auth [status|set|disable] [--password-stdin] [--socket path] [--config path]
+  netshift interfaces [--json] [--socket path] [--config path]
+  netshift interfaces reorder <iface1,iface2,...> [--json] [--socket path] [--config path]
+  netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]
+  netshift dns [on|off] [--set iface=dns1,dns2] [--json] [--socket path] [--config path]
+  netshift speedtest [iface] [--json] [--socket path] [--config path]
+  netshift integrations [--json] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
   netshift init [--output path]
   netshift validate [--config path]
