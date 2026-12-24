@@ -135,7 +135,9 @@ sudo netshift status --json
 - **Automatic DNS failover.** Optional per-WAN DNS servers, applied with `resolvectl` or an atomic `/etc/resolv.conf` fallback. Off by default.
 - **Per-interface speedtest.** Bound HTTP download/upload tests can measure a standby WAN without moving server traffic.
 - **Prometheus and Home Assistant.** Unauthenticated `/metrics` plus an authenticated Home Assistant REST summary.
-- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, history metrics, notifications, and Web UI password recovery.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, history metrics, notifications, and Web UI password recovery.
+- **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
+- **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS failover stays off unless explicitly enabled, and a managed `resolv.conf` symlink is restored cleanly.
 
 ## Real-World Performance & Footprint
 
@@ -202,6 +204,8 @@ These figures come from a live test on Matan's home server.
 | `netshift data-cap [on\|off] [--limit 5GB\|500MB] [--action alert\|pause] [--interfaces usb0] [--json]` | Show or update the cellular data cap |
 | `netshift test-failover [--duration 15s] [--json]` | Run the timed backup self-test and wait for primary to return |
 | `netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json]` | Show or update live failover / probe thresholds |
+| `netshift profile [set <balanced\|gaming\|server>] [--json]` | Show the current profile and presets, or apply one live |
+| `netshift nm [status\|mode <auto\|enabled\|disabled>] [--json]` | Show or change NetworkManager harmony |
 | `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
 | `netshift notify [on\|off\|test] [--json]` | Master notification switch, channel summary, or a test send |
 | `netshift web-auth [status\|set\|disable]` | Show, set, or recover Web UI password protection |

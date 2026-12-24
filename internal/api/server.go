@@ -178,24 +178,69 @@ func NewMux(ctrl Controller) http.Handler {
 		writeJSON(w, http.StatusOK, ctrl.Status())
 	})
 	mux.HandleFunc("/v1/thresholds", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, ctrl.Status().Thresholds)
+		case http.MethodPost:
+			var req ThresholdsRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if !req.HasUpdate() {
+				writeError(w, http.StatusBadRequest, "at least one threshold field is required")
+				return
+			}
+			if err := ctrl.UpdateThresholds(req); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, ctrl.Status())
+		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-			return
 		}
-		var req ThresholdsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
-			return
+	})
+	mux.HandleFunc("/v1/profile", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, ctrl.Status().Profile)
+		case http.MethodPost:
+			var req ProfileRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if err := ctrl.SetProfile(req.Profile); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, ctrl.Status())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
-		if !req.HasUpdate() {
-			writeError(w, http.StatusBadRequest, "at least one threshold field is required")
-			return
+	})
+	mux.HandleFunc("/v1/network-manager", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if refresher, ok := ctrl.(interface{ RefreshNetworkManager() NetworkManagerStatus }); ok {
+				writeJSON(w, http.StatusOK, refresher.RefreshNetworkManager())
+				return
+			}
+			writeJSON(w, http.StatusOK, ctrl.Status().NetworkManager)
+		case http.MethodPost:
+			var req NetworkManagerRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				return
+			}
+			if err := ctrl.SetNetworkManagerMode(req.Mode); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, ctrl.Status())
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
-		if err := ctrl.UpdateThresholds(req); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, ctrl.Status())
 	})
 	mux.HandleFunc("/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
 		nctrl, ok := ctrl.(NotificationController)

@@ -157,12 +157,24 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/data-cap", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleDataCap(w, r, ctrl)
 	}))
-	mux.HandleFunc("/api/v1/thresholds", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/thresholds", func(w http.ResponseWriter, r *http.Request) {
 		handleThresholds(w, r, ctrl)
-	}))
-	mux.HandleFunc("/v1/thresholds", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+	})
+	mux.HandleFunc("/v1/thresholds", func(w http.ResponseWriter, r *http.Request) {
 		handleThresholds(w, r, ctrl)
-	}))
+	})
+	mux.HandleFunc("/api/v1/profile", func(w http.ResponseWriter, r *http.Request) {
+		handleProfile(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/profile", func(w http.ResponseWriter, r *http.Request) {
+		handleProfile(w, r, ctrl)
+	})
+	mux.HandleFunc("/api/v1/network-manager", func(w http.ResponseWriter, r *http.Request) {
+		handleNetworkManager(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/network-manager", func(w http.ResponseWriter, r *http.Request) {
+		handleNetworkManager(w, r, ctrl)
+	})
 	if live, ok := ctrl.(LiveAuth); ok {
 		mux.HandleFunc("/api/v1/auth", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 			handleAuthUpdate(w, r, live)
@@ -410,20 +422,73 @@ func handleDataCap(w http.ResponseWriter, r *http.Request, ctrl api.Controller) 
 }
 
 func handleThresholds(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
-	var req api.ThresholdsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.Status().Thresholds)
+	case http.MethodPost:
+		var req api.ThresholdsRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if !req.HasUpdate() {
+			writeError(w, http.StatusBadRequest, "at least one threshold field is required")
+			return
+		}
+		if err := ctrl.UpdateThresholds(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-	if !req.HasUpdate() {
-		writeError(w, http.StatusBadRequest, "at least one threshold field is required")
-		return
+}
+
+func handleProfile(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.Status().Profile)
+	case http.MethodPost:
+		var req api.ProfileRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := ctrl.SetProfile(req.Profile); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-	if err := ctrl.UpdateThresholds(req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+}
+
+func handleNetworkManager(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		if refresher, ok := ctrl.(interface {
+			RefreshNetworkManager() api.NetworkManagerStatus
+		}); ok {
+			writeJSON(w, http.StatusOK, refresher.RefreshNetworkManager())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status().NetworkManager)
+	case http.MethodPost:
+		var req api.NetworkManagerRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := ctrl.SetNetworkManagerMode(req.Mode); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-	writeJSON(w, http.StatusOK, ctrl.Status())
 }
 
 func handleHistory(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {

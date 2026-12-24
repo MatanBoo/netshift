@@ -492,6 +492,26 @@ func readNewPassword(fromStdin bool) (string, error) {
 	return password, nil
 }
 
+func splitFlagsAndPositionals(args []string) (flags, positionals []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			positionals = append(positionals, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && cliValueFlags[a] && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		positionals = append(positionals, a)
+	}
+	return flags, positionals
+}
+
 func splitModeAndFlags(args []string) (string, []string) {
 	var mode string
 	var flags []string
@@ -707,11 +727,165 @@ func printDataCap(st api.Status) {
 }
 
 func printThresholds(th api.ThresholdsStatus) {
+	if th.Profile != "" {
+		fmt.Printf("profile: %s\n", th.Profile)
+	}
 	fmt.Printf("latency: %g ms\n", th.LatencyThresholdMs)
 	fmt.Printf("loss: %g%%\n", th.PacketLossThreshold)
 	fmt.Printf("interval: %s\n", th.ProbeInterval)
 	fmt.Printf("cooldown: %s\n", th.Cooldown)
 	fmt.Printf("recovery: %s\n", th.RecoveryWindow)
+}
+
+func cmdProfile(args []string) int {
+	fs := flag.NewFlagSet("profile", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	mode := ""
+	if len(positionals) > 0 {
+		mode = positionals[0]
+	}
+	if strings.EqualFold(mode, "set") {
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift profile set <balanced|gaming|server>")
+			return 2
+		}
+		var st api.Status
+		if err := apiPOST(sock, "/v1/profile", api.ProfileRequest{Profile: positionals[1]}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st.Profile)
+		}
+		printProfile(st)
+		return 0
+	}
+	if mode != "" && !strings.EqualFold(mode, "status") {
+		if _, err := parseProfileName(mode); err == nil {
+			var st api.Status
+			if err := apiPOST(sock, "/v1/profile", api.ProfileRequest{Profile: mode}, &st); err != nil {
+				fmt.Fprintf(os.Stderr, "%v\n", err)
+				return 1
+			}
+			if *asJSON {
+				return printJSON(st.Profile)
+			}
+			printProfile(st)
+			return 0
+		}
+		fmt.Fprintln(os.Stderr, "usage: netshift profile [set <balanced|gaming|server>]")
+		return 2
+	}
+	var st api.Status
+	if err := apiGET(sock, "/v1/status", &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st.Profile)
+	}
+	printProfile(st)
+	return 0
+}
+
+func parseProfileName(name string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "balanced", "gaming", "server":
+		return strings.ToLower(strings.TrimSpace(name)), nil
+	default:
+		return "", fmt.Errorf("profile must be balanced, gaming, or server")
+	}
+}
+
+func printProfile(st api.Status) {
+	current := st.Profile.Current
+	if current == "" {
+		current = st.Thresholds.Profile
+	}
+	fmt.Printf("profile: %s\n", current)
+	presets := st.Profile.Presets
+	if len(presets) == 0 {
+		presets = st.Thresholds.Presets
+	}
+	for _, p := range presets {
+		mark := " "
+		if p.Name == current {
+			mark = "*"
+		}
+		fmt.Printf("%s %s  latency %gms  loss %g%%  interval %s  cooldown %s  recovery %s\n",
+			mark, p.Name, p.LatencyThresholdMs, p.PacketLossThreshold, p.ProbeInterval, p.Cooldown, p.RecoveryWindow)
+	}
+	printThresholds(st.Thresholds)
+}
+
+func cmdNetworkManager(args []string) int {
+	fs := flag.NewFlagSet("nm", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	mode := ""
+	if len(positionals) > 0 {
+		mode = positionals[0]
+	}
+	switch strings.ToLower(mode) {
+	case "", "status":
+		var st api.NetworkManagerStatus
+		if err := apiGET(sock, "/v1/network-manager", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printNetworkManager(st)
+		return 0
+	case "mode":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift nm mode <auto|enabled|disabled>")
+			return 2
+		}
+		return setNMMode(sock, positionals[1], *asJSON)
+	case "auto", "enabled", "disabled":
+		return setNMMode(sock, mode, *asJSON)
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift nm [status|mode <auto|enabled|disabled>]")
+		return 2
+	}
+}
+
+func setNMMode(sock, mode string, asJSON bool) int {
+	var st api.Status
+	if err := apiPOST(sock, "/v1/network-manager", api.NetworkManagerRequest{Mode: mode}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(st.NetworkManager)
+	}
+	printNetworkManager(st.NetworkManager)
+	return 0
+}
+
+func printNetworkManager(st api.NetworkManagerStatus) {
+	fmt.Printf("detected: %s\n", onOff(st.Detected))
+	fmt.Printf("mode: %s\n", st.Mode)
+	fmt.Printf("active: %s\n", onOff(st.Active))
+	fmt.Printf("reconciliations: %d\n", st.Reconciliations)
+	if st.LastReconcileAt != nil {
+		fmt.Printf("last_reconcile_at: %s\n", st.LastReconcileAt.Local().Format(time.RFC3339))
+	} else {
+		fmt.Printf("last_reconcile_at: never\n")
+	}
 }
 
 func printNotify(view notify.View) {

@@ -45,6 +45,10 @@ func Run(args []string) int {
 		return cmdTestFailover(args[1:])
 	case "thresholds":
 		return cmdThresholds(args[1:])
+	case "profile":
+		return cmdProfile(args[1:])
+	case "nm", "network-manager":
+		return cmdNetworkManager(args[1:])
 	case "metrics":
 		return cmdMetrics(args[1:])
 	case "notify":
@@ -94,6 +98,8 @@ Usage:
   netshift data-cap [on|off] [--limit 5GB|500MB] [--action alert|pause] [--interfaces usb0] [--override] [--json] [--socket path] [--config path]
   netshift test-failover [--duration 15s] [--json] [--socket path] [--config path]
   netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json] [--socket path] [--config path]
+  netshift profile [set <balanced|gaming|server>] [--json] [--socket path] [--config path]
+  netshift nm [status|mode <auto|enabled|disabled>] [--json] [--socket path] [--config path]
   netshift metrics [--range 24h|7d] [--json] [--socket path] [--config path]
   netshift notify [on|off|test] [--json] [--socket path] [--config path]
   netshift web-auth [status|set|disable] [--password-stdin] [--socket path] [--config path]
@@ -420,6 +426,17 @@ func printStatus(st api.Status) {
 	}
 	if st.BackupInterface != "" {
 		fmt.Printf("Backup:      %s\n", st.BackupInterface)
+	}
+	if st.Profile.Current != "" {
+		fmt.Printf("Profile:     %s\n", st.Profile.Current)
+	}
+	if st.NetworkManager.Detected || st.NetworkManager.Mode == "enabled" || (st.NetworkManager.Mode != "" && st.NetworkManager.Mode != "auto") {
+		fmt.Printf("NetworkManager: detected=%s mode=%s active=%s reconciliations=%d",
+			onOff(st.NetworkManager.Detected), st.NetworkManager.Mode, onOff(st.NetworkManager.Active), st.NetworkManager.Reconciliations)
+		if st.NetworkManager.LastReconcileAt != nil {
+			fmt.Printf(" last=%s", st.NetworkManager.LastReconcileAt.Local().Format(time.RFC3339))
+		}
+		fmt.Println()
 	}
 	if st.WebListen != "" {
 		fmt.Printf("Web UI:      http://%s\n", st.WebListen)

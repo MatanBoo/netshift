@@ -83,6 +83,26 @@ func (s *socketCtrl) UpdateThresholds(req api.ThresholdsRequest) error {
 	if req.PacketLossThreshold != nil {
 		s.status.Thresholds.PacketLossThreshold = *req.PacketLossThreshold
 	}
+	s.status.Profile.Current = "custom"
+	return nil
+}
+func (s *socketCtrl) SetProfile(name string) error {
+	s.status.Profile.Current = name
+	switch name {
+	case "gaming":
+		s.status.Thresholds = api.ThresholdsStatus{LatencyThresholdMs: 80, PacketLossThreshold: 2, ProbeInterval: "1s", Cooldown: "8s", RecoveryWindow: "45s", Profile: "gaming"}
+	case "server":
+		s.status.Thresholds = api.ThresholdsStatus{LatencyThresholdMs: 150, PacketLossThreshold: 5, ProbeInterval: "2s", Cooldown: "25s", RecoveryWindow: "1m0s", Profile: "server"}
+	default:
+		s.status.Thresholds = api.ThresholdsStatus{LatencyThresholdMs: 150, PacketLossThreshold: 20, ProbeInterval: "2s", Cooldown: "30s", RecoveryWindow: "1m0s", Profile: "balanced"}
+	}
+	s.status.Profile.Current = name
+	return nil
+}
+func (s *socketCtrl) SetNetworkManagerMode(mode string) error {
+	s.status.NetworkManager.Mode = mode
+	s.status.NetworkManager.Detected = true
+	s.status.NetworkManager.Active = mode != "disabled"
 	return nil
 }
 func (s *socketCtrl) Notifications() notify.View { return notify.View{Enabled: s.notifyOn} }
@@ -160,6 +180,19 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if ctrl.status.Thresholds.LatencyThresholdMs != 90 || ctrl.status.Thresholds.PacketLossThreshold != 12 {
 		t.Fatalf("thresholds=%+v", ctrl.status.Thresholds)
+	}
+
+	if code := Run([]string{"profile", "set", "gaming", "--socket", sock}); code != 0 {
+		t.Fatalf("profile set exit %d", code)
+	}
+	if ctrl.status.Profile.Current != "gaming" || ctrl.status.Thresholds.PacketLossThreshold != 2 {
+		t.Fatalf("profile=%+v thresholds=%+v", ctrl.status.Profile, ctrl.status.Thresholds)
+	}
+	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {
+		t.Fatalf("nm mode exit %d", code)
+	}
+	if ctrl.status.NetworkManager.Mode != "enabled" {
+		t.Fatalf("nm=%+v", ctrl.status.NetworkManager)
 	}
 
 	if code := Run([]string{"notify", "on", "--socket", sock}); code != 0 || !ctrl.notifyOn {

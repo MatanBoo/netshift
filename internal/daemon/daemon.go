@@ -79,6 +79,14 @@ type Daemon struct {
 	sessions         map[string]time.Time
 	lastUsagePersist time.Time
 	lastStateJSON    []byte
+
+	now             func() time.Time
+	nmDetect        func() bool
+	nmDetected      bool
+	nmReconcile     uint64
+	nmLastReconcile time.Time
+	nmCancel        context.CancelFunc
+	runCtx          context.Context
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -128,7 +136,10 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		dnsMgr:           dnsfailover.New(),
 		speed:            speedtest.New(nil),
 		degradedSeen:     map[string]bool{},
+		now:              time.Now,
+		nmDetect:         defaultNMDetect,
 	}
+	d.nmDetected = d.nmDetect()
 	d.wakes[primary] = d.primaryWake
 	d.wakes[backup] = d.backupWake
 	d.rebuildIfacesLocked()
@@ -185,7 +196,11 @@ func (d *Daemon) SetDetector(det tether.Detector) {
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
-	d.startedAt = time.Now()
+	d.startedAt = d.clock()
+	d.mu.Lock()
+	d.runCtx = ctx
+	d.nmDetected = d.detectNMLocked()
+	d.mu.Unlock()
 	if err := d.hist.Load(); err != nil {
 		d.log.Warn("failed to load history", "err", err)
 	}
@@ -201,6 +216,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	probeCtx, cancelProbes := context.WithCancel(ctx)
 	defer cancelProbes()
 	d.startProbeLoops(probeCtx)
+	d.startNMHarmony(probeCtx)
 
 	apiErr := make(chan error, 2)
 	go func() {
@@ -231,6 +247,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
+			d.stopNMHarmony()
 			if d.maintainer != nil {
 				d.maintainer.Stop()
 			}
@@ -240,6 +257,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			d.persistMetrics()
 			return nil
 		case err := <-apiErr:
+			d.stopNMHarmony()
 			if d.maintainer != nil {
 				d.maintainer.Stop()
 			}
@@ -473,6 +491,11 @@ func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error 
 	standbyMetric := d.cfg.Routing.StandbyMetric
 	chain := d.cfg.ChainNames()
 	d.mu.Unlock()
+	specs := routeSpecs(active, snaps, chain, activeMetric, standbyMetric)
+	return d.routes.Reconcile(specs...)
+}
+
+func routeSpecs(active string, snaps []failover.Snapshot, chain []string, activeMetric, standbyMetric int) []route.Spec {
 	byName := map[string]failover.Snapshot{}
 	for _, s := range snaps {
 		byName[s.Name] = s
@@ -498,7 +521,7 @@ func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error 
 		}
 		specs = append(specs, route.Spec{Iface: s.Name, Gateway: parseIP(s.Gateway), Metric: metric})
 	}
-	return d.routes.Reconcile(specs...)
+	return specs
 }
 
 func parseIP(s string) net.IP {

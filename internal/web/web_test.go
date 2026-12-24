@@ -75,6 +75,14 @@ func (f *fakeCtrl) UpdateDataCap(req api.DataCapRequest) error {
 func (f *fakeCtrl) UpdateThresholds(req api.ThresholdsRequest) error {
 	return nil
 }
+func (f *fakeCtrl) SetProfile(name string) error {
+	f.status.Profile.Current = name
+	return nil
+}
+func (f *fakeCtrl) SetNetworkManagerMode(mode string) error {
+	f.status.NetworkManager.Mode = mode
+	return nil
+}
 
 func testHandler(cfg config.WebConfig) (http.Handler, *fakeCtrl) {
 	ctrl := &fakeCtrl{
@@ -123,6 +131,12 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			}
 			if !bytes.Contains(body, []byte("Cellular Data Cap")) {
 				t.Fatal("dashboard should include the Cellular Data Cap section")
+			}
+			if !bytes.Contains(body, []byte("Failover profile")) {
+				t.Fatal("dashboard should include the failover profile selector")
+			}
+			if !bytes.Contains(body, []byte("NetworkManager harmony")) {
+				t.Fatal("dashboard should include NetworkManager harmony controls")
 			}
 			if !bytes.Contains(body, []byte("עברית")) {
 				t.Fatal("dashboard should include the Hebrew language switcher")

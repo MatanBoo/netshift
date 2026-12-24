@@ -211,7 +211,93 @@ func (d *DemoController) UpdateThresholds(req api.ThresholdsRequest) error {
 		}
 		d.thresholds.RecoveryWindow = strings.TrimSpace(*req.RecoveryWindow)
 	}
+	d.profile = detectDemoProfile(d.thresholds)
+	d.thresholds.Profile = d.profile
 	return nil
+}
+
+func detectDemoProfile(th api.ThresholdsStatus) string {
+	switch {
+	case th.LatencyThresholdMs == 150 && th.PacketLossThreshold == 20 && th.ProbeInterval == "2s" && th.Cooldown == "30s" && (th.RecoveryWindow == "60s" || th.RecoveryWindow == "1m0s"):
+		return "balanced"
+	case th.LatencyThresholdMs == 80 && th.PacketLossThreshold == 2 && th.ProbeInterval == "1s" && th.Cooldown == "8s" && th.RecoveryWindow == "45s":
+		return "gaming"
+	case th.LatencyThresholdMs == 150 && th.PacketLossThreshold == 5 && th.ProbeInterval == "2s" && th.Cooldown == "25s" && (th.RecoveryWindow == "60s" || th.RecoveryWindow == "1m0s"):
+		return "server"
+	default:
+		return "custom"
+	}
+}
+
+func demoPresets() []api.ProfilePreset {
+	return []api.ProfilePreset{
+		{Name: "balanced", LatencyThresholdMs: 150, PacketLossThreshold: 20, ProbeInterval: "2s", Cooldown: "30s", RecoveryWindow: "60s"},
+		{Name: "gaming", LatencyThresholdMs: 80, PacketLossThreshold: 2, ProbeInterval: "1s", Cooldown: "8s", RecoveryWindow: "45s"},
+		{Name: "server", LatencyThresholdMs: 150, PacketLossThreshold: 5, ProbeInterval: "2s", Cooldown: "25s", RecoveryWindow: "60s"},
+	}
+}
+
+func (d *DemoController) profileStatusLocked() api.ProfileStatus {
+	current := d.profile
+	if current == "" {
+		current = detectDemoProfile(d.thresholds)
+	}
+	return api.ProfileStatus{Current: current, Presets: demoPresets()}
+}
+
+func (d *DemoController) nmStatusLocked() api.NetworkManagerStatus {
+	st := api.NetworkManagerStatus{
+		Detected:        d.nmDetected,
+		Mode:            d.nmMode,
+		Active:          d.nmMode == "enabled" || (d.nmMode != "disabled" && d.nmDetected),
+		Reconciliations: d.nmReconcile,
+	}
+	if st.Mode == "" {
+		st.Mode = "auto"
+	}
+	if !d.nmLast.IsZero() {
+		t := d.nmLast.UTC()
+		st.LastReconcileAt = &t
+	}
+	return st
+}
+
+func (d *DemoController) SetProfile(name string) error {
+	name = strings.ToLower(strings.TrimSpace(name))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch name {
+	case "balanced":
+		d.thresholds = api.ThresholdsStatus{LatencyThresholdMs: 150, PacketLossThreshold: 20, ProbeInterval: "2s", Cooldown: "30s", RecoveryWindow: "60s"}
+	case "gaming":
+		d.thresholds = api.ThresholdsStatus{LatencyThresholdMs: 80, PacketLossThreshold: 2, ProbeInterval: "1s", Cooldown: "8s", RecoveryWindow: "45s"}
+	case "server":
+		d.thresholds = api.ThresholdsStatus{LatencyThresholdMs: 150, PacketLossThreshold: 5, ProbeInterval: "2s", Cooldown: "25s", RecoveryWindow: "60s"}
+	default:
+		return errString("profile must be balanced, gaming, or server")
+	}
+	d.profile = name
+	d.thresholds.Profile = name
+	return nil
+}
+
+func (d *DemoController) SetNetworkManagerMode(mode string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "enabled", "disabled":
+	default:
+		return errString("network_manager must be auto, enabled, or disabled")
+	}
+	d.mu.Lock()
+	d.nmMode = mode
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *DemoController) RefreshNetworkManager() api.NetworkManagerStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.nmStatusLocked()
 }
 
 func (d *DemoController) AuthRequired() bool {

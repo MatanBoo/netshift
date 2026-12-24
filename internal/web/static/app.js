@@ -181,6 +181,34 @@ const I18N = {
     yamlCopied: "Home Assistant YAML copied",
     switchedTo: "Switched to",
     reordered: "Priority chain updated",
+    failoverProfile: "Failover profile",
+    profileHelp: "Pick a tuned preset or keep custom thresholds. Applying a profile updates live settings immediately.",
+    profileBalanced: "Balanced",
+    profileGaming: "Gaming",
+    profileServer: "Server",
+    profileCustom: "Custom",
+    profileBalancedHelp: "Everyday home, office, and desktop defaults.",
+    profileGamingHelp: "Faster probes and tighter lag / loss limits, with enough hysteresis to avoid mid-match ping-pong.",
+    profileServerHelp: "Conservative homelab timings for maximum stability.",
+    profileCustomHelp: "Thresholds were edited away from a built-in preset.",
+    profileSaved: "Profile applied",
+    profileLatency: "Latency",
+    profileLoss: "Loss",
+    profileInterval: "Probe",
+    profileCooldown: "Failover",
+    profileRecovery: "Recovery",
+    nmHarmony: "NetworkManager harmony",
+    nmHelp: "When NetworkManager reconnects Wi-Fi or renews DHCP, netshift re-applies default-route metrics without fighting the desktop.",
+    nmMode: "Harmony mode",
+    nmAuto: "Auto",
+    nmEnabled: "Enabled",
+    nmDisabled: "Disabled",
+    nmDetected: "NetworkManager detected",
+    nmActive: "Harmony on",
+    nmIdle: "Harmony off",
+    nmReconcile: "Reconciliations",
+    nmSaved: "NetworkManager mode saved",
+    nmBadge: "NM harmony",
   },
   he: {
     tagline: "מעבר גיבוי בין כמה קווי WAN",
@@ -364,6 +392,34 @@ const I18N = {
     yamlCopied: "ה־YAML של Home Assistant הועתק",
     switchedTo: "עבר אל",
     reordered: "שרשרת העדיפויות עודכנה",
+    failoverProfile: "פרופיל מעבר גיבוי",
+    profileHelp: "בחרו ערכה מכוונת או השאירו ספים מותאמים. החלת פרופיל מעדכנת את ההגדרות מיד.",
+    profileBalanced: "מאוזן",
+    profileGaming: "גיימינג",
+    profileServer: "שרת",
+    profileCustom: "מותאם",
+    profileBalancedHelp: "ברירות המחדל לשימוש יומיומי בבית, במשרד ובמחשב שולחני.",
+    profileGamingHelp: "בדיקות מהירות יותר וספי השהיה ואובדן הדוקים, עם מספיק היסטרזיס כדי לא לקפוץ באמצע משחק.",
+    profileServerHelp: "תזמונים שמרניים לשרת ביתי ליציבות מרבית.",
+    profileCustomHelp: "הספים נערכו והתרחקו מערכה מובנית.",
+    profileSaved: "הפרופיל הוחל",
+    profileLatency: "השהיה",
+    profileLoss: "אובדן",
+    profileInterval: "בדיקה",
+    profileCooldown: "מעבר",
+    profileRecovery: "התאוששות",
+    nmHarmony: "הרמוניה עם NetworkManager",
+    nmHelp: "כש־NetworkManager מחבר מחדש Wi-Fi או מחדש DHCP, netshift מחזיר את מדדי נתיב ברירת המחדל בלי להיאבק בשולחן העבודה.",
+    nmMode: "מצב הרמוניה",
+    nmAuto: "אוטומטי",
+    nmEnabled: "מופעל",
+    nmDisabled: "כבוי",
+    nmDetected: "NetworkManager זוהה",
+    nmActive: "ההרמוניה פעילה",
+    nmIdle: "ההרמוניה כבויה",
+    nmReconcile: "יישומים מחדש",
+    nmSaved: "מצב NetworkManager נשמר",
+    nmBadge: "הרמוניית NM",
   },
 };
 
@@ -379,6 +435,7 @@ const state = {
   saverDirty: false,
   capDirty: false,
   thDirty: false,
+  nmDirty: false,
   metrics: null,
   metricsRange: "24h",
   chartHover: null,
@@ -445,6 +502,9 @@ function applyLanguage() {
   document.documentElement.dir = he ? "rtl" : "ltr";
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-status]").forEach((el) => {
+    el.textContent = t(el.dataset.i18nStatus);
   });
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.classList.toggle("is-active", btn.dataset.lang === state.lang);
@@ -741,6 +801,8 @@ function render(snapshot) {
   renderSaver(st);
   renderCap(st);
   renderThresholds(st);
+  renderProfile(st);
+  renderNetworkManager(st);
   renderAuth(st);
   renderUsage(st);
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active, st)).join("");
@@ -1333,6 +1395,83 @@ function bindCap() {
   }
 }
 
+function profileLabel(name) {
+  switch ((name || "").toLowerCase()) {
+    case "gaming": return t("profileGaming");
+    case "server": return t("profileServer");
+    case "custom": return t("profileCustom");
+    default: return t("profileBalanced");
+  }
+}
+
+function profileHelp(name) {
+  switch ((name || "").toLowerCase()) {
+    case "gaming": return t("profileGamingHelp");
+    case "server": return t("profileServerHelp");
+    case "custom": return t("profileCustomHelp");
+    default: return t("profileBalancedHelp");
+  }
+}
+
+function renderProfile(st) {
+  const profile = (st && st.profile) || {};
+  const current = (profile.current || (st && st.thresholds && st.thresholds.profile) || "balanced").toLowerCase();
+  const pill = document.getElementById("profile-pill");
+  if (pill) {
+    pill.textContent = profileLabel(current);
+    pill.className = "pill " + (current === "custom" ? "pill-degraded" : "pill-active");
+  }
+  const grid = document.getElementById("profile-grid");
+  if (!grid) return;
+  const presets = profile.presets || (st && st.thresholds && st.thresholds.presets) || [];
+  const cards = presets.map((p) => {
+    const active = p.name === current ? " is-active" : "";
+    return `<button type="button" class="profile-card${active}" data-profile="${p.name}" role="option" aria-selected="${p.name === current ? "true" : "false"}">
+      <strong>${profileLabel(p.name)}</strong>
+      <span class="muted">${profileHelp(p.name)}</span>
+      <span class="profile-metrics">
+        <span>${t("profileLatency")} <bdi>${p.latency_threshold_ms}ms</bdi></span>
+        <span>${t("profileLoss")} <bdi>${p.packet_loss_threshold}%</bdi></span>
+        <span>${t("profileInterval")} <bdi>${p.probe_interval}</bdi></span>
+        <span>${t("profileCooldown")} <bdi>${p.cooldown}</bdi></span>
+        <span>${t("profileRecovery")} <bdi>${p.recovery_window}</bdi></span>
+      </span>
+    </button>`;
+  });
+  if (current === "custom") {
+    cards.push(`<div class="profile-card is-active" role="option" aria-selected="true">
+      <strong>${t("profileCustom")}</strong>
+      <span class="muted">${t("profileCustomHelp")}</span>
+    </div>`);
+  }
+  grid.innerHTML = cards.join("");
+}
+
+function renderNetworkManager(st) {
+  const nm = (st && st.network_manager) || {};
+  const show = !!(nm.detected || nm.mode === "enabled" || (nm.mode && nm.mode !== "auto"));
+  const badge = document.getElementById("nm-badge");
+  if (badge) {
+    badge.hidden = !show;
+    badge.textContent = t("nmBadge");
+    badge.className = "pill " + (nm.active ? "pill-active" : "pill-standby");
+  }
+  const panel = document.getElementById("nm-panel");
+  if (panel) panel.hidden = !show;
+  const pill = document.getElementById("nm-pill");
+  if (pill) {
+    pill.textContent = nm.active ? t("nmActive") : t("nmIdle");
+    pill.className = "pill " + (nm.active ? "pill-active" : "pill-standby");
+  }
+  const mode = document.getElementById("nm-mode");
+  if (mode && !state.nmDirty && document.activeElement !== mode && nm.mode) mode.value = nm.mode;
+  const meta = document.getElementById("nm-meta");
+  if (meta) {
+    const detected = nm.detected ? t("nmDetected") : t("nmIdle");
+    meta.textContent = detected + " · " + t("nmReconcile") + " " + (nm.reconciliations || 0);
+  }
+}
+
 function renderThresholds(st) {
   const th = (st && st.thresholds) || {};
   if (state.thDirty) return;
@@ -1378,6 +1517,76 @@ function bindAdvanced() {
     const el = document.getElementById(id);
     if (el) el.addEventListener("change", () => { state.thDirty = true; });
   });
+  const profileGrid = document.getElementById("profile-grid");
+  if (profileGrid) {
+    profileGrid.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-profile]");
+      if (!btn) return;
+      const status = document.getElementById("profile-status");
+      try {
+        await api("/api/v1/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile: btn.dataset.profile }),
+        });
+        state.thDirty = false;
+        if (status) {
+          status.hidden = false;
+          status.dataset.i18nStatus = "profileSaved";
+          status.textContent = t("profileSaved");
+          status.className = "channel-status ok";
+        }
+        toast(t("profileSaved"));
+        await refresh();
+      } catch (err) {
+        if (status) {
+          status.hidden = false;
+          delete status.dataset.i18nStatus;
+          status.textContent = err.message;
+          status.className = "channel-status bad";
+        }
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  }
+  const nmMode = document.getElementById("nm-mode");
+  if (nmMode) {
+    nmMode.addEventListener("change", () => { state.nmDirty = true; });
+  }
+  const nmApply = document.getElementById("nm-apply");
+  if (nmApply) {
+    nmApply.addEventListener("click", async () => {
+      const status = document.getElementById("nm-status");
+      const mode = document.getElementById("nm-mode");
+      nmApply.disabled = true;
+      try {
+        await api("/api/v1/network-manager", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: mode ? mode.value : "auto" }),
+        });
+        state.nmDirty = false;
+        if (status) {
+          status.hidden = false;
+          status.dataset.i18nStatus = "nmSaved";
+          status.textContent = t("nmSaved");
+          status.className = "channel-status ok";
+        }
+        toast(t("nmSaved"));
+        await refresh();
+      } catch (err) {
+        if (status) {
+          status.hidden = false;
+          delete status.dataset.i18nStatus;
+          status.textContent = err.message;
+          status.className = "channel-status bad";
+        }
+        if (err.message !== "auth") toast(err.message);
+      } finally {
+        nmApply.disabled = false;
+      }
+    });
+  }
   const apply = document.getElementById("th-apply");
   if (apply) {
     apply.addEventListener("click", async () => {
@@ -1398,11 +1607,13 @@ function bindAdvanced() {
         const status = document.getElementById("th-status");
         if (status) {
           status.hidden = false;
+          status.dataset.i18nStatus = "thresholdsSaved";
           status.textContent = t("thresholdsSaved");
           status.className = "channel-status ok";
         }
         toast(t("thresholdsSaved"));
         await refresh();
+        renderProfile(state.snapshot && state.snapshot.status);
       } catch (err) {
         const status = document.getElementById("th-status");
         if (status) {

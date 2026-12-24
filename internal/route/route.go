@@ -20,8 +20,21 @@ type Memory struct {
 	Active  Spec
 	Standby Spec
 	Specs   []Spec
+	Live    []Observed
 	Calls   int
 	Err     error
+}
+
+// Observe returns simulated live metrics. Tests can set Live to inject drift.
+func (m *Memory) Observe() []Observed {
+	if m.Live != nil {
+		return append([]Observed(nil), m.Live...)
+	}
+	out := make([]Observed, 0, len(m.Specs))
+	for _, spec := range m.Specs {
+		out = append(out, Observed{Iface: spec.Iface, Metric: spec.Metric})
+	}
+	return out
 }
 
 func (m *Memory) Apply(specs ...Spec) error {
@@ -34,6 +47,10 @@ func (m *Memory) Reconcile(specs ...Spec) error {
 		return m.Err
 	}
 	m.Specs = append([]Spec(nil), specs...)
+	m.Live = make([]Observed, 0, len(specs))
+	for _, spec := range specs {
+		m.Live = append(m.Live, Observed{Iface: spec.Iface, Metric: spec.Metric})
+	}
 	if len(specs) == 0 {
 		m.Active = Spec{}
 		m.Standby = Spec{}

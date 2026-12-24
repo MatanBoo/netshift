@@ -14,17 +14,19 @@ import (
 // live settings. Pointers distinguish omitted keys from explicit values so a
 // partial file can override only the fields it contains.
 type RuntimeState struct {
-	AutoDHCP      *bool                `json:"auto_dhcp,omitempty"`
-	EcoStandby    *bool                `json:"eco_standby,omitempty"`
-	CellularSaver *CellularSaverState  `json:"cellular_saver,omitempty"`
-	Notifications *NotificationsConfig `json:"notifications,omitempty"`
-	Usage         *UsageState          `json:"usage,omitempty"`
-	DataCap       *DataCapState        `json:"data_cap,omitempty"`
-	Thresholds    *ThresholdsState     `json:"thresholds,omitempty"`
-	Auth          *AuthState           `json:"auth,omitempty"`
-	Interfaces    []InterfaceConfig    `json:"interfaces,omitempty"`
-	Hooks         *HooksConfig         `json:"hooks,omitempty"`
-	DNS           *DNSState            `json:"dns,omitempty"`
+	AutoDHCP       *bool                `json:"auto_dhcp,omitempty"`
+	EcoStandby     *bool                `json:"eco_standby,omitempty"`
+	CellularSaver  *CellularSaverState  `json:"cellular_saver,omitempty"`
+	Notifications  *NotificationsConfig `json:"notifications,omitempty"`
+	Usage          *UsageState          `json:"usage,omitempty"`
+	DataCap        *DataCapState        `json:"data_cap,omitempty"`
+	Thresholds     *ThresholdsState     `json:"thresholds,omitempty"`
+	Auth           *AuthState           `json:"auth,omitempty"`
+	Interfaces     []InterfaceConfig    `json:"interfaces,omitempty"`
+	Hooks          *HooksConfig         `json:"hooks,omitempty"`
+	DNS            *DNSState            `json:"dns,omitempty"`
+	Profile        *string              `json:"profile,omitempty"`
+	NetworkManager *string              `json:"network_manager,omitempty"`
 }
 
 // DNSState is the persisted automatic DNS failover policy.
@@ -155,6 +157,17 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 			cfg.NormalizeInterfaces()
 		}
 	}
+	if st.NetworkManager != nil && ValidNetworkManagerMode(*st.NetworkManager) {
+		cfg.NetworkManager = *st.NetworkManager
+		cfg.NormalizeNetworkManager()
+	}
+	if st.Profile != nil {
+		name := *st.Profile
+		if _, ok := LookupProfile(name); ok {
+			cfg.ApplyProfile(name)
+		}
+	}
+	cfg.RefreshProfile()
 	return cfg
 }
 
@@ -212,11 +225,29 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 			Interfaces:      ifaces,
 			IntervalSeconds: cfg.EcoIntervalSeconds(),
 		},
-		Notifications: &n,
-		Interfaces:    append([]InterfaceConfig(nil), cfg.Chain()...),
-		Hooks:         hooksSnapshot(cfg.Hooks),
-		DNS:           dnsSnapshot(cfg),
+		Notifications:  &n,
+		Interfaces:     append([]InterfaceConfig(nil), cfg.Chain()...),
+		Hooks:          hooksSnapshot(cfg.Hooks),
+		DNS:            dnsSnapshot(cfg),
+		Profile:        profileSnapshot(cfg),
+		NetworkManager: networkManagerSnapshot(cfg),
 	}
+}
+
+func profileSnapshot(cfg Config) *string {
+	name := cfg.Profile
+	if name == "" {
+		name = cfg.DetectProfile()
+	}
+	return &name
+}
+
+func networkManagerSnapshot(cfg Config) *string {
+	mode := cfg.NetworkManager
+	if mode == "" {
+		mode = NetworkManagerAuto
+	}
+	return &mode
 }
 
 func hooksSnapshot(h HooksConfig) *HooksConfig {
