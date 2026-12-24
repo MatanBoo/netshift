@@ -2,6 +2,7 @@ package route
 
 import (
 	"net"
+	"strings"
 	"sync"
 )
 
@@ -88,6 +89,20 @@ func ResetGatewayCache() {
 		gatewayCache.Delete(key)
 		return true
 	})
+}
+
+// GatewayChanged reports whether a DHCP lease advertises a different IPv4 router
+// than the currently observed default gateway.
+func GatewayChanged(current string, next net.IP) bool {
+	want := ipv4Gateway(next)
+	if want == nil {
+		return false
+	}
+	got := ipv4Gateway(net.ParseIP(strings.TrimSpace(current)))
+	if got == nil {
+		return true
+	}
+	return !got.Equal(want)
 }
 
 func ipv4Gateway(gw net.IP) net.IP {

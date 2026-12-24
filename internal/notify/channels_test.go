@@ -127,17 +127,19 @@ func TestEmailSMTPPlainAndSTARTTLSAndImplicitTLS(t *testing.T) {
 	implicit := startSMTPServer(t, smtpModeImplicitTLS)
 	defer implicit.Close()
 
-	send := func(srv *smtpTestServer, implicitTLS bool) {
+	send := func(srv *smtpTestServer, implicitTLS bool, auth bool) {
 		cfg := config.Defaults().Notifications
 		cfg.Enabled = config.BoolPtr(true)
 		cfg.Email = config.EmailNotifyConfig{
-			Enabled:  true,
-			Host:     "127.0.0.1",
-			Port:     srv.Port,
-			Username: "alerts",
-			Password: "smtp-secret",
-			From:     "netshift@example.com",
-			To:       "ops@example.com, noc@example.com",
+			Enabled: true,
+			Host:    "127.0.0.1",
+			Port:    srv.Port,
+			From:    "netshift@example.com",
+			To:      "ops@example.com, noc@example.com",
+		}
+		if auth {
+			cfg.Email.Username = "alerts"
+			cfg.Email.Password = "smtp-secret"
 		}
 		m := NewManager(cfg, nil)
 		m.smtpTLS = &tls.Config{InsecureSkipVerify: true, ServerName: "127.0.0.1"}
@@ -157,14 +159,45 @@ func TestEmailSMTPPlainAndSTARTTLSAndImplicitTLS(t *testing.T) {
 		if !strings.Contains(body, "Subject: netshift test") || !strings.Contains(body, "ops@example.com") {
 			t.Fatalf("%s body=%s", srv.Mode, body)
 		}
-		if !strings.Contains(strings.ToUpper(srv.AuthUser()), "AUTH PLAIN") {
+		if auth && !strings.Contains(strings.ToUpper(srv.AuthUser()), "AUTH PLAIN") {
 			t.Fatalf("%s auth=%q", srv.Mode, srv.AuthUser())
+		}
+		if !auth && srv.AuthUser() != "" {
+			t.Fatalf("%s unexpected auth=%q", srv.Mode, srv.AuthUser())
 		}
 	}
 
-	send(plain, false)
-	send(starttls, false)
-	send(implicit, true)
+	send(plain, false, false)
+	send(starttls, false, true)
+	send(implicit, true, true)
+}
+
+func TestEmailRejectsHeaderInjectionAndPlaintextAuth(t *testing.T) {
+	if _, err := sanitizeMailbox("netshift@example.com\r\nBcc: victim@example.com"); err == nil {
+		t.Fatal("CRLF in From must be rejected")
+	}
+	if _, err := sanitizeMailboxes("ops@example.com\nBcc: victim@example.com"); err == nil {
+		t.Fatal("LF in To must be rejected")
+	}
+
+	plain := startSMTPServer(t, smtpModePlain)
+	defer plain.Close()
+	cfg := config.Defaults().Notifications
+	cfg.Enabled = config.BoolPtr(true)
+	cfg.Email = config.EmailNotifyConfig{
+		Enabled:  true,
+		Host:     "127.0.0.1",
+		Port:     plain.Port,
+		Username: "alerts",
+		Password: "smtp-secret",
+		From:     "netshift@example.com",
+		To:       "ops@example.com",
+	}
+	m := NewManager(cfg, nil)
+	res := m.Test(context.Background(), "email")
+	if len(res.Results) != 1 || res.Results[0].OK || !strings.Contains(res.Results[0].Error, "STARTTLS") {
+		t.Fatalf("plaintext AUTH should fail closed: %+v", res)
+	}
 }
 
 func TestNewChannelSecretMaskingAndPreservation(t *testing.T) {

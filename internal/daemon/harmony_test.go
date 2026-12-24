@@ -129,6 +129,43 @@ func TestNetworkManagerModeAndDriftReconcile(t *testing.T) {
 	}
 }
 
+func TestNetworkManagerDriftRestoresECMP(t *testing.T) {
+	d, mem := harmonyDaemon(t)
+	d.SetNMDetect(func() bool { return true })
+	if err := d.SetNetworkManagerMode("enabled"); err != nil {
+		t.Fatal(err)
+	}
+	mode := "on"
+	allow := true
+	if err := d.UpdateLoadBalance(api.LoadBalanceRequest{Mode: &mode, AllowMetered: &allow}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
+	d.SetClock(func() time.Time { return now })
+	d.mu.Lock()
+	d.primary.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.1.1")}
+	d.backup.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.42.1")}
+	addHealthy(d, now)
+	d.mu.Unlock()
+	d.evaluate(now.Add(6 * time.Second))
+	if len(mem.Multipath) < 2 {
+		t.Fatalf("expected ECMP before drift: %+v", mem.Multipath)
+	}
+
+	// NetworkManager replaced the multipath default with unicast routes at the
+	// same metrics. Metric-only drift checks miss this.
+	mem.Multipath = nil
+	mem.MultipathMetric = 0
+	mem.Live = []route.Observed{{Iface: "eth0", Metric: 100}, {Iface: "usb0", Metric: 100}}
+	d.reconcileNMDrift(now.Add(7 * time.Second))
+	if len(mem.Multipath) < 2 {
+		t.Fatalf("NM drift must restore ECMP, hops=%+v live=%v", mem.Multipath, mem.Live)
+	}
+	if d.Status().NetworkManager.Reconciliations != 1 {
+		t.Fatalf("reconciliations=%d", d.Status().NetworkManager.Reconciliations)
+	}
+}
+
 func TestLegacyConfigStatusDefaults(t *testing.T) {
 	d, _ := harmonyDaemon(t)
 	st := d.Status()

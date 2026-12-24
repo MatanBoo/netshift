@@ -149,6 +149,23 @@ func (s *socketCtrl) UpdateNotifications(upd notify.Update) (notify.View, error)
 			s.notifyView.Slack.WebhookURL = "********"
 		}
 	}
+	if upd.Events != nil {
+		if upd.Events.Failover != nil {
+			s.notifyView.Events.Failover = *upd.Events.Failover
+		}
+		if upd.Events.Failback != nil {
+			s.notifyView.Events.Failback = *upd.Events.Failback
+		}
+		if upd.Events.Manual != nil {
+			s.notifyView.Events.Manual = *upd.Events.Manual
+		}
+		if upd.Events.LinkDown != nil {
+			s.notifyView.Events.LinkDown = *upd.Events.LinkDown
+		}
+		if upd.Events.LinkUp != nil {
+			s.notifyView.Events.LinkUp = *upd.Events.LinkUp
+		}
+	}
 	if upd.Email != nil {
 		if upd.Email.Enabled != nil {
 			s.notifyView.Email.Enabled = *upd.Email.Enabled
@@ -302,6 +319,19 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	if code := Run([]string{"notify", "test", "gotify", "--socket", sock}); code != 0 || ctrl.notifyTest != "gotify" {
 		t.Fatalf("notify test gotify exit %d channel=%q", code, ctrl.notifyTest)
 	}
+	if code := Run([]string{"notify", "events", "--failover", "off", "--link-up", "off", "--socket", sock}); code != 0 {
+		t.Fatalf("notify events exit %d", code)
+	}
+	if ctrl.notifyUpd.Events == nil || ctrl.notifyUpd.Events.Failover == nil || *ctrl.notifyUpd.Events.Failover {
+		t.Fatalf("notify events payload=%+v", ctrl.notifyUpd.Events)
+	}
+	if ctrl.notifyView.Events.Failover || ctrl.notifyView.Events.LinkUp {
+		t.Fatalf("notify events view=%+v", ctrl.notifyView.Events)
+	}
+	if code := Run([]string{"switch", "usb0", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("switch --json exit %d", code)
+	}
+
 	if code := Run([]string{"notify", "teams", "test", "--socket", sock}); code != 0 || ctrl.notifyTest != "teams" {
 		t.Fatalf("notify teams test exit %d channel=%q", code, ctrl.notifyTest)
 	}

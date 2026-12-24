@@ -89,6 +89,7 @@ type Daemon struct {
 	nmCancel        context.CancelFunc
 	runCtx          context.Context
 	lb              lbRuntime
+	routeMu         sync.Mutex
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -336,9 +337,18 @@ func (d *Daemon) wakeChan(name string) chan struct{} {
 	return ch
 }
 
-func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
+func (d *Daemon) probeTimeout() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	timeout := d.cfg.Probes.Timeout.Duration()
-	d.probeOnce(ctx, iface, timeout)
+	if timeout <= 0 {
+		return 2 * time.Second
+	}
+	return timeout
+}
+
+func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
+	d.probeOnce(ctx, iface, d.probeTimeout())
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
@@ -358,10 +368,10 @@ func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake
 			return
 		case <-wake:
 			setSlow(false)
-			d.probeOnce(ctx, iface, timeout)
+			d.probeOnce(ctx, iface, d.probeTimeout())
 		case <-timer.C:
 			setSlow(false)
-			d.probeOnce(ctx, iface, timeout)
+			d.probeOnce(ctx, iface, d.probeTimeout())
 		}
 	}
 }
@@ -488,7 +498,7 @@ func (d *Daemon) evaluate(now time.Time) {
 		d.failoverTotal++
 		d.mu.Unlock()
 	}
-	if err := d.applyRoutesAll(active, snaps); err != nil {
+	if err := d.applyCurrentRoutes(); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
 	}
 	d.escalateSlowProbes()
@@ -537,8 +547,15 @@ func (d *Daemon) applyRoutes(active string, primary, backup failover.Snapshot) e
 }
 
 func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error {
+	return d.applyCurrentRoutes()
+}
+
+func (d *Daemon) applyCurrentRoutes() error {
 	d.mu.Lock()
-	d.evaluateLoadBalanceLocked(d.clock(), snaps)
+	now := d.clock()
+	snaps := d.snapshotsLocked(now)
+	d.evaluateLoadBalanceLocked(now, snaps)
+	active := d.engine.Active()
 	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
 	return d.applyRoutePlan(plan)
@@ -596,15 +613,20 @@ func cloneIPv4(ip net.IP) net.IP {
 }
 
 func (d *Daemon) recordSwitch(now time.Time, decision failover.Decision, primary, backup failover.Snapshot) {
+	d.mu.Lock()
+	mode := string(d.engine.Mode())
+	hook := d.lastHook
+	cfg := d.cfg
+	d.mu.Unlock()
 	ev := history.Event{
 		Time:    now.UTC(),
 		From:    decision.From,
 		To:      decision.To,
 		Reason:  decision.Reason,
-		Mode:    string(d.engine.Mode()),
-		Primary: metricsFrom(primary, d.cfg),
-		Backup:  metricsFrom(backup, d.cfg),
-		Hook:    d.lastHook,
+		Mode:    mode,
+		Primary: metricsFrom(primary, cfg),
+		Backup:  metricsFrom(backup, cfg),
+		Hook:    hook,
 	}
 	if err := d.hist.Append(ev); err != nil {
 		d.log.Warn("failed to persist history", "err", err)
@@ -753,11 +775,16 @@ func (d *Daemon) Switch(target string) error {
 		return err
 	}
 	d.mu.Lock()
+	overrode := false
 	if resolved == d.backup.cfg.Name && d.dataCap.reached {
 		d.dataCap.override = true
 		d.engine.SetBackupBlocked(false)
+		overrode = true
 	}
 	d.mu.Unlock()
+	if overrode {
+		_ = d.persistRuntimeState()
+	}
 	if decision.Switch {
 		d.recordSwitch(now, decision, primary, backup)
 		d.runHook(decision, failover.ModeManual)
@@ -1136,13 +1163,10 @@ func (d *Daemon) notifySwitch(decision failover.Decision, mode failover.Mode) {
 		return
 	}
 	kind := notify.KindFailover
-	d.mu.Lock()
-	primary, _ := d.cfg.InterfaceNames()
-	d.mu.Unlock()
 	switch {
 	case mode == failover.ModeManual:
 		kind = notify.KindManual
-	case decision.To == primary:
+	case d.hookEventName(decision, mode) == "failback":
 		kind = notify.KindFailback
 	}
 	d.notify.Notify(notify.Event{

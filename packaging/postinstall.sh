@@ -148,7 +148,7 @@ rewrite_interfaces() {
 	' "$CONF_PATH" >"$tmp"
 	cat "$tmp" >"$CONF_PATH"
 	rm -f "$tmp"
-	chmod 0644 "$CONF_PATH"
+	chmod 0640 "$CONF_PATH"
 }
 
 systemd_running() {
@@ -160,6 +160,10 @@ mkdir -p /etc/netshift "$STATE_DIR"
 chown netshift:netshift "$STATE_DIR"
 chmod 0750 "$STATE_DIR"
 chmod 0755 /etc/netshift
+if [ -f "$CONF_PATH" ]; then
+	chown root:netshift "$CONF_PATH"
+	chmod 0640 "$CONF_PATH"
+fi
 
 if is_unedited_template; then
 	detect_links

@@ -96,7 +96,11 @@ func (LinuxAdmin) ApplyLease(iface, primary string, lease Lease, metric int) err
 	if err != nil {
 		return err
 	}
+	route.RememberGateway(iface, lease.Gateway)
 	if view.HasDefaultRoute {
+		if route.GatewayChanged(view.Gateway, lease.Gateway) {
+			return route.RefreshLinkGateway(iface, lease.Gateway)
+		}
 		// Leave the existing default-route metric to the failover reconciler.
 		return nil
 	}

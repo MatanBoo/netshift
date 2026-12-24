@@ -1,11 +1,15 @@
 package web
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
@@ -15,6 +19,7 @@ const (
 	basicRealm    = `Basic realm="netshift"`
 	tokenQueryKey = "access_token"
 	sessionCookie = "netshift_session"
+	maxSessions   = 32
 )
 
 // LiveAuth is implemented by controllers that can change password protection
@@ -32,6 +37,20 @@ type LiveAuth interface {
 type staticAuth struct {
 	password string
 	token    string
+	store    *sessionStore
+}
+
+type sessionStore struct {
+	mu       sync.Mutex
+	sessions map[string]time.Time
+}
+
+func newStaticAuth(password, token string) staticAuth {
+	return staticAuth{
+		password: password,
+		token:    token,
+		store:    &sessionStore{sessions: map[string]time.Time{}},
+	}
 }
 
 func (s staticAuth) AuthRequired() bool { return s.password != "" || s.token != "" }
@@ -42,15 +61,63 @@ func (s staticAuth) CheckBearer(token string) bool {
 	return tokenMatch(token, s.token) || tokenMatch(token, s.password)
 }
 func (s staticAuth) CreateSession() (string, error) {
-	if s.password != "" {
-		return s.password, nil
+	var buf [32]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", err
 	}
-	return s.token, nil
+	id := hex.EncodeToString(buf[:])
+	if s.store == nil {
+		return "", errString("session store is unavailable")
+	}
+	s.store.mu.Lock()
+	if s.store.sessions == nil {
+		s.store.sessions = map[string]time.Time{}
+	}
+	now := time.Now()
+	for sid, exp := range s.store.sessions {
+		if now.After(exp) {
+			delete(s.store.sessions, sid)
+		}
+	}
+	for len(s.store.sessions) >= maxSessions {
+		var oldest string
+		var oldestExp time.Time
+		for sid, exp := range s.store.sessions {
+			if oldest == "" || exp.Before(oldestExp) {
+				oldest, oldestExp = sid, exp
+			}
+		}
+		delete(s.store.sessions, oldest)
+	}
+	s.store.sessions[id] = now.Add(7 * 24 * time.Hour)
+	s.store.mu.Unlock()
+	return id, nil
 }
 func (s staticAuth) ValidSession(id string) bool {
-	return tokenMatch(id, s.password) || tokenMatch(id, s.token)
+	id = strings.TrimSpace(id)
+	if id == "" || s.store == nil {
+		return false
+	}
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	exp, ok := s.store.sessions[id]
+	if !ok {
+		return false
+	}
+	if time.Now().After(exp) {
+		delete(s.store.sessions, id)
+		return false
+	}
+	return true
 }
-func (s staticAuth) DropSession(string) {}
+func (s staticAuth) DropSession(id string) {
+	if s.store == nil {
+		return
+	}
+	s.store.mu.Lock()
+	delete(s.store.sessions, strings.TrimSpace(id))
+	s.store.mu.Unlock()
+}
 func (s staticAuth) UpdateAuth(api.AuthUpdateRequest) error {
 	return errString("password changes require the live daemon")
 }
@@ -104,7 +171,7 @@ func (c combinedAuth) UpdateAuth(req api.AuthUpdateRequest) error {
 }
 
 func resolveAuth(ctrl api.Controller, cfg config.WebConfig) LiveAuth {
-	base := staticAuth{password: strings.TrimSpace(cfg.Password), token: strings.TrimSpace(cfg.Token)}
+	base := newStaticAuth(strings.TrimSpace(cfg.Password), strings.TrimSpace(cfg.Token))
 	if live, ok := ctrl.(LiveAuth); ok {
 		return combinedAuth{live: live, cfg: base}
 	}
@@ -185,7 +252,7 @@ func setSessionCookie(w http.ResponseWriter, value string) {
 		Value:    value,
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   7 * 24 * 3600,
 	})
 }
@@ -196,7 +263,7 @@ func clearSessionCookie(w http.ResponseWriter) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
 }

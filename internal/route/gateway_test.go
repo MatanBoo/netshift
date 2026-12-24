@@ -43,6 +43,18 @@ func TestGatewayForLinkPrefersUnicastOverMultipath(t *testing.T) {
 	}
 }
 
+func TestGatewayChangedDetectsDHCPRenewal(t *testing.T) {
+	if GatewayChanged("192.168.42.129", net.ParseIP("192.168.42.129")) {
+		t.Fatal("identical gateways should not count as a change")
+	}
+	if !GatewayChanged("192.168.42.129", net.ParseIP("192.168.42.1")) {
+		t.Fatal("DHCP renew onto a new router must be detected")
+	}
+	if !GatewayChanged("", net.ParseIP("192.168.42.1")) {
+		t.Fatal("missing current gateway should count as a change")
+	}
+}
+
 func TestGatewayCacheRoundTrip(t *testing.T) {
 	ResetGatewayCache()
 	ForgetGateway("wlx-test")

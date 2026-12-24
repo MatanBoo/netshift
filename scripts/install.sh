@@ -442,8 +442,12 @@ notifications:
 log:
   level: info
 EOF
-	chmod 0644 "$CONF_PATH"
-	chown root:root "$CONF_PATH"
+	chmod 0640 "$CONF_PATH"
+	if getent group netshift >/dev/null 2>&1; then
+		chown root:netshift "$CONF_PATH"
+	else
+		chown root:root "$CONF_PATH"
+	fi
 }
 
 extract_binary() {
@@ -536,6 +540,12 @@ install_release() {
 	else
 		log "Keeping existing ${CONF_PATH}"
 		PRIMARY=$(awk '/^[[:space:]]*primary:/{p=1} p && /^[[:space:]]*name:/{print $2; exit}' "$CONF_PATH")
+	fi
+	if [ -f "$CONF_PATH" ]; then
+		chmod 0640 "$CONF_PATH"
+		if getent group netshift >/dev/null 2>&1; then
+			chown root:netshift "$CONF_PATH"
+		fi
 	fi
 
 	write_unit

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -60,7 +61,7 @@ func UpdateAutoDHCP(path string, enabled bool) error {
 	if err != nil {
 		return fmt.Errorf("encode config %s: %w", path, err)
 	}
-	if err := os.WriteFile(path, out, 0o644); err != nil {
+	if err := os.WriteFile(path, out, 0o600); err != nil {
 		return fmt.Errorf("write config %s: %w", path, err)
 	}
 	return nil
@@ -87,6 +88,24 @@ func writeConfigDoc(path string, doc *yaml.Node) error {
 		return err
 	}
 
+	perm := os.FileMode(0o640)
+	uid, gid := -1, -1
+	if st, err := os.Stat(path); err == nil {
+		perm = st.Mode().Perm()
+		// Drop world access so webhook secrets stay unreadable to other users,
+		// while keeping group-read so the unprivileged daemon can still load YAML.
+		perm &^= 0o007
+		if perm&0o040 == 0 && perm&0o400 != 0 {
+			perm |= 0o040
+		}
+		if perm == 0 {
+			perm = 0o640
+		}
+		if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(sys.Uid), int(sys.Gid)
+		}
+	}
+
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".netshift-config-*.yaml")
 	if err != nil {
@@ -99,12 +118,15 @@ func writeConfigDoc(path string, doc *yaml.Node) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	if err := tmp.Chmod(perm); err != nil {
 		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	if uid >= 0 {
+		_ = os.Chown(tmpName, uid, gid)
 	}
 	return os.Rename(tmpName, path)
 }

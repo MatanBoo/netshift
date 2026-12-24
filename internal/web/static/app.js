@@ -2,7 +2,7 @@ const state = {
   snapshot: null,
   source: null,
   pollTimer: null,
-  secret: sessionStorage.getItem("netshift.secret") || "",
+  secret: "",
   theme: localStorage.getItem("netshift.theme") || "system",
   lang: "en",
   notifications: null,
@@ -92,8 +92,7 @@ function authHeaders() {
 }
 
 function eventsURL() {
-  if (!state.secret) return "/api/v1/events";
-  return "/api/v1/events?access_token=" + encodeURIComponent(state.secret);
+  return "/api/v1/events";
 }
 
 async function api(path, options = {}) {
@@ -118,6 +117,10 @@ async function api(path, options = {}) {
 }
 
 function showLogin() {
+  if (els.iface) els.iface.textContent = "—";
+  if (els.uptime) els.uptime.textContent = "—";
+  if (els.history) els.history.innerHTML = "";
+  if (els.grid) els.grid.innerHTML = "";
   if (!els.login.open) els.login.showModal();
 }
 
@@ -923,7 +926,7 @@ function fillIfacePicks(root, st, selectedList) {
   root.innerHTML = names.map((name) => {
     const checked = selected.has(name) ? " checked" : "";
     const note = name === active ? " · " + t("activeNote") : "";
-    return `<label class="iface-pick"><input type="checkbox" value="${name}"${checked}> ${name}${note}</label>`;
+    return `<label class="iface-pick"><input type="checkbox" value="${escapeHtml(name)}"${checked}> ${escapeHtml(name)}${escapeHtml(note)}</label>`;
   }).join("");
 }
 
@@ -1452,7 +1455,7 @@ function drawChart() {
     els.chartLegend.innerHTML = series.map((s, idx) => {
       const role = s.role === "backup" ? t("backup") : t("primary");
       const color = idx === 0 ? colors.primary : colors.backup;
-      return `<span><i style="background:${color}"></i>${role} ${s.name} · ${t("latencyMs")}</span>`;
+      return `<span><i style="background:${color}"></i>${escapeHtml(role)} ${ltr(s.name)} · ${escapeHtml(t("latencyMs"))}</span>`;
     }).join("") + `<span><i class="dash"></i>${t("lossPct")}</span>`;
   }
 
@@ -1533,7 +1536,7 @@ if (els.logout) {
       await fetch("/api/v1/logout", { method: "POST", credentials: "same-origin" });
     } catch (_) {}
     state.secret = "";
-    sessionStorage.removeItem("netshift.secret");
+    try { sessionStorage.removeItem("netshift.secret"); } catch (_) {}
     if (state.source) state.source.close();
     showLogin();
   });
@@ -1551,8 +1554,8 @@ els.loginForm.addEventListener("submit", async (ev) => {
       body: JSON.stringify({ password }),
     });
     if (!res.ok) throw new Error("auth");
-    state.secret = password;
-    sessionStorage.setItem("netshift.secret", state.secret);
+    state.secret = "";
+    try { sessionStorage.removeItem("netshift.secret"); } catch (_) {}
     hideLogin();
     startSSE();
     loadNotifications();
@@ -1692,13 +1695,25 @@ function bindBalance() {
   const warn = document.getElementById("balance-warn");
   const pop = document.getElementById("balance-popover");
   if (warn && pop) {
-    warn.addEventListener("mouseenter", () => setBalancePopover(true));
+    let openedByHover = false;
+    warn.addEventListener("mouseenter", () => {
+      openedByHover = true;
+      setBalancePopover(true);
+    });
     warn.addEventListener("focus", () => setBalancePopover(true));
     warn.addEventListener("click", (ev) => {
       ev.preventDefault();
+      // A mouse click is preceded by mouseenter, which already opened the
+      // popover. Toggling here would immediately hide it again.
+      if (openedByHover && !pop.hidden) {
+        openedByHover = false;
+        setBalancePopover(true);
+        return;
+      }
       setBalancePopover(pop.hidden);
     });
     warn.addEventListener("mouseleave", () => {
+      openedByHover = false;
       if (document.activeElement !== warn) setBalancePopover(false);
     });
     document.addEventListener("click", (ev) => {

@@ -231,6 +231,13 @@ func TestSaveNotificationsPreservesOtherKeys(t *testing.T) {
 	if !loaded.Notifications.MasterEnabled() || loaded.Notifications.Discord.WebhookURL != "https://discord.example/hook" {
 		t.Fatalf("notifications not saved: %+v", loaded.Notifications)
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o007 != 0 {
+		t.Fatalf("saved config must not be world-readable: %o", info.Mode().Perm())
+	}
 }
 
 func TestLoadAutoDHCPFalseAndBackupAuto(t *testing.T) {

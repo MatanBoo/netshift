@@ -102,6 +102,14 @@ async function setLanguage(lang, persist) {
   state.lang = next;
   if (persist) {
     try { localStorage.setItem("netshift.lang", state.lang); } catch (_) {}
+    try {
+      await fetch("/api/v1/web-lang", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: state.lang }),
+      });
+    } catch (_) {}
   }
   applyLanguage();
   closeLangMenu();

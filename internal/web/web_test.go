@@ -410,6 +410,93 @@ func TestAuthMiddleware(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("query token sse status=%d", resp.StatusCode)
 	}
+
+	loginBody := bytes.NewReader([]byte(`{"password":"secret"}`))
+	resp, err = http.Post(srv.URL+"/api/v1/login", "application/json", loginBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "netshift_session" {
+			session = c
+		}
+	}
+	resp.Body.Close()
+	if session == nil || session.Value == "" || session.Value == "secret" || session.Value == "tok_abc" {
+		t.Fatalf("login must issue an opaque session cookie, got %+v", session)
+	}
+	if !session.HttpOnly || session.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("session cookie flags=%+v", session)
+	}
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/api/v1/status", nil)
+	req.AddCookie(session)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("session cookie status=%d", resp.StatusCode)
+	}
+}
+
+func TestEmbeddedUIEscapesDynamicStrings(t *testing.T) {
+	js, err := assets.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(js)
+	for _, needle := range []string{
+		`value="${escapeHtml(name)}"`,
+		`${escapeHtml(role)} ${ltr(s.name)}`,
+		`sessionStorage.setItem("netshift.secret"`,
+		`access_token=`,
+		`if (openedByHover && !pop.hidden)`,
+	} {
+		has := strings.Contains(src, needle)
+		if needle == `if (openedByHover && !pop.hidden)` {
+			if !has {
+				t.Fatalf("missing load-balancing popover click guard")
+			}
+			continue
+		}
+		if strings.Contains(needle, "escapeHtml") || strings.Contains(needle, "ltr(s.name)") {
+			if !has {
+				t.Fatalf("missing XSS guard %q", needle)
+			}
+			continue
+		}
+		if has {
+			t.Fatalf("dashboard must not persist or transmit the password via %q", needle)
+		}
+	}
+}
+
+func TestMetricsRequiresAuthWhenPasswordSet(t *testing.T) {
+	ctrl := NewDemoController()
+	srv := httptest.NewServer(Handler(ctrl, config.WebConfig{Password: "secret"}))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated metrics=%d", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/metrics", nil)
+	req.SetBasicAuth("netshift", "secret")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("authenticated metrics=%d", resp.StatusCode)
+	}
 }
 
 func TestNotificationsAPIMaskingUpdateAndAuth(t *testing.T) {

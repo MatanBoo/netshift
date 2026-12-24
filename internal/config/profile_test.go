@@ -158,3 +158,24 @@ func TestStatePersistsProfileAndNetworkManager(t *testing.T) {
 		t.Fatalf("loss=%v", overlaid.Failover.PacketLossThreshold)
 	}
 }
+
+func TestApplyStateKeepsCustomThresholdsOverBuiltinProfile(t *testing.T) {
+	profile := ProfileGaming
+	st := RuntimeState{
+		Profile: &profile,
+		Thresholds: &ThresholdsState{
+			LatencyThresholdMs:  90,
+			PacketLossThreshold: 7,
+			ProbeInterval:       "1s",
+			Cooldown:            "8s",
+			RecoveryWindow:      "45s",
+		},
+	}
+	overlaid := ApplyState(Defaults(), st)
+	if overlaid.Failover.PacketLossThreshold != 7 || overlaid.Failover.LatencyThreshold.Duration() != 90*time.Millisecond {
+		t.Fatalf("custom thresholds lost: %+v profile=%s", overlaid.Failover, overlaid.Profile)
+	}
+	if overlaid.Profile != ProfileCustom {
+		t.Fatalf("profile=%s", overlaid.Profile)
+	}
+}

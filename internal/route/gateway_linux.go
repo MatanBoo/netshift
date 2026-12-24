@@ -4,6 +4,7 @@ package route
 
 import (
 	"net"
+	"strings"
 
 	"github.com/vishvananda/netlink"
 )
@@ -35,6 +36,64 @@ func LookupDefaultGateway(linkIndex int) net.IP {
 		return nil
 	}
 	return GatewayForLink(ViewsFromNetlink(routes), linkIndex)
+}
+
+// RefreshLinkGateway records gw and rewrites this link's default nexthop when
+// DHCP renews onto a different router address. Unicast defaults keep their
+// metric; ECMP members update the matching multipath hop.
+func RefreshLinkGateway(iface string, gw net.IP) error {
+	iface = strings.TrimSpace(iface)
+	v4 := ipv4Gateway(gw)
+	if iface == "" || v4 == nil {
+		return nil
+	}
+	RememberGateway(iface, v4)
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		return nil
+	}
+	idx := link.Attrs().Index
+	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if !isDefault(r) {
+			continue
+		}
+		if len(r.MultiPath) > 0 {
+			changed := false
+			next := r
+			next.MultiPath = make([]*netlink.NexthopInfo, 0, len(r.MultiPath))
+			for _, nh := range r.MultiPath {
+				if nh == nil {
+					continue
+				}
+				cp := *nh
+				if cp.LinkIndex == idx && !gwEqual(cp.Gw, v4) {
+					cp.Gw = append(net.IP(nil), v4...)
+					changed = true
+				}
+				next.MultiPath = append(next.MultiPath, &cp)
+			}
+			if !changed {
+				continue
+			}
+			if err := netlink.RouteReplace(&next); err != nil {
+				return err
+			}
+			continue
+		}
+		if r.LinkIndex != idx || gwEqual(r.Gw, v4) {
+			continue
+		}
+		updated := r
+		updated.Gw = append(net.IP(nil), v4...)
+		if err := netlink.RouteReplace(&updated); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func lookupGateway(link netlink.Link) net.IP {

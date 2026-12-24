@@ -55,6 +55,11 @@ var cliValueFlags = map[string]bool{
 	"-app-token": true, "--app-token": true,
 	"-clear": true, "--clear": true,
 	"-allow-metered": true, "--allow-metered": true,
+	"-failover": true, "--failover": true,
+	"-failback": true, "--failback": true,
+	"-manual": true, "--manual": true,
+	"-link-down": true, "--link-down": true,
+	"-link-up": true, "--link-up": true,
 	"-weight": true, "--weight": true,
 	"-weights": true, "--weights": true,
 	"-overflow-mbps": true, "--overflow-mbps": true,
@@ -404,6 +409,11 @@ func cmdNotify(args []string) int {
 	userKey := fs.String("user-key", "", "Pushover user key")
 	appToken := fs.String("app-token", "", "Gotify application token")
 	clearSecret := fs.Bool("clear", false, "clear saved secrets for the selected channel")
+	failoverEv := fs.String("failover", "", "enable or disable failover notifications")
+	failbackEv := fs.String("failback", "", "enable or disable failback notifications")
+	manualEv := fs.String("manual", "", "enable or disable manual-switch notifications")
+	linkDownEv := fs.String("link-down", "", "enable or disable link-down notifications")
+	linkUpEv := fs.String("link-up", "", "enable or disable link-up notifications")
 	socket, cfgPath := clientFlags(fs)
 	mode, rest := splitNotifyArgs(args)
 	if err := fs.Parse(rest); err != nil {
@@ -437,10 +447,15 @@ func cmdNotify(args []string) int {
 			}
 		}
 		return notifyTest(sock, *asJSON, channel)
+	case "events":
+		return notifyEvents(sock, *asJSON, notifyEventFlags{
+			failover: *failoverEv, failback: *failbackEv, manual: *manualEv,
+			linkDown: *linkDownEv, linkUp: *linkUpEv,
+		})
 	}
 
 	if !isNotifyChannel(mode) {
-		fmt.Fprintln(os.Stderr, "usage: netshift notify [list|on|off|test [channel]]")
+		fmt.Fprintln(os.Stderr, "usage: netshift notify [list|on|off|test [channel]|events]")
 		fmt.Fprintln(os.Stderr, "       netshift notify <channel> [on|off|set|test]")
 		return 2
 	}
@@ -512,6 +527,74 @@ func splitNotifyArgs(args []string) (string, []string) {
 		positionals = positionals[1:]
 	}
 	return mode, append(flags, positionals...)
+}
+
+type notifyEventFlags struct {
+	failover, failback, manual, linkDown, linkUp string
+}
+
+func notifyEvents(sock string, asJSON bool, flags notifyEventFlags) int {
+	upd := notify.EventsUpdate{}
+	changed := false
+	set := func(raw string, dst **bool, name string) int {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0
+		}
+		on, ok := parseOnOff(raw)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "%s must be on or off\n", name)
+			return 2
+		}
+		*dst = &on
+		changed = true
+		return 0
+	}
+	if code := set(flags.failover, &upd.Failover, "failover"); code != 0 {
+		return code
+	}
+	if code := set(flags.failback, &upd.Failback, "failback"); code != 0 {
+		return code
+	}
+	if code := set(flags.manual, &upd.Manual, "manual"); code != 0 {
+		return code
+	}
+	if code := set(flags.linkDown, &upd.LinkDown, "link-down"); code != 0 {
+		return code
+	}
+	if code := set(flags.linkUp, &upd.LinkUp, "link-up"); code != 0 {
+		return code
+	}
+	var view notify.View
+	if changed {
+		if err := apiPOST(sock, "/v1/notifications", notify.Update{Events: &upd}, &view); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+	} else if err := apiGET(sock, "/v1/notifications", &view); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(view.Events)
+	}
+	printNotifyEvents(view)
+	return 0
+}
+
+func printNotifyEvents(view notify.View) {
+	printOnOff := func(name string, on bool) {
+		state := "off"
+		if on {
+			state = "on"
+		}
+		fmt.Printf("event %s: %s\n", name, state)
+	}
+	printOnOff("failover", view.Events.Failover)
+	printOnOff("failback", view.Events.Failback)
+	printOnOff("manual", view.Events.Manual)
+	printOnOff("link_down", view.Events.LinkDown)
+	printOnOff("link_up", view.Events.LinkUp)
 }
 
 func notifyShow(sock string, asJSON bool, channel string) int {
@@ -1490,6 +1573,7 @@ func printNotify(view notify.View) {
 		state = "on"
 	}
 	fmt.Printf("notifications are %s\n", state)
+	printNotifyEvents(view)
 	printNotifyChannel("discord", view.Discord.Enabled, view.Discord.WebhookURLSet)
 	printNotifyChannel("telegram", view.Telegram.Enabled, view.Telegram.BotTokenSet)
 	printNotifyChannel("ntfy", view.Ntfy.Enabled, view.Ntfy.Topic != "" || view.Ntfy.TokenSet)

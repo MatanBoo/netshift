@@ -116,10 +116,12 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
 
-	if !route.Drifted(d.routes, plan.Specs...) {
+	if !route.PlanDrifted(d.routes, plan) {
 		return
 	}
-	if err := d.applyRoutePlan(plan); err != nil {
+	// Re-read the live engine state before writing routes so a concurrent
+	// failover cannot be clobbered by a plan captured before the drift check.
+	if err := d.applyCurrentRoutes(); err != nil {
 		d.log.Warn("networkmanager route reconcile failed", "err", err)
 		return
 	}

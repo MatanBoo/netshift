@@ -11,29 +11,33 @@ import (
 func (NetlinkManager) ReconcilePlan(plan Plan) error {
 	hops := NormalizeHops(plan.Multipath)
 	if MultipathReady(hops) {
-		if err := installMultipath(plan.Metric, hops); err != nil {
+		installed, err := installMultipath(plan.Metric, hops)
+		if err != nil {
 			return err
 		}
-		if err := clearPoolUnicastDefaults(hops, plan.Metric); err != nil {
-			return err
-		}
-		for _, spec := range StandbySpecs(plan) {
-			if err := ensureDefault(spec); err != nil {
+		if installed {
+			if err := clearPoolUnicastDefaults(hops, plan.Metric); err != nil {
 				return err
 			}
+			for _, spec := range StandbySpecs(plan) {
+				if err := ensureDefault(spec); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
-		return nil
+		// Fewer than two nexthops resolved (USB flap, DHCP gap). Keep unicast
+		// defaults instead of deleting the healthy WAN's active-metric route.
 	}
 	// Restore per-interface unicast defaults before deleting the ECMP route so
 	// nexthop gateways remain discoverable during the transition.
 	if err := (NetlinkManager{}).Reconcile(plan.Specs...); err != nil {
 		return err
 	}
-	return deleteMultipathDefaults()
+	return deleteMultipathDefaults(plan.Metric)
 }
 
-func installMultipath(metric int, hops []Hop) error {
-	resolved := make([]Hop, 0, len(hops))
+func installMultipath(metric int, hops []Hop) (bool, error) {
 	mp := make([]*netlink.NexthopInfo, 0, len(hops))
 	for _, hop := range hops {
 		link, err := netlink.LinkByName(hop.Iface)
@@ -55,7 +59,6 @@ func installMultipath(metric int, hops []Hop) error {
 		if weight < 1 {
 			weight = 1
 		}
-		resolved = append(resolved, Hop{Iface: hop.Iface, Gateway: gw, Weight: weight})
 		mp = append(mp, &netlink.NexthopInfo{
 			LinkIndex: link.Attrs().Index,
 			Gw:        gw.To4(),
@@ -63,7 +66,7 @@ func installMultipath(metric int, hops []Hop) error {
 		})
 	}
 	if len(mp) < 2 {
-		return deleteMultipathDefaults()
+		return false, nil
 	}
 	desired := netlink.Route{
 		Dst:       defaultDst(),
@@ -72,27 +75,30 @@ func installMultipath(metric int, hops []Hop) error {
 	}
 	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
-		return fmt.Errorf("list routes for multipath: %w", err)
+		return false, fmt.Errorf("list routes for multipath: %w", err)
 	}
 	have := false
 	for _, r := range routes {
 		if !isDefault(r) || len(r.MultiPath) == 0 {
 			continue
 		}
-		if r.Priority == metric && multipathEqual(r.MultiPath, mp) {
+		if r.Priority != metric {
+			continue
+		}
+		if multipathEqual(r.MultiPath, mp) {
 			have = true
 			continue
 		}
 		if err := netlink.RouteDel(&r); err != nil {
-			return fmt.Errorf("delete stale multipath default: %w", err)
+			return false, fmt.Errorf("delete stale multipath default: %w", err)
 		}
 	}
 	if !have {
 		if err := netlink.RouteReplace(&desired); err != nil {
-			return fmt.Errorf("install multipath default metric %d: %w", metric, err)
+			return false, fmt.Errorf("install multipath default metric %d: %w", metric, err)
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func clearPoolUnicastDefaults(hops []Hop, metric int) error {
@@ -121,13 +127,16 @@ func clearPoolUnicastDefaults(hops []Hop, metric int) error {
 	return nil
 }
 
-func deleteMultipathDefaults() error {
+func deleteMultipathDefaults(metric int) error {
 	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return fmt.Errorf("list routes to clear multipath: %w", err)
 	}
 	for _, r := range routes {
 		if !isDefault(r) || len(r.MultiPath) == 0 {
+			continue
+		}
+		if metric > 0 && r.Priority != metric {
 			continue
 		}
 		if err := netlink.RouteDel(&r); err != nil {
@@ -141,15 +150,72 @@ func multipathEqual(have []*netlink.NexthopInfo, want []*netlink.NexthopInfo) bo
 	if len(have) != len(want) {
 		return false
 	}
-	for i := range want {
-		if have[i] == nil || want[i] == nil {
+	used := make([]bool, len(have))
+	for _, wantHop := range want {
+		if wantHop == nil {
 			return false
 		}
-		if have[i].LinkIndex != want[i].LinkIndex || have[i].Hops != want[i].Hops || !gwEqual(have[i].Gw, want[i].Gw) {
+		found := false
+		for i, haveHop := range have {
+			if used[i] || haveHop == nil {
+				continue
+			}
+			if haveHop.LinkIndex == wantHop.LinkIndex && haveHop.Hops == wantHop.Hops && gwEqual(haveHop.Gw, wantHop.Gw) {
+				used[i] = true
+				found = true
+				break
+			}
+		}
+		if !found {
 			return false
 		}
 	}
 	return true
+}
+
+// ObserveMultipath returns the live IPv4 ECMP default route managed at any metric.
+func (NetlinkManager) ObserveMultipath() (int, []Hop) {
+	return observeMultipath(0)
+}
+
+// ObserveMultipathAt returns the live IPv4 ECMP default at metric.
+func (NetlinkManager) ObserveMultipathAt(metric int) []Hop {
+	_, hops := observeMultipath(metric)
+	return hops
+}
+
+func observeMultipath(metric int) (int, []Hop) {
+	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	if err != nil {
+		return 0, nil
+	}
+	for _, r := range routes {
+		if !isDefault(r) || len(r.MultiPath) == 0 {
+			continue
+		}
+		if metric > 0 && r.Priority != metric {
+			continue
+		}
+		hops := make([]Hop, 0, len(r.MultiPath))
+		for _, nh := range r.MultiPath {
+			if nh == nil {
+				continue
+			}
+			link, err := netlink.LinkByIndex(nh.LinkIndex)
+			if err != nil || link.Attrs() == nil {
+				continue
+			}
+			weight := nh.Hops + 1
+			if weight < 1 {
+				weight = 1
+			}
+			hops = append(hops, Hop{Iface: link.Attrs().Name, Gateway: nh.Gw, Weight: weight})
+		}
+		if len(hops) > 0 {
+			return r.Priority, hops
+		}
+	}
+	return 0, nil
 }
 
 // BuildMultipathNexthops converts hops into netlink nexthop records. Tests use
