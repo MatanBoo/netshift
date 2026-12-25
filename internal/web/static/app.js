@@ -1650,7 +1650,7 @@ function vpnBadge(vpn) {
   return ifaces.map((iface) => {
     const path = iface.path === "full-tunnel" ? t("vpnFullTunnel") : t("vpnOverlay");
     const prot = vpn.pause_ecmp && iface.path === "full-tunnel" ? " · " + t("vpnProtected") : "";
-    return iface.name + " (" + path + prot + ")";
+    return String(iface.name || "") + " (" + path + prot + ")";
   }).join(", ");
 }
 

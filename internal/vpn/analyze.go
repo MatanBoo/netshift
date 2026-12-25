@@ -57,7 +57,7 @@ func Analyze(links []LinkInfo, routes []RouteInfo, rules []RuleInfo) Snapshot {
 		}
 		if IsMainTable(rt.Table) && isHostDst(dst, rt.Prefix) && !isVPN && iface != "" {
 			dest := hostIP(dst, rt.Dst)
-			if dest != "" {
+			if dest != "" && !UnsafeHostDest(net.ParseIP(dest), Scope{}) {
 				endpoints = append(endpoints, EndpointRoute{
 					Dest:    dest,
 					Iface:   iface,
@@ -149,7 +149,7 @@ func parseDst(rt RouteInfo) *net.IPNet {
 
 func isDefaultDst(dst *net.IPNet) bool {
 	if dst == nil {
-		return true
+		return false
 	}
 	ones, bits := dst.Mask.Size()
 	return bits == 32 && ones == 0

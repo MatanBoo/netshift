@@ -217,5 +217,5 @@ func WriteStarter(path string, primary, backup DetectedLink) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s already exists (refusing to overwrite)", path)
 	}
-	return os.WriteFile(path, []byte(content), 0o644)
+	return os.WriteFile(path, []byte(content), 0o600)
 }

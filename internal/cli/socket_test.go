@@ -295,6 +295,12 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	if ctrl.status.VPN.Mode != "protect" {
 		t.Fatalf("vpn=%+v", ctrl.status.VPN)
 	}
+	if code := Run([]string{"vpn", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("vpn status --json exit %d", code)
+	}
+	if code := Run([]string{"vpn", "mode", "bogus", "--socket", sock}); code != 2 {
+		t.Fatalf("invalid vpn mode exit %d", code)
+	}
 
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {
 		t.Fatalf("nm mode exit %d", code)

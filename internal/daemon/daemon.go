@@ -506,6 +506,8 @@ func (d *Daemon) evaluate(now time.Time) {
 		d.failoverTotal++
 		d.mu.Unlock()
 		d.roamVPNEndpoints(decision.From, decision.To)
+	} else {
+		d.syncVPNEndpoints(active)
 	}
 	if err := d.applyCurrentRoutes(); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
@@ -805,6 +807,8 @@ func (d *Daemon) Switch(target string) error {
 		d.failoverTotal++
 		d.mu.Unlock()
 		d.roamVPNEndpoints(decision.From, decision.To)
+	} else {
+		d.syncVPNEndpoints(active)
 	}
 	d.escalateSlowProbes()
 	return d.applyRoutesAll(active, snaps)
@@ -829,6 +833,8 @@ func (d *Daemon) Auto() error {
 		d.failoverTotal++
 		d.mu.Unlock()
 		d.roamVPNEndpoints(decision.From, decision.To)
+	} else {
+		d.syncVPNEndpoints(active)
 	}
 	d.escalateSlowProbes()
 	return d.applyRoutesAll(active, snaps)

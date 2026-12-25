@@ -20,7 +20,13 @@ import (
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/MatanBoo/netshift/internal/tether"
+	"github.com/MatanBoo/netshift/internal/vpn"
 )
+
+func isolateVPN(d *Daemon) {
+	d.SetVPNScanner(vpn.EmptyScanner{})
+	d.SetVPNTable(&vpn.MemoryTable{})
+}
 
 type fakeChecker struct {
 	mu    sync.Mutex
@@ -116,6 +122,7 @@ func TestDaemonFailoverAndManualOverride(t *testing.T) {
 	routes := &route.Memory{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, prober, routes)
+	isolateVPN(d)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -190,6 +197,7 @@ func TestDaemonAutoDHCPToggleAndReadOnlyPersist(t *testing.T) {
 	prober := &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 20 * time.Millisecond}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, prober, &route.Memory{})
+	isolateVPN(d)
 	d.SetMaintainer(&dhcp.Maintainer{})
 
 	dir := t.TempDir()
@@ -234,6 +242,7 @@ func TestDaemonDetectsUSBBackupName(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, &fakeProber{success: map[string]bool{"eth0": true, "enxda0c7573d807": true}, latency: 15 * time.Millisecond}, &route.Memory{})
+	isolateVPN(d)
 	d.SetDetector(tether.Detector{SysRoot: root})
 	d.SetMaintainer(&dhcp.Maintainer{})
 	d.maintainBackup()
@@ -262,6 +271,7 @@ func TestDaemonRuntimeStateSurvivesRestart(t *testing.T) {
 		"usb0": upLink("192.168.42.2", "192.168.42.129"),
 	}}
 	d := New(cfg, log, checker, &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 20 * time.Millisecond}, &route.Memory{})
+	isolateVPN(d)
 	d.SetMaintainer(&dhcp.Maintainer{})
 
 	if err := d.SetAutoDHCP(false); err != nil {
@@ -339,6 +349,7 @@ func TestEcoStandbySlowProbeAndFastEscalation(t *testing.T) {
 	prober := &countingProber{fakeProber: fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 12 * time.Millisecond}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, prober, &route.Memory{})
+	isolateVPN(d)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -416,6 +427,7 @@ func TestEcoStandbyHighLatencyEscalates(t *testing.T) {
 	prober := &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 12 * time.Millisecond}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, prober, &route.Memory{})
+	isolateVPN(d)
 
 	ctx := context.Background()
 	for i := 0; i < 4; i++ {
@@ -446,6 +458,7 @@ func TestCellularSaverDefaultsToBackupAndHonorsSelection(t *testing.T) {
 	prober := &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}, latency: 12 * time.Millisecond}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, prober, &route.Memory{})
+	isolateVPN(d)
 
 	ctx := context.Background()
 	for i := 0; i < 4; i++ {

@@ -361,6 +361,17 @@ func TestAuthMiddleware(t *testing.T) {
 		t.Fatalf("unauthenticated vpn=%d", resp.StatusCode)
 	}
 
+	reqVPNPost, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/vpn", bytes.NewReader([]byte(`{"mode":"protect"}`)))
+	reqVPNPost.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqVPNPost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated vpn POST=%d", resp.StatusCode)
+	}
+
 	reqDHCP, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auto-dhcp", bytes.NewReader([]byte(`{"enabled":false}`)))
 	reqDHCP.Header.Set("Content-Type", "application/json")
 	resp, err = http.DefaultClient.Do(reqDHCP)

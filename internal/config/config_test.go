@@ -482,4 +482,28 @@ func TestWriteStarterRefusesOverwrite(t *testing.T) {
 	if err := WriteStarter(path, DetectedLink{Name: "eth0"}, DetectedLink{Name: "usb0"}); err == nil {
 		t.Fatal("expected overwrite refusal")
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("starter config permissions=%o", info.Mode().Perm())
+	}
+}
+
+func TestLoadVPNModeFromConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0", Gateway: "192.168.1.1"}, DetectedLink{Name: "usb0", Gateway: "192.168.42.129"})
+	content = strings.Replace(content, "vpn:\n  mode: auto", "vpn:\n  mode: protect", 1)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.VPN.Mode != "protect" {
+		t.Fatalf("vpn.mode=%s", cfg.VPN.Mode)
+	}
 }

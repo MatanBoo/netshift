@@ -141,12 +141,6 @@ func (d *Daemon) evaluateLoadBalanceLocked(now time.Time, snaps []failover.Snaps
 	return dec
 }
 
-func (d *Daemon) buildRoutePlan(active string, snaps []failover.Snapshot) route.Plan {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.buildRoutePlanLocked(active, snaps)
-}
-
 func (d *Daemon) buildRoutePlanLocked(active string, snaps []failover.Snapshot) route.Plan {
 	specs := routeSpecs(active, snaps, d.cfg.ChainNames(), d.cfg.Routing.ActiveMetric, d.cfg.Routing.StandbyMetric)
 	plan := route.Plan{Specs: specs, Metric: d.cfg.Routing.ActiveMetric}

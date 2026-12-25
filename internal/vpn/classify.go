@@ -6,8 +6,8 @@ import (
 )
 
 var vpnNamePrefixes = []string{
-	"wg", "tun", "tap", "tailscale", "ts", "nordlynx", "proton", "pvpn",
-	"mullvad", "zt", "ppp", "ipsec", "xfrm", "utun",
+	"wg", "tun", "tap", "tailscale", "nordlynx", "proton", "pvpn",
+	"mullvad", "zt", "ipsec", "xfrm", "utun",
 }
 
 var vpnExactNames = map[string]struct{}{
@@ -38,6 +38,9 @@ func IsVPNInterface(name, linkType, driver string) bool {
 	if _, ok := vpnExactNames[n]; ok {
 		return true
 	}
+	if isTSInterface(n) {
+		return true
+	}
 	for _, p := range vpnNamePrefixes {
 		if strings.HasPrefix(n, p) {
 			return true
@@ -61,7 +64,7 @@ func Kind(name, linkType, driver string) string {
 	t := strings.ToLower(strings.TrimSpace(linkType))
 	d := strings.ToLower(strings.TrimSpace(driver))
 	switch {
-	case strings.HasPrefix(n, "tailscale") || strings.HasPrefix(n, "ts") || t == "wireguard" && strings.Contains(n, "tailscale"):
+	case strings.HasPrefix(n, "tailscale") || isTSInterface(n) || t == "wireguard" && strings.Contains(n, "tailscale"):
 		return KindTailscale
 	case strings.HasPrefix(n, "wg") || n == "nordlynx" || n == "wg-mullvad" || strings.HasPrefix(n, "mullvad") || t == "wireguard" || d == "wireguard":
 		return KindWireGuard
@@ -76,12 +79,29 @@ func Kind(name, linkType, driver string) string {
 // unless routing actually sends default traffic through them.
 func IsMeshInterface(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
+	if isTSInterface(n) {
+		return true
+	}
 	for _, p := range meshNamePrefixes {
+		if p == "ts" {
+			continue
+		}
 		if strings.HasPrefix(n, p) {
 			return true
 		}
 	}
 	return false
+}
+
+func isTSInterface(name string) bool {
+	if name == "ts" {
+		return true
+	}
+	if !strings.HasPrefix(name, "ts") || len(name) < 3 {
+		return false
+	}
+	c := name[2]
+	return c >= '0' && c <= '9'
 }
 
 // IsMainTable reports whether table is the kernel main table.

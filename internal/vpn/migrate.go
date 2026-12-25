@@ -14,6 +14,12 @@ type HostRoute struct {
 	Table   int
 }
 
+// Scope is the local address space that endpoint migration must never touch.
+type Scope struct {
+	Local []net.IP
+	Nets  []*net.IPNet
+}
+
 // Table lists and rewrites main-table host routes. Tests inject MemoryTable.
 type Table interface {
 	ListHostRoutes() ([]HostRoute, error)
@@ -39,22 +45,57 @@ func (m *MemoryTable) ReplaceHostRoute(next HostRoute) error {
 	if m.Err != nil {
 		return m.Err
 	}
-	for i, rt := range m.Routes {
-		if rt.Dest != nil && next.Dest != nil && rt.Dest.Equal(next.Dest) {
-			m.Routes[i] = next
-			return nil
-		}
+	if UnsafeHostDest(next.Dest, Scope{}) {
+		return nil
 	}
-	m.Routes = append(m.Routes, next)
+	kept := m.Routes[:0]
+	replaced := false
+	for _, rt := range m.Routes {
+		if rt.Dest != nil && next.Dest != nil && rt.Dest.Equal(next.Dest) {
+			if !replaced {
+				kept = append(kept, next)
+				replaced = true
+			}
+			continue
+		}
+		kept = append(kept, rt)
+	}
+	if !replaced {
+		kept = append(kept, next)
+	}
+	m.Routes = kept
 	return nil
 }
 
-// PlanMigration returns /32 routes that currently pin a VPN endpoint via
-// fromWAN and must move to toWAN.
-func PlanMigration(mode string, snap Snapshot, fromWAN, toWAN string, routes []HostRoute, wanNames []string) []HostRoute {
-	fromWAN = strings.TrimSpace(fromWAN)
-	toWAN = strings.TrimSpace(toWAN)
-	if fromWAN == "" || toWAN == "" || fromWAN == toWAN {
+// UnsafeHostDest reports destinations that must never be rewritten as VPN
+// endpoints: loopback, unspecified, multicast, broadcast, link-local, and any
+// address that belongs to a local WAN, gateway, or connected subnet.
+func UnsafeHostDest(ip net.IP, scope Scope) bool {
+	v4 := ip.To4()
+	if v4 == nil {
+		return true
+	}
+	if v4.IsLoopback() || v4.IsUnspecified() || v4.IsMulticast() || v4.IsLinkLocalUnicast() || v4.Equal(net.IPv4bcast) {
+		return true
+	}
+	for _, local := range scope.Local {
+		if local != nil && local.To4() != nil && local.To4().Equal(v4) {
+			return true
+		}
+	}
+	for _, n := range scope.Nets {
+		if n != nil && n.Contains(v4) {
+			return true
+		}
+	}
+	return false
+}
+
+// PlanMigration returns VPN endpoint /32 routes that currently pin a tunnel
+// server via a physical WAN other than activeWAN and must follow failover.
+func PlanMigration(mode string, snap Snapshot, activeWAN string, routes []HostRoute, wanNames []string, scope Scope) []HostRoute {
+	activeWAN = strings.TrimSpace(activeWAN)
+	if activeWAN == "" {
 		return nil
 	}
 	if !ShouldMigrateEndpoints(mode, snap) {
@@ -67,7 +108,22 @@ func PlanMigration(mode string, snap Snapshot, fromWAN, toWAN string, routes []H
 			wan[name] = true
 		}
 	}
-	if len(wan) > 0 && !wan[fromWAN] {
+	if len(wan) > 0 && !wan[activeWAN] {
+		return nil
+	}
+	allowed := map[string]bool{}
+	for _, ep := range snap.Endpoints {
+		dest := strings.TrimSpace(ep.Dest)
+		if dest == "" {
+			continue
+		}
+		ip := net.ParseIP(dest)
+		if ip == nil || UnsafeHostDest(ip, scope) {
+			continue
+		}
+		allowed[ip.To4().String()] = true
+	}
+	if len(allowed) == 0 {
 		return nil
 	}
 	out := make([]HostRoute, 0)
@@ -76,22 +132,29 @@ func PlanMigration(mode string, snap Snapshot, fromWAN, toWAN string, routes []H
 		if !IsMainTable(rt.Table) {
 			continue
 		}
-		if strings.TrimSpace(rt.Iface) != fromWAN {
+		iface := strings.TrimSpace(rt.Iface)
+		if iface == "" || iface == activeWAN {
+			continue
+		}
+		if len(wan) > 0 && !wan[iface] {
 			continue
 		}
 		if rt.Dest == nil || rt.Dest.To4() == nil {
 			continue
 		}
-		if IsVPNInterface(rt.Iface, "", "") {
+		if IsVPNInterface(iface, "", "") {
+			continue
+		}
+		if UnsafeHostDest(rt.Dest, scope) {
 			continue
 		}
 		key := rt.Dest.To4().String()
-		if seen[key] {
+		if !allowed[key] || seen[key] {
 			continue
 		}
 		seen[key] = true
 		next := rt
-		next.Iface = toWAN
+		next.Iface = activeWAN
 		next.Dest = append(net.IP(nil), rt.Dest.To4()...)
 		out = append(out, next)
 	}

@@ -3,6 +3,7 @@
 package probe
 
 import (
+	"context"
 	"net"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestProbesBindToPhysicalWAN(t *testing.T) {
 		t.Fatal("TCP probes must bind to the WAN device")
 	}
 	p := NewLinuxProber(true, true, []int{443})
-	res := p.Probe(nil, "", net.ParseIP("192.168.1.10"), "1.1.1.1", 0)
+	res := p.Probe(context.Background(), "", net.ParseIP("192.168.1.10"), "1.1.1.1", 0)
 	if res.Success || res.Err == nil {
 		t.Fatal("probes must refuse an empty interface so they cannot follow a VPN default route")
 	}

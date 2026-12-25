@@ -59,7 +59,7 @@ install: build
 	install -m 0755 bin/netshift $(DESTDIR)$(BINDIR)/netshift
 	install -m 0644 packaging/netshift.service $(DESTDIR)$(UNITDIR)/netshift.service
 	if [ ! -f $(DESTDIR)$(SYSCONFDIR)/config.yaml ]; then \
-		install -m 0640 packaging/config.yaml $(DESTDIR)$(SYSCONFDIR)/config.yaml; \
+		install -m 0600 packaging/config.yaml $(DESTDIR)$(SYSCONFDIR)/config.yaml; \
 	fi
 
 uninstall:

@@ -24,6 +24,7 @@ RUN apk add --no-cache ca-certificates \
 
 COPY --from=build /out/netshift /usr/local/bin/netshift
 COPY packaging/config.yaml /etc/netshift/config.yaml
+RUN chmod 0600 /etc/netshift/config.yaml
 
 EXPOSE 8085
 VOLUME ["/etc/netshift", "/var/lib/netshift"]

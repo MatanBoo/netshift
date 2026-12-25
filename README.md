@@ -9,6 +9,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MatanBoo/netshift" alt="License: Apache-2.0"></a>
   <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/MatanBoo/netshift" alt="Go version"></a>
   <a href="https://github.com/MatanBoo/netshift/actions/workflows/ci.yml"><img src="https://github.com/MatanBoo/netshift/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://ko-fi.com/pizzaboo"><img alt="Ko-fi" src="https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white"></a>
+  <a href="https://x.com/MatanBoo1"><img alt="X (Twitter)" src="https://img.shields.io/badge/Follow-%40MatanBoo1-000000?logo=x&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -139,7 +141,7 @@ sudo netshift status --json
 - **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
 - **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS failover stays off unless explicitly enabled, and a managed `resolv.conf` symlink is restored cleanly.
 - **Optional local load balancing.** `load_balance.mode` is `off` by default. `auto` keeps traffic on the primary until sustained throughput or latency-under-load, then splits with Linux ECMP. `on` always splits eligible healthy links. Cellular Saver and metered links stay excluded unless `allow_metered` is enabled.
-- **Linux VPN compatibility.** `vpn.mode` defaults to `auto`. netshift detects WireGuard, OpenVPN, Tailscale, Proton, Mullvad, NordVPN, ZeroTier, IPsec, and PPP tunnels, never treats them as WANs, never rewrites VPN split-defaults or policy tables, keeps health probes bound to the physical WAN, migrates VPN endpoint `/32` routes on failover, and pauses ECMP while a full-tunnel VPN is active. Mesh-only Tailscale does not pause load balancing.
+- **Linux VPN compatibility.** `vpn.mode` defaults to `auto`. netshift detects WireGuard, OpenVPN, Tailscale, Proton, Mullvad, NordVPN, ZeroTier, and IPsec tunnels, never treats them as WANs, never rewrites VPN split-defaults or policy tables, keeps health probes bound to the physical WAN, migrates VPN endpoint `/32` routes on failover without touching LAN, gateway, loopback, or local-subnet routes, and pauses ECMP while a full-tunnel VPN is active. Mesh-only Tailscale does not pause load balancing. Configured PPPoE `ppp*` WANs stay manageable.
 
 ## Real-World Performance & Footprint
 
@@ -525,6 +527,12 @@ make dist               # linux/amd64 and linux/arm64
 ```
 
 Cross-compiled binaries are written to `dist/`. Tagged releases also publish `.tar.gz`, `.deb`, and `.rpm` assets plus `checksums.txt`.
+
+## Support
+
+netshift is free and open source. If you enjoy using it and want to support development, you can buy me a coffee on [Ko-fi](https://ko-fi.com/pizzaboo).
+
+Follow the project's news and updates on X: [@MatanBoo1](https://x.com/MatanBoo1).
 
 ## License
 

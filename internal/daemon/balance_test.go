@@ -215,12 +215,6 @@ func (c *routeTableChecker) setRoutes(routes []route.DefaultRouteView) {
 	c.routes = append([]route.DefaultRouteView(nil), routes...)
 }
 
-func (c *routeTableChecker) setLink(iface string, st probe.LinkStatus) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.links[iface] = st
-}
-
 func multipathBalanceDaemon(t *testing.T) (*Daemon, *route.Memory, *routeTableChecker) {
 	t.Helper()
 	cfg := config.Defaults()
@@ -248,6 +242,7 @@ func multipathBalanceDaemon(t *testing.T) (*Daemon, *route.Memory, *routeTableCh
 	mem := &route.Memory{}
 	d := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), checker, &fakeProber{success: map[string]bool{"wlxe848b8938a9b": true, "usb0": true}, latency: 18 * time.Millisecond}, mem)
 	d.SetNMDetect(func() bool { return false })
+	isolateVPN(d)
 	return d, mem, checker
 }
 

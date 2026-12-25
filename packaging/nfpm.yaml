@@ -45,8 +45,8 @@ contents:
     dst: /etc/netshift/config.yaml
     type: config|noreplace
     file_info:
-      mode: 0640
-      owner: root
+      mode: 0600
+      owner: netshift
       group: netshift
 
   - src: ./LICENSE

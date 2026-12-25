@@ -98,7 +98,45 @@ func (d *Daemon) vpnStatusLocked() api.VPNStatus {
 	return st
 }
 
-func (d *Daemon) roamVPNEndpoints(from, to string) {
+func (d *Daemon) vpnScopeLocked() vpn.Scope {
+	scope := vpn.Scope{}
+	for _, iface := range d.ifaces {
+		if iface == nil {
+			continue
+		}
+		if addr := iface.link.Address.To4(); addr != nil {
+			scope.Local = append(scope.Local, append(net.IP(nil), addr...))
+			scope.Nets = append(scope.Nets, connectedNet(addr, iface.link.Mask))
+		}
+		if gw := iface.link.Gateway.To4(); gw != nil {
+			scope.Local = append(scope.Local, append(net.IP(nil), gw...))
+		}
+		if gw := iface.lastGW.To4(); gw != nil {
+			scope.Local = append(scope.Local, append(net.IP(nil), gw...))
+		}
+	}
+	return scope
+}
+
+func connectedNet(addr net.IP, mask net.IPMask) *net.IPNet {
+	v4 := addr.To4()
+	if v4 == nil {
+		return nil
+	}
+	if mask != nil {
+		if ones, bits := mask.Size(); bits == 32 && ones > 0 {
+			return &net.IPNet{IP: v4.Mask(mask), Mask: mask}
+		}
+	}
+	fallback := net.CIDRMask(24, 32)
+	return &net.IPNet{IP: v4.Mask(fallback), Mask: fallback}
+}
+
+func (d *Daemon) roamVPNEndpoints(_, to string) {
+	d.syncVPNEndpoints(to)
+}
+
+func (d *Daemon) syncVPNEndpoints(active string) {
 	d.mu.Lock()
 	mode := d.vpnModeLocked()
 	snap := d.refreshVPNLocked()
@@ -106,8 +144,9 @@ func (d *Daemon) roamVPNEndpoints(from, to string) {
 	if table == nil {
 		table = defaultVPNTable()
 	}
-	gw := d.gatewayForLocked(to)
+	gw := d.gatewayForLocked(active)
 	wans := d.cfg.ChainNames()
+	scope := d.vpnScopeLocked()
 	d.mu.Unlock()
 
 	if !vpn.ShouldMigrateEndpoints(mode, snap) {
@@ -118,19 +157,19 @@ func (d *Daemon) roamVPNEndpoints(from, to string) {
 		d.log.Debug("vpn endpoint scan failed", "err", err)
 		return
 	}
-	planned := vpn.PlanMigration(mode, snap, from, to, routes, wans)
+	planned := vpn.PlanMigration(mode, snap, active, routes, wans, scope)
 	if len(planned) == 0 {
 		return
 	}
 	migrated, err := vpn.ApplyMigration(table, planned, gw)
 	if err != nil {
-		d.log.Warn("vpn endpoint route migrate failed", "from", from, "to", to, "err", err)
+		d.log.Warn("vpn endpoint route migrate failed", "to", active, "err", err)
 		return
 	}
 	d.mu.Lock()
 	d.vpnMigrated = migrated
 	d.mu.Unlock()
-	d.log.Info("migrated VPN endpoint routes", "from", from, "to", to, "count", len(migrated))
+	d.log.Info("migrated VPN endpoint routes", "to", active, "count", len(migrated))
 }
 
 func (d *Daemon) gatewayForLocked(name string) net.IP {
@@ -175,5 +214,6 @@ func (d *Daemon) SetVPNMode(mode string) error {
 	if err := d.applyRoutePlan(plan); err != nil {
 		d.log.Warn("route reconcile failed after vpn mode update", "err", err)
 	}
+	d.syncVPNEndpoints(active)
 	return d.persistRuntimeState()
 }

@@ -15,6 +15,7 @@ type LinkStatus struct {
 	Exists  bool
 	LinkUp  bool
 	Address net.IP
+	Mask    net.IPMask
 	Gateway net.IP
 	HasIP   bool
 	HasGW   bool
