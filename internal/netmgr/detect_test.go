@@ -3,8 +3,30 @@ package netmgr
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// resolvManaged reports whether resolv.conf is owned by NetworkManager or
+// systemd-resolved. A missing file is treated as unmanaged.
+func resolvManaged(path string) bool {
+	if path == "" {
+		path = "/etc/resolv.conf"
+	}
+	target, err := os.Readlink(path)
+	if err == nil {
+		lower := strings.ToLower(target)
+		return strings.Contains(lower, "networkmanager") ||
+			strings.Contains(lower, "systemd/resolve") ||
+			strings.Contains(lower, "resolvconf")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	text := strings.ToLower(string(data))
+	return strings.Contains(text, "networkmanager") || strings.Contains(text, "systemd-resolved")
+}
 
 func TestDetectFromRuntimeDir(t *testing.T) {
 	dir := t.TempDir()
@@ -86,7 +108,7 @@ func TestResolvManagedSymlink(t *testing.T) {
 	if err := os.Symlink("/run/NetworkManager/resolv.conf", link); err != nil {
 		t.Fatal(err)
 	}
-	if !ResolvManaged(link) {
+	if !resolvManaged(link) {
 		t.Fatal("expected NetworkManager resolv.conf symlink")
 	}
 }

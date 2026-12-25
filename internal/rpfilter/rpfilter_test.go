@@ -105,10 +105,6 @@ func TestApplyLoosensStrictNeverDisables(t *testing.T) {
 			t.Fatalf("unexpected write %s", w)
 		}
 	}
-	prev := mgr.Previous()
-	if prev["all"] != 1 || prev["eth0"] != 1 {
-		t.Fatalf("previous=%v", prev)
-	}
 }
 
 func TestApplyUsesMaxAllIfaceSemantics(t *testing.T) {

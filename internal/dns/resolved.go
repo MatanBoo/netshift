@@ -24,24 +24,40 @@ func (m *Manager) syncResolvedLocked(req SyncRequest) error {
 		if _, err := m.host.Run("resolvectl", "default-route", iface, want); err != nil {
 			return err
 		}
+		m.appliedWANs[iface] = true
 	}
 
-	servers := m.resolvedServersLocked(active)
-	needFallback := len(servers) == 0 || !m.probeAnyLocked(active, servers)
-	if needFallback {
-		fallback := cleanServers(req.FallbackServers)
-		if len(fallback) == 0 {
-			fallback = []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"}
+	if m.fallbackIfaces[active] {
+		original := m.originalDNS[active]
+		if len(original) > 0 && m.probeAnyLocked(active, original) {
+			args := append([]string{"dns", active}, original...)
+			if _, err := m.host.Run("resolvectl", args...); err != nil {
+				return err
+			}
+			delete(m.fallbackIfaces, active)
 		}
-		args := append([]string{"dns", active}, fallback...)
-		if _, err := m.host.Run("resolvectl", args...); err != nil {
-			return err
-		}
-		m.appliedWANs[active] = true
-		m.fallbackOn = true
 	} else {
-		m.fallbackOn = false
+		servers := m.resolvedServersLocked(active)
+		needFallback := len(servers) == 0 || !m.probeAnyLocked(active, servers)
+		if needFallback {
+			if !m.originalDNSSaved[active] {
+				m.originalDNS[active] = append([]string(nil), servers...)
+				m.originalDNSSaved[active] = true
+			}
+			fallback := cleanServers(req.FallbackServers)
+			if len(fallback) == 0 {
+				fallback = []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"}
+			}
+			args := append([]string{"dns", active}, fallback...)
+			if _, err := m.host.Run("resolvectl", args...); err != nil {
+				return err
+			}
+			m.appliedWANs[active] = true
+			m.fallbackIfaces[active] = true
+		}
 	}
+
+	m.fallbackOn = len(m.fallbackIfaces) > 0
 
 	if _, err := m.host.Run("resolvectl", "flush-caches"); err != nil {
 		return err

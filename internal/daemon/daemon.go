@@ -61,22 +61,25 @@ type Daemon struct {
 	notify    *notify.Manager
 	cfgPath   string
 
-	autoDHCP         bool
-	ecoStandby       bool
-	configuredBackup string
-	detector         tether.Detector
-	maintainer       *dhcp.Maintainer
-	primaryWake      chan struct{}
-	backupWake       chan struct{}
-	wakes            map[string]chan struct{}
-	slowWait         map[string]bool
-	dnsMgr           *dns.Manager
-	dnsStatus        api.DNSStatus
-	dnsMu            sync.Mutex
-	speed            *speedtest.Runner
-	failoverTotal    uint64
-	lastHook         *history.HookRecord
-	degradedSeen     map[string]bool
+	autoDHCP          bool
+	ecoStandby        bool
+	configuredBackup  string
+	detector          tether.Detector
+	maintainer        *dhcp.Maintainer
+	primaryWake       chan struct{}
+	backupWake        chan struct{}
+	wakes             map[string]chan struct{}
+	slowWait          map[string]bool
+	dnsMgr            *dns.Manager
+	dnsStatus         api.DNSStatus
+	dnsMu             sync.Mutex
+	dnsGen            uint64
+	dnsStopping       bool
+	dnsAsyncStartHook func()
+	speed             *speedtest.Runner
+	failoverTotal     uint64
+	lastHook          *history.HookRecord
+	degradedSeen      map[string]bool
 
 	usage            *usage.Tracker
 	usageReader      usage.Reader
@@ -108,6 +111,8 @@ type Daemon struct {
 	ctMgr           *conntrack.Manager
 	lastWANIP       map[string]string
 	v6Mgr           *ipv6.Manager
+	ipv6Mu          sync.Mutex
+	ipv6Stopping    bool
 	rpMgr           *rpfilter.Manager
 }
 

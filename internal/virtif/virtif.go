@@ -103,12 +103,3 @@ func HostIfaces() ([]Iface, error) {
 	}
 	return out, nil
 }
-
-// DetectActiveBridges lists currently up container/VM bridges on the host.
-func DetectActiveBridges() []string {
-	ifaces, err := HostIfaces()
-	if err != nil {
-		return []string{}
-	}
-	return ListActiveBridges(ifaces)
-}
