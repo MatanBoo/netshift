@@ -151,6 +151,67 @@ func TestVPNEndpointMigrationOnSwitch(t *testing.T) {
 	}
 }
 
+func TestVPNEndpointMigrationSkipsLANAndSurvivesRestartSync(t *testing.T) {
+	d, routes := harmonyDaemon(t)
+	table := &vpn.MemoryTable{Routes: []vpn.HostRoute{
+		{Dest: net.ParseIP("203.0.113.9"), Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Table: 254},
+		{Dest: net.ParseIP("192.168.1.50"), Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Table: 254},
+		{Dest: net.ParseIP("192.168.1.1"), Iface: "eth0", Table: 254},
+		{Dest: net.ParseIP("127.0.0.1"), Iface: "eth0", Table: 254},
+	}}
+	d.SetVPNTable(table)
+	d.SetVPNScanner(vpn.StaticScanner{Snap: vpn.Analyze(
+		[]vpn.LinkInfo{{Name: "wg0", Type: "wireguard", Up: true}, {Name: "eth0", Up: true}, {Name: "usb0", Up: true}},
+		[]vpn.RouteInfo{
+			{Table: 254, Dst: "0.0.0.0/1", Iface: "wg0", Prefix: 1},
+			{Table: 254, Dst: "128.0.0.0/1", Iface: "wg0", Prefix: 1},
+			{Table: 254, Dst: "203.0.113.9/32", Iface: "eth0", Prefix: 32, Gateway: "192.168.1.1"},
+			{Table: 254, Dst: "192.168.1.50/32", Iface: "eth0", Prefix: 32},
+		},
+		nil,
+	)})
+	d.mu.Lock()
+	d.primary.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.1.1"), Address: parseIP("192.168.1.10"), Mask: net.CIDRMask(24, 32)}
+	d.backup.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.42.1"), Address: parseIP("192.168.42.10"), Mask: net.CIDRMask(24, 32)}
+	d.mu.Unlock()
+	if err := d.Switch("usb0"); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, rt := range table.Routes {
+		got[rt.Dest.String()] = rt.Iface
+	}
+	if got["203.0.113.9"] != "usb0" {
+		t.Fatalf("vpn endpoint not migrated: %+v", table.Routes)
+	}
+	if got["192.168.1.50"] != "eth0" || got["192.168.1.1"] != "eth0" || got["127.0.0.1"] != "eth0" {
+		t.Fatalf("local routes were rewritten: %+v", table.Routes)
+	}
+
+	restarted := New(testConfigWithState(d.cfg.StateFile), d.log, d.checker, d.prober, routes)
+	isolateVPN(restarted)
+	restarted.SetVPNTable(table)
+	restarted.SetVPNScanner(vpn.StaticScanner{Snap: vpn.Analyze(
+		[]vpn.LinkInfo{{Name: "wg0", Type: "wireguard", Up: true}, {Name: "eth0", Up: true}, {Name: "usb0", Up: true}},
+		[]vpn.RouteInfo{
+			{Table: 254, Dst: "0.0.0.0/1", Iface: "wg0", Prefix: 1},
+			{Table: 254, Dst: "128.0.0.0/1", Iface: "wg0", Prefix: 1},
+			{Table: 254, Dst: "203.0.113.9/32", Iface: "usb0", Prefix: 32, Gateway: "192.168.42.1"},
+		},
+		nil,
+	)})
+	restarted.mu.Lock()
+	restarted.primary.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.1.1"), Address: parseIP("192.168.1.10"), Mask: net.CIDRMask(24, 32)}
+	restarted.backup.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.42.1"), Address: parseIP("192.168.42.10"), Mask: net.CIDRMask(24, 32)}
+	restarted.mu.Unlock()
+	if err := restarted.Switch("eth0"); err != nil {
+		t.Fatal(err)
+	}
+	if table.Routes[0].Iface != "eth0" {
+		t.Fatalf("restart failover left stale endpoint: %+v", table.Routes)
+	}
+}
+
 func TestSetVPNModePersists(t *testing.T) {
 	d, routes := harmonyDaemon(t)
 	if err := d.SetVPNMode("protect"); err != nil {

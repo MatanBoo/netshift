@@ -155,7 +155,7 @@ ensure_user() {
 skip_iface() {
 	name=$1
 	case "$name" in
-	lo | docker* | veth* | br-* | virbr* | tun* | tap* | wg* | cni* | flannel* | kube* | dummy* | ifb* | vnet* | lxc* | podman* | tailscale* | zt* | nebula*)
+	lo | docker* | veth* | br-* | virbr* | tun* | tap* | wg* | cni* | flannel* | kube* | dummy* | ifb* | vnet* | lxc* | podman* | tailscale* | zt* | nebula* | nordlynx* | proton* | pvpn* | mullvad* | ppp* | ipsec* | xfrm* | utun*)
 		return 0
 		;;
 	esac
@@ -439,12 +439,16 @@ notifications:
     url: ""
     headers: {}
 
+# VPN coexistence: auto (default), protect, or off.
+vpn:
+  mode: auto
+
 log:
   level: info
 EOF
-	chmod 0640 "$CONF_PATH"
-	if getent group netshift >/dev/null 2>&1; then
-		chown root:netshift "$CONF_PATH"
+	chmod 0600 "$CONF_PATH"
+	if getent passwd netshift >/dev/null 2>&1; then
+		chown netshift:netshift "$CONF_PATH"
 	else
 		chown root:root "$CONF_PATH"
 	fi
@@ -542,9 +546,9 @@ install_release() {
 		PRIMARY=$(awk '/^[[:space:]]*primary:/{p=1} p && /^[[:space:]]*name:/{print $2; exit}' "$CONF_PATH")
 	fi
 	if [ -f "$CONF_PATH" ]; then
-		chmod 0640 "$CONF_PATH"
-		if getent group netshift >/dev/null 2>&1; then
-			chown root:netshift "$CONF_PATH"
+		chmod 0600 "$CONF_PATH"
+		if getent passwd netshift >/dev/null 2>&1; then
+			chown netshift:netshift "$CONF_PATH"
 		fi
 	fi
 

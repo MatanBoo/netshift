@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -88,18 +90,14 @@ func writeConfigDoc(path string, doc *yaml.Node) error {
 		return err
 	}
 
-	perm := os.FileMode(0o640)
+	perm := os.FileMode(0o600)
 	uid, gid := -1, -1
 	if st, err := os.Stat(path); err == nil {
 		perm = st.Mode().Perm()
-		// Drop world access so webhook secrets stay unreadable to other users,
-		// while keeping group-read so the unprivileged daemon can still load YAML.
-		perm &^= 0o007
-		if perm&0o040 == 0 && perm&0o400 != 0 {
-			perm |= 0o040
-		}
+		// Keep webhook secrets unreadable to group and other users.
+		perm &^= 0o077
 		if perm == 0 {
-			perm = 0o640
+			perm = 0o600
 		}
 		if sys, ok := st.Sys().(*syscall.Stat_t); ok {
 			uid, gid = int(sys.Uid), int(sys.Gid)
@@ -127,6 +125,13 @@ func writeConfigDoc(path string, doc *yaml.Node) error {
 	}
 	if uid >= 0 {
 		_ = os.Chown(tmpName, uid, gid)
+	}
+	if u, err := user.Lookup("netshift"); err == nil {
+		if nuid, err := strconv.Atoi(u.Uid); err == nil {
+			if ngid, err := strconv.Atoi(u.Gid); err == nil {
+				_ = os.Chown(tmpName, nuid, ngid)
+			}
+		}
 	}
 	return os.Rename(tmpName, path)
 }

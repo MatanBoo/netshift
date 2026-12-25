@@ -39,6 +39,7 @@ func wave1Daemon(t *testing.T) (*Daemon, *fakeChecker, *fakeProber, *fakeUsage) 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := New(cfg, log, checker, prober, &route.Memory{})
 	d.SetUsageReader(reader)
+	isolateVPN(d)
 	return d, checker, prober, reader
 }
 

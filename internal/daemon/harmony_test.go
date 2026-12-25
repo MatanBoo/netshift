@@ -196,6 +196,7 @@ func harmonyDaemon(t *testing.T) (*Daemon, *route.Memory) {
 	route.ResetGatewayCache()
 	d := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, mem)
 	d.SetNMDetect(func() bool { return false })
+	isolateVPN(d)
 	return d, mem
 }
 

@@ -42,6 +42,7 @@ func (LinuxChecker) Inspect(iface, configuredGateway string) (LinkStatus, error)
 			continue
 		}
 		st.Address = a.IP.To4()
+		st.Mask = append(net.IPMask(nil), a.Mask...)
 		st.HasIP = true
 		break
 	}
@@ -90,6 +91,9 @@ func NewLinuxProber(useTCP, useICMP bool, tcpPorts []int) *LinuxProber {
 
 func (p *LinuxProber) Probe(ctx context.Context, iface string, src net.IP, target string, timeout time.Duration) TargetResult {
 	res := TargetResult{Target: target}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if src == nil || src.To4() == nil {
 		res.Err = fmt.Errorf("no IPv4 source address on %s", iface)
 		return res

@@ -233,6 +233,15 @@ func TestVPNModeEndpoint(t *testing.T) {
 	if resp.StatusCode != 200 || ctrl.status.VPN.Mode != "protect" {
 		t.Fatalf("POST vpn code=%d mode=%s", resp.StatusCode, ctrl.status.VPN.Mode)
 	}
+
+	resp, err = http.Post(srv.URL+"/v1/vpn", "application/json", bytes.NewReader([]byte(`{"mode":"on"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid vpn mode code=%d", resp.StatusCode)
+	}
 }
 
 func TestEcoStandbyRequiresAField(t *testing.T) {

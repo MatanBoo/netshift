@@ -1957,6 +1957,13 @@ func cmdVPN(args []string) int {
 }
 
 func setVPNMode(sock, mode string, asJSON bool) int {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "protect", "off":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift vpn mode <auto|protect|off>")
+		return 2
+	}
 	var st api.Status
 	if err := apiPOST(sock, "/v1/vpn", api.VPNRequest{Mode: mode}, &st); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)

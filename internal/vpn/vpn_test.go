@@ -20,7 +20,8 @@ func TestClassifyVPNInterfaces(t *testing.T) {
 		{"mullvad-wg", "wireguard", "", KindWireGuard, true},
 		{"wg-mullvad", "", "", KindWireGuard, true},
 		{"zt0", "", "", KindTunnel, true},
-		{"ppp0", "", "", KindTunnel, true},
+		{"ppp0", "", "", "", false},
+		{"ts0", "", "", KindTailscale, true},
 		{"ipsec0", "xfrm", "", KindTunnel, true},
 		{"xfrm0", "xfrm", "", KindTunnel, true},
 		{"utun3", "", "", KindTunnel, true},
@@ -155,7 +156,7 @@ func TestPlanAndApplyEndpointMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	planned := PlanMigration(ModeAuto, snap, "eth0", "usb0", live, []string{"eth0", "usb0"})
+	planned := PlanMigration(ModeAuto, snap, "usb0", live, []string{"eth0", "usb0"}, Scope{})
 	if len(planned) != 1 || planned[0].Iface != "usb0" {
 		t.Fatalf("planned=%+v", planned)
 	}
@@ -169,8 +170,59 @@ func TestPlanAndApplyEndpointMigration(t *testing.T) {
 	if table.Routes[0].Iface != "usb0" {
 		t.Fatalf("table=%+v", table.Routes)
 	}
-	if got := PlanMigration(ModeOff, snap, "eth0", "usb0", live, []string{"eth0", "usb0"}); len(got) != 0 {
+	if got := PlanMigration(ModeOff, snap, "usb0", live, []string{"eth0", "usb0"}, Scope{}); len(got) != 0 {
 		t.Fatalf("off mode must not migrate: %+v", got)
+	}
+
+	live, err = table.ListHostRoutes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := PlanMigration(ModeAuto, snap, "eth0", live, []string{"eth0", "usb0"}, Scope{})
+	if len(back) != 1 || back[0].Iface != "eth0" {
+		t.Fatalf("second failover planned=%+v", back)
+	}
+	if _, err := ApplyMigration(table, back, net.ParseIP("192.168.1.1")); err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Routes) != 1 || table.Routes[0].Iface != "eth0" {
+		t.Fatalf("stale endpoint route leaked: %+v", table.Routes)
+	}
+}
+
+func TestPlanMigrationSkipsLocalGatewayLoopbackAndLAN(t *testing.T) {
+	snap := Analyze(
+		[]LinkInfo{{Name: "wg0", Type: "wireguard", Up: true}, {Name: "eth0", Up: true}, {Name: "usb0", Up: true}},
+		[]RouteInfo{
+			{Table: 254, Dst: "0.0.0.0/1", Iface: "wg0", Prefix: 1},
+			{Table: 254, Dst: "128.0.0.0/1", Iface: "wg0", Prefix: 1},
+			{Table: 254, Dst: "203.0.113.9/32", Iface: "eth0", Prefix: 32, Gateway: "192.168.1.1"},
+			{Table: 254, Dst: "192.168.1.1/32", Iface: "eth0", Prefix: 32},
+			{Table: 254, Dst: "192.168.1.50/32", Iface: "eth0", Prefix: 32},
+			{Table: 254, Dst: "127.0.0.1/32", Iface: "eth0", Prefix: 32},
+		},
+		nil,
+	)
+	_, lan, _ := net.ParseCIDR("192.168.1.0/24")
+	scope := Scope{
+		Local: []net.IP{net.ParseIP("192.168.1.10"), net.ParseIP("192.168.1.1")},
+		Nets:  []*net.IPNet{lan},
+	}
+	routes := []HostRoute{
+		{Dest: net.ParseIP("203.0.113.9"), Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Table: 254},
+		{Dest: net.ParseIP("192.168.1.1"), Iface: "eth0", Table: 254},
+		{Dest: net.ParseIP("192.168.1.50"), Iface: "eth0", Table: 254},
+		{Dest: net.ParseIP("127.0.0.1"), Iface: "eth0", Table: 254},
+		{Dest: net.ParseIP("192.168.1.10"), Iface: "eth0", Table: 254},
+	}
+	planned := PlanMigration(ModeAuto, snap, "usb0", routes, []string{"eth0", "usb0"}, scope)
+	if len(planned) != 1 || planned[0].Dest.String() != "203.0.113.9" {
+		t.Fatalf("planned=%+v endpoints=%+v", planned, snap.Endpoints)
+	}
+	for _, ep := range snap.Endpoints {
+		if ep.Dest == "127.0.0.1" {
+			t.Fatalf("analyze listed loopback endpoint %+v", ep)
+		}
 	}
 }
 

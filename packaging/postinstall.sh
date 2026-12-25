@@ -36,7 +36,7 @@ ensure_user() {
 skip_iface() {
 	name=$1
 	case "$name" in
-	lo | docker* | veth* | br-* | virbr* | tun* | tap* | wg* | cni* | flannel* | kube* | dummy* | ifb* | vnet* | lxc* | podman* | tailscale* | zt* | nebula*)
+	lo | docker* | veth* | br-* | virbr* | tun* | tap* | wg* | cni* | flannel* | kube* | dummy* | ifb* | vnet* | lxc* | podman* | tailscale* | zt* | nebula* | nordlynx* | proton* | pvpn* | mullvad* | ppp* | ipsec* | xfrm* | utun*)
 		return 0
 		;;
 	esac
@@ -148,7 +148,10 @@ rewrite_interfaces() {
 	' "$CONF_PATH" >"$tmp"
 	cat "$tmp" >"$CONF_PATH"
 	rm -f "$tmp"
-	chmod 0640 "$CONF_PATH"
+	chmod 0600 "$CONF_PATH"
+	if getent passwd netshift >/dev/null 2>&1; then
+		chown netshift:netshift "$CONF_PATH"
+	fi
 }
 
 systemd_running() {
@@ -161,8 +164,8 @@ chown netshift:netshift "$STATE_DIR"
 chmod 0750 "$STATE_DIR"
 chmod 0755 /etc/netshift
 if [ -f "$CONF_PATH" ]; then
-	chown root:netshift "$CONF_PATH"
-	chmod 0640 "$CONF_PATH"
+	chown netshift:netshift "$CONF_PATH"
+	chmod 0600 "$CONF_PATH"
 fi
 
 if is_unedited_template; then

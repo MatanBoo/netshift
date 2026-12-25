@@ -138,6 +138,9 @@ func (LiveTable) ListHostRoutes() ([]HostRoute, error) {
 		if IsVPNInterface(rt.Iface, "", "") {
 			continue
 		}
+		if UnsafeHostDest(rt.Dest, Scope{}) {
+			continue
+		}
 		out = append(out, rt)
 	}
 	return out, nil
@@ -147,11 +150,32 @@ func (LiveTable) ReplaceHostRoute(next HostRoute) error {
 	if next.Dest == nil || next.Dest.To4() == nil || strings.TrimSpace(next.Iface) == "" {
 		return nil
 	}
+	if UnsafeHostDest(next.Dest, Scope{}) {
+		return nil
+	}
+	if IsVPNInterface(next.Iface, "", "") {
+		return nil
+	}
 	link, err := netlink.LinkByName(next.Iface)
 	if err != nil {
 		return err
 	}
 	dst := &net.IPNet{IP: next.Dest.To4(), Mask: net.CIDRMask(32, 32)}
+	existing, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	for _, r := range existing {
+		if !IsMainTable(r.Table) || r.Dst == nil || !IsHostRoute(r.Dst) {
+			continue
+		}
+		if r.Dst.IP.To4() == nil || !r.Dst.IP.To4().Equal(next.Dest.To4()) {
+			continue
+		}
+		if err := netlink.RouteDel(&r); err != nil {
+			return err
+		}
+	}
 	route := netlink.Route{
 		LinkIndex: link.Attrs().Index,
 		Dst:       dst,

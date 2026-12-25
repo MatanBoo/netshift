@@ -628,11 +628,18 @@ func handleVPN(w http.ResponseWriter, r *http.Request, ctrl Controller) {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if strings.TrimSpace(req.Mode) == "" {
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode == "" {
 			writeError(w, http.StatusBadRequest, "mode is required")
 			return
 		}
-		if err := ctrl.SetVPNMode(req.Mode); err != nil {
+		switch mode {
+		case "auto", "protect", "off":
+		default:
+			writeError(w, http.StatusBadRequest, "vpn.mode must be auto, protect, or off")
+			return
+		}
+		if err := ctrl.SetVPNMode(mode); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
