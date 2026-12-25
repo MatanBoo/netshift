@@ -89,6 +89,16 @@ func (f *fakeCtrl) SetVPNMode(mode string) error {
 	f.status.VPN.Mode = mode
 	return f.err
 }
+func (f *fakeCtrl) DNS() DNSStatus { return f.status.DNS }
+func (f *fakeCtrl) UpdateDNS(req DNSRequest) error {
+	if req.Mode != "" {
+		f.status.DNS.Mode = req.Mode
+	}
+	if req.Action == "flush" {
+		f.status.DNS.LastError = ""
+	}
+	return f.err
+}
 func (f *fakeCtrl) UpdateLoadBalance(req LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -208,6 +218,57 @@ func TestSwitchRequiresTarget(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}
+
+func TestDNSModeEndpoint(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{DNS: DNSStatus{Mode: "auto", Backend: "resolv.conf", Servers: []string{"1.1.1.1"}}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/dns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET dns=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/dns", "application/json", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.DNS.Mode != "off" {
+		t.Fatalf("POST dns code=%d mode=%s", resp.StatusCode, ctrl.status.DNS.Mode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/dns", "application/json", bytes.NewReader([]byte(`{"mode":"on"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid dns mode code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/dns", "application/json", bytes.NewReader([]byte(`{"action":"flush"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("flush dns code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/dns", "application/json", bytes.NewReader([]byte(`{"action":"wipe"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid dns action code=%d", resp.StatusCode)
 	}
 }
 

@@ -98,6 +98,7 @@ func testConfig() config.Config {
 	cfg.EcoStandby = false
 	cfg.StateFile = ""
 	cfg.Probes.StandbyProbeInterval = config.Duration(200 * time.Millisecond)
+	cfg.DNS.Mode = config.DNSModeOff
 	return cfg
 }
 

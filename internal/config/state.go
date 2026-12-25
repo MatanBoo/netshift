@@ -47,10 +47,12 @@ type LoadBalanceState struct {
 	Weights           map[string]int `json:"weights,omitempty"`
 }
 
-// DNSState is the persisted automatic DNS failover policy.
+// DNSState is the persisted DNS compatibility policy.
 type DNSState struct {
-	Enabled    bool                `json:"enabled"`
-	Interfaces map[string][]string `json:"interfaces,omitempty"`
+	Mode            string              `json:"mode,omitempty"`
+	FallbackServers []string            `json:"fallback_servers,omitempty"`
+	Enabled         *bool               `json:"enabled,omitempty"`
+	Interfaces      map[string][]string `json:"interfaces,omitempty"`
 }
 
 // UsageState is cumulative per-interface traffic since the last reset.
@@ -171,7 +173,16 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.NormalizeHooks()
 	}
 	if st.DNS != nil {
-		cfg.DNS.Enabled = st.DNS.Enabled
+		if strings.TrimSpace(st.DNS.Mode) != "" {
+			cfg.DNS.Mode = st.DNS.Mode
+		} else if st.DNS.Enabled != nil {
+			cfg.DNS.Enabled = st.DNS.Enabled
+			cfg.DNS.Mode = ""
+		}
+		if len(st.DNS.FallbackServers) > 0 {
+			cfg.DNS.FallbackServers = append([]string(nil), st.DNS.FallbackServers...)
+		}
+		cfg.NormalizeDNS()
 		if len(st.DNS.Interfaces) > 0 {
 			for i := range cfg.Interfaces.Chain {
 				if servers, ok := st.DNS.Interfaces[cfg.Interfaces.Chain[i].Name]; ok {
@@ -336,13 +347,18 @@ func hooksSnapshot(h HooksConfig) *HooksConfig {
 }
 
 func dnsSnapshot(cfg Config) *DNSState {
+	cfg.NormalizeDNS()
 	ifaces := map[string][]string{}
 	for _, iface := range cfg.Chain() {
 		if len(iface.DNS) > 0 {
 			ifaces[iface.Name] = append([]string(nil), iface.DNS...)
 		}
 	}
-	return &DNSState{Enabled: cfg.DNS.Enabled, Interfaces: ifaces}
+	return &DNSState{
+		Mode:            cfg.DNS.Mode,
+		FallbackServers: append([]string(nil), cfg.DNS.FallbackServers...),
+		Interfaces:      ifaces,
+	}
 }
 
 // SaveState writes runtime overrides atomically with 0600 permissions.

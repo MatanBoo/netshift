@@ -295,5 +295,16 @@
   "vpnProtected": "geschützt",
   "vpnSaved": "VPN-Modus gespeichert",
   "vpnAria": "VPN-Kompatibilitätsmodus",
-  "vpnProtectReason": "ECMP pausiert, solange ein Full-Tunnel-VPN aktiv ist"
+  "vpnProtectReason": "ECMP pausiert, solange ein Full-Tunnel-VPN aktiv ist",
+  "dnsCompat": "DNS-Kompatibilität",
+  "dnsCompatHelp": "Nach einem WAN-Wechsel bleiben Abfragen auf dem aktiven Uplink. Auto ändert kein VPN-DNS, lokale oder LAN-Resolver bleiben erhalten, außer die Prüfung schlägt fehl.",
+  "dnsAuto": "Auto",
+  "dnsOff": "Aus",
+  "dnsCompatAria": "DNS-Kompatibilitätsmodus",
+  "dnsFlush": "DNS leeren",
+  "dnsFlushed": "DNS-Cache geleert",
+  "dnsHealthy": "gesund",
+  "dnsUnhealthy": "gestört",
+  "dnsFallback": "Fallback aktiv",
+  "dnsBackend": "Backend"
 }

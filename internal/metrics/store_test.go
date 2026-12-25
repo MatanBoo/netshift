@@ -9,7 +9,7 @@ import (
 
 func TestAggregateAndQueryRanges(t *testing.T) {
 	st := New("")
-	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	base := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Minute)
 	for i := 0; i < 4; i++ {
 		st.Record(Sample{Time: base.Add(time.Duration(i) * 10 * time.Second), Interface: "eth0", Success: true, Latency: 20 * time.Millisecond})
 		ok := i != 1

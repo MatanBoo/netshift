@@ -3,12 +3,12 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"net"
 	"strings"
 	"time"
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/dns"
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
@@ -248,36 +248,85 @@ func hookCommand(cfg config.HooksConfig, event string) string {
 }
 
 func (d *Daemon) applyDNS(active string) {
-	d.mu.Lock()
-	enabled := d.cfg.DNS.Enabled
-	iface := d.ifaceByNameLocked(active)
-	var servers []string
-	if iface != nil {
-		servers = append([]string(nil), iface.cfg.DNS...)
-	}
-	mgr := d.dnsMgr
-	d.mu.Unlock()
-	if !enabled || mgr == nil {
-		return
-	}
-	if len(servers) == 0 {
-		servers = []string{"1.1.1.1", "9.9.9.9"}
-	}
-	if err := mgr.Apply(active, servers); err != nil {
-		d.log.Warn("dns failover failed", "iface", active, "err", err)
-	}
+	d.syncDNSAsync(active, false)
 }
 
 func (d *Daemon) restoreDNS() {
+	d.dnsMu.Lock()
+	defer d.dnsMu.Unlock()
 	d.mu.Lock()
 	mgr := d.dnsMgr
-	enabled := d.cfg.DNS.Enabled
 	d.mu.Unlock()
-	if mgr == nil || !enabled {
+	if mgr == nil {
 		return
 	}
 	if err := mgr.Restore(); err != nil {
-		d.log.Warn("dns restore failed", "err", err)
+		d.log.Debug("dns restore skipped", "err", err)
+	}
+}
+
+func (d *Daemon) syncDNSAsync(active string, wait bool) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.syncDNS(active)
+	}()
+	if wait {
+		<-done
+	}
+}
+
+func (d *Daemon) syncDNS(active string) {
+	d.dnsMu.Lock()
+	defer d.dnsMu.Unlock()
+	d.mu.Lock()
+	mgr := d.dnsMgr
+	mode := d.cfg.DNS.Mode
+	fallback := append([]string(nil), d.cfg.DNS.FallbackServers...)
+	wans := d.cfg.ChainNames()
+	var ifaceDNS []string
+	if iface := d.ifaceByNameLocked(active); iface != nil {
+		ifaceDNS = append([]string(nil), iface.cfg.DNS...)
+	}
+	if strings.TrimSpace(active) == "" {
+		active = d.engine.Active()
+	}
+	d.mu.Unlock()
+	if mgr == nil {
+		return
+	}
+	st := mgr.Sync(dns.SyncRequest{
+		Mode:            mode,
+		Active:          active,
+		WANs:            wans,
+		FallbackServers: fallback,
+		IfaceDNS:        ifaceDNS,
+	})
+	d.mu.Lock()
+	d.dnsStatus = dnsStatusFromManager(st, mode)
+	d.mu.Unlock()
+	if st.LastError != "" && mode != dns.ModeOff {
+		d.log.Debug("dns sync", "iface", active, "backend", st.Backend, "err", st.LastError)
+	}
+}
+
+func dnsStatusFromManager(st dns.Status, mode string) api.DNSStatus {
+	if mode == "" {
+		mode = st.Mode
+	}
+	servers := append([]string(nil), st.Servers...)
+	if servers == nil {
+		servers = []string{}
+	}
+	return api.DNSStatus{
+		Mode:            mode,
+		Backend:         st.Backend,
+		ActiveInterface: st.ActiveInterface,
+		Servers:         servers,
+		Healthy:         st.Healthy,
+		FallbackActive:  st.FallbackActive,
+		LastSyncAt:      st.LastSyncAt,
+		LastError:       st.LastError,
 	}
 }
 
@@ -297,9 +346,21 @@ func (d *Daemon) hooksStatusLocked() api.HooksStatus {
 }
 
 func (d *Daemon) dnsStatusLocked() api.DNSStatus {
-	st := api.DNSStatus{Enabled: d.cfg.DNS.Enabled, Interfaces: map[string][]string{}}
-	for _, iface := range d.cfg.Chain() {
-		st.Interfaces[iface.Name] = append([]string(nil), iface.DNS...)
+	st := d.dnsStatus
+	if st.Mode == "" {
+		st.Mode = d.cfg.DNS.Mode
+		if st.Mode == "" {
+			st.Mode = config.DNSModeAuto
+		}
+	}
+	if st.Backend == "" && d.dnsMgr != nil {
+		st.Backend = d.dnsMgr.Status().Backend
+	}
+	if st.Servers == nil {
+		st.Servers = []string{}
+	}
+	if st.ActiveInterface == "" {
+		st.ActiveInterface = d.engine.Active()
 	}
 	return st
 }
@@ -474,48 +535,34 @@ func (d *Daemon) TestHook(event string) (api.HookResult, error) {
 func (d *Daemon) DNS() api.DNSStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	st := api.DNSStatus{Enabled: d.cfg.DNS.Enabled, Interfaces: map[string][]string{}}
-	for _, iface := range d.cfg.Chain() {
-		st.Interfaces[iface.Name] = append([]string(nil), iface.DNS...)
-	}
-	return st
+	return d.dnsStatusLocked()
 }
 
 func (d *Daemon) UpdateDNS(req api.DNSRequest) error {
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if mode != "" && mode != config.DNSModeAuto && mode != config.DNSModeOff {
+		return fmt.Errorf("dns.mode must be auto or off")
+	}
+	if action != "" && action != "flush" {
+		return fmt.Errorf("dns.action must be flush")
+	}
 	d.mu.Lock()
-	if req.Enabled != nil {
-		d.cfg.DNS.Enabled = *req.Enabled
+	if mode != "" {
+		d.cfg.DNS.Mode = mode
+		d.cfg.NormalizeDNS()
 	}
-	if len(req.Set) > 0 {
-		for i := range d.cfg.Interfaces.Chain {
-			name := d.cfg.Interfaces.Chain[i].Name
-			if servers, ok := req.Set[name]; ok {
-				cleaned := make([]string, 0, len(servers))
-				for _, s := range servers {
-					s = strings.TrimSpace(s)
-					if s == "" {
-						continue
-					}
-					if net.ParseIP(s) == nil {
-						d.mu.Unlock()
-						return fmt.Errorf("dns server %q must be an IP address", s)
-					}
-					cleaned = append(cleaned, s)
-				}
-				d.cfg.Interfaces.Chain[i].DNS = cleaned
-			}
-		}
-		d.cfg.NormalizeInterfaces()
-		d.rebuildIfacesLocked()
-	}
-	enabled := d.cfg.DNS.Enabled
+	path := d.cfgPath
+	dnsCfg := d.cfg.DNS
 	active := d.engine.Active()
 	d.mu.Unlock()
-	if enabled {
-		d.applyDNS(active)
-	} else {
-		d.restoreDNS()
+
+	if mode != "" && path != "" {
+		if err := config.UpdateDNS(path, dnsCfg); err != nil {
+			d.log.Warn("could not persist dns.mode to config.yaml; keeping the runtime setting", "path", path, "err", err)
+		}
 	}
+	d.syncDNS(active)
 	return d.persistRuntimeState()
 }
 

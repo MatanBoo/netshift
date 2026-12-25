@@ -295,5 +295,16 @@
   "vpnProtected": "protected",
   "vpnSaved": "VPN mode saved",
   "vpnAria": "VPN compatibility mode",
-  "vpnProtectReason": "ECMP paused while a full-tunnel VPN is active"
+  "vpnProtectReason": "ECMP paused while a full-tunnel VPN is active",
+  "dnsCompat": "DNS Compatibility",
+  "dnsCompatHelp": "After a WAN switch, keep lookups on the active uplink. Auto never touches VPN DNS, and local or LAN resolvers stay in place unless they fail a probe.",
+  "dnsAuto": "Auto",
+  "dnsOff": "Off",
+  "dnsCompatAria": "DNS compatibility mode",
+  "dnsFlush": "Flush DNS",
+  "dnsFlushed": "DNS cache flushed",
+  "dnsHealthy": "healthy",
+  "dnsUnhealthy": "unhealthy",
+  "dnsFallback": "fallback active",
+  "dnsBackend": "backend"
 }

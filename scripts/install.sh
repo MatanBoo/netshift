@@ -443,6 +443,14 @@ notifications:
 vpn:
   mode: auto
 
+# Linux DNS failover compatibility: auto (default) or off.
+dns:
+  mode: auto
+  fallback_servers:
+    - 1.1.1.1
+    - 8.8.8.8
+    - 9.9.9.9
+
 log:
   level: info
 EOF

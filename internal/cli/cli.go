@@ -121,7 +121,7 @@ Usage:
   netshift interfaces [--json] [--socket path] [--config path]
   netshift interfaces reorder <iface1,iface2,...> [--json] [--socket path] [--config path]
   netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]
-  netshift dns [on|off] [--set iface=dns1,dns2] [--json] [--socket path] [--config path]
+  netshift dns [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
   netshift speedtest [iface] [--json] [--socket path] [--config path]
   netshift integrations [--json] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
@@ -467,6 +467,21 @@ func printStatus(st api.Status) {
 		}
 		if st.LoadBalance.OverflowReason == "vpn_protect" {
 			fmt.Printf("  vpn_protect")
+		}
+		fmt.Println()
+	}
+	if st.DNS.Mode != "" {
+		fmt.Printf("DNS:         mode=%s backend=%s", st.DNS.Mode, emptyDash(st.DNS.Backend))
+		if st.DNS.ActiveInterface != "" {
+			fmt.Printf(" iface=%s", st.DNS.ActiveInterface)
+		}
+		if st.DNS.FallbackActive {
+			fmt.Printf(" fallback")
+		}
+		if st.DNS.Healthy {
+			fmt.Printf(" healthy")
+		} else if st.DNS.Mode != "off" {
+			fmt.Printf(" unhealthy")
 		}
 		fmt.Println()
 	}

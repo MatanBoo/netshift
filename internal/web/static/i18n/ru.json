@@ -295,5 +295,16 @@
   "vpnProtected": "защищено",
   "vpnSaved": "Режим VPN сохранён",
   "vpnAria": "Режим совместимости VPN",
-  "vpnProtectReason": "ECMP приостановлен, пока активен full-tunnel VPN"
+  "vpnProtectReason": "ECMP приостановлен, пока активен full-tunnel VPN",
+  "dnsCompat": "Совместимость DNS",
+  "dnsCompatHelp": "После переключения WAN запросы остаются на активном канале. Авто не трогает DNS VPN, а локальные и LAN-резолверы сохраняются, пока проверка проходит.",
+  "dnsAuto": "Авто",
+  "dnsOff": "Выкл.",
+  "dnsCompatAria": "Режим совместимости DNS",
+  "dnsFlush": "Сбросить DNS",
+  "dnsFlushed": "Кэш DNS сброшен",
+  "dnsHealthy": "исправен",
+  "dnsUnhealthy": "неисправен",
+  "dnsFallback": "резерв активен",
+  "dnsBackend": "механизм"
 }

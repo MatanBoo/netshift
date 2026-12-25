@@ -5,6 +5,7 @@ import (
 	"net"
 
 	"github.com/MatanBoo/netshift/internal/api"
+	"github.com/MatanBoo/netshift/internal/dns"
 	"github.com/MatanBoo/netshift/internal/vpn"
 )
 
@@ -23,6 +24,13 @@ func (d *Daemon) SetVPNScanner(scanner vpn.Scanner) {
 func (d *Daemon) SetVPNTable(table vpn.Table) {
 	d.mu.Lock()
 	d.vpnTable = table
+	d.mu.Unlock()
+}
+
+// SetDNSManager overrides the DNS compatibility manager. Used by tests.
+func (d *Daemon) SetDNSManager(mgr *dns.Manager) {
+	d.mu.Lock()
+	d.dnsMgr = mgr
 	d.mu.Unlock()
 }
 

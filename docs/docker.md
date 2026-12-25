@@ -44,9 +44,9 @@ The Compose file adds only `NET_ADMIN` and `NET_RAW`. Docker already grants `NET
 | `/etc/netshift` | `config.yaml` |
 | `/var/lib/netshift` | `state.json`, history, metrics, usage |
 
-## DNS failover
+## DNS compatibility
 
-If `dns.enabled` is true and `resolvectl` is absent, `netshift` rewrites `/etc/resolv.conf`. Inside Docker that is the container file unless you bind-mount the host resolver. Leave DNS failover off unless you mount `/etc/resolv.conf`.
+If `dns.mode` is `auto` and `resolvectl` is absent, `netshift` may rewrite `/etc/resolv.conf` when the current public/ISP resolvers fail a probe on the active WAN. Inside Docker that is the container file unless you bind-mount the host resolver. Set `dns.mode: off` unless you mount `/etc/resolv.conf`.
 
 ## USB tethering
 

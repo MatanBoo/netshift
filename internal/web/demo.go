@@ -46,8 +46,9 @@ type DemoController struct {
 	wlanRX         uint64
 	wlanTX         uint64
 	hooks          api.HooksStatus
-	dnsEnabled     bool
-	dnsServers     map[string][]string
+	dnsMode        string
+	dnsFallback    bool
+	dnsFlushed     bool
 	speed          api.SpeedtestResponse
 	prometheusOn   bool
 	profile        string
@@ -89,7 +90,7 @@ func NewDemoController() *DemoController {
 		wlanRX:       2_147_483_648,
 		wlanTX:       536_870_912,
 		hooks:        api.HooksStatus{Enabled: true, Timeout: "15s", OnFailover: "logger -t netshift failover", OnFailback: "logger -t netshift failback"},
-		dnsServers:   map[string][]string{"eth0": {"1.1.1.1", "9.9.9.9"}, "wlan0": {"8.8.8.8"}, "usb0": {"1.1.1.1"}},
+		dnsMode:      "auto",
 		speed:        api.SpeedtestResponse{Results: map[string]api.SpeedtestResult{}},
 		prometheusOn: true,
 		profile:      "balanced",
@@ -232,7 +233,7 @@ func (d *DemoController) Status() api.Status {
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets
 	st.Hooks = d.hooks
-	st.DNS = api.DNSStatus{Enabled: d.dnsEnabled, Interfaces: d.dnsServers}
+	st.DNS = d.dnsStatusLocked()
 	st.Speedtest = d.speed
 	st.Integrations = d.Integrations()
 	if d.testUntil.After(now) {

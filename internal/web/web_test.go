@@ -87,6 +87,13 @@ func (f *fakeCtrl) SetVPNMode(mode string) error {
 	f.status.VPN.Mode = mode
 	return nil
 }
+func (f *fakeCtrl) DNS() api.DNSStatus { return f.status.DNS }
+func (f *fakeCtrl) UpdateDNS(req api.DNSRequest) error {
+	if req.Mode != "" {
+		f.status.DNS.Mode = req.Mode
+	}
+	return nil
+}
 func (f *fakeCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -370,6 +377,27 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated vpn POST=%d", resp.StatusCode)
+	}
+
+	reqDNS, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/dns", nil)
+	resp, err = http.DefaultClient.Do(reqDNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated dns=%d", resp.StatusCode)
+	}
+
+	reqDNSPost, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/dns", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	reqDNSPost.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqDNSPost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated dns POST=%d", resp.StatusCode)
 	}
 
 	reqDHCP, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auto-dhcp", bytes.NewReader([]byte(`{"enabled":false}`)))

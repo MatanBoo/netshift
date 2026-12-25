@@ -131,7 +131,7 @@
             <button class="tab is-active" type="button" data-sub="network" data-panel="interfaces" data-i18n="subInterfaces">Interfaces &amp; Priority Chain</button>
             <button class="tab" type="button" data-sub="network" data-panel="balance" data-i18n="subBalance">Load Balancing</button>
             <button class="tab" type="button" data-sub="network" data-panel="profile" data-i18n="subProfile">Failover Profile &amp; Thresholds</button>
-            <button class="tab" type="button" data-sub="network" data-panel="dns" data-i18n="dnsFailover">DNS failover</button>
+            <button class="tab" type="button" data-sub="network" data-panel="dns" data-i18n="dnsCompat">DNS Compatibility</button>
             <button class="tab" type="button" data-sub="network" data-panel="speed" data-i18n="subSpeedtest">Per-Interface Speedtest</button>
             <button class="tab" type="button" data-sub="network" data-panel="sim" data-i18n="subSimTest">Simulated Failover Test</button>
           </div>
@@ -161,6 +161,23 @@
                 <button class="tab" type="button" data-vpn-mode="off" data-i18n="vpnOff">Off</button>
               </div>
               <p class="muted" id="vpn-meta"></p>
+            </section>
+            <section class="vpn-card" id="dns-compat-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="dnsCompat">DNS Compatibility</strong>
+                  <p class="muted" data-i18n="dnsCompatHelp">After a WAN switch, keep lookups on the active uplink. Auto never touches VPN DNS, and local or LAN resolvers stay in place unless they fail a probe.</p>
+                </div>
+                <span id="dns-compat-pill" class="pill pill-standby">Auto</span>
+              </div>
+              <div class="seg" id="dns-modes" role="group" aria-label="DNS compatibility mode" data-i18n-aria="dnsCompatAria">
+                <button class="tab is-active" type="button" data-dns-mode="auto" data-i18n="dnsAuto">Auto</button>
+                <button class="tab" type="button" data-dns-mode="off" data-i18n="dnsOff">Off</button>
+              </div>
+              <p class="muted" id="dns-compat-meta"></p>
+              <div class="channel-actions">
+                <button class="btn" id="dns-flush" type="button" data-i18n="dnsFlush">Flush DNS</button>
+              </div>
             </section>
             <section class="chain-card" id="chain-card">
               <div class="section-head">
@@ -268,21 +285,12 @@
             <div class="saver-body" id="dns-body">
               <div class="saver-row">
                 <div>
-                  <strong data-i18n="dnsFailover">DNS failover</strong>
-                  <p class="muted" data-i18n="dnsNote">Uses resolvectl when available, otherwise writes /etc/resolv.conf and restores it when disabled.</p>
+                  <strong data-i18n="dnsCompat">DNS Compatibility</strong>
+                  <p class="muted" data-i18n="dnsCompatHelp">After a WAN switch, keep lookups on the active uplink. Auto never touches VPN DNS, and local or LAN resolvers stay in place unless they fail a probe.</p>
                 </div>
-                <label class="switch">
-                  <input id="dns-enabled" type="checkbox" role="switch" aria-label="DNS failover" data-i18n-aria="dnsAria">
-                  <span class="switch-ui" aria-hidden="true"></span>
-                </label>
+                <span id="dns-pill" class="pill pill-standby">Auto</span>
               </div>
-              <span id="dns-pill" class="pill pill-standby" hidden>Off</span>
-              <button id="dns-expand" type="button" hidden aria-expanded="true" aria-controls="dns-body"></button>
-              <div id="dns-ifaces" class="dns-ifaces"></div>
-              <div class="channel-actions">
-                <button class="btn btn-primary" id="dns-apply" type="button" data-i18n="apply">Apply</button>
-              </div>
-              <p id="dns-status" class="channel-status" hidden></p>
+              <p class="muted" id="dns-panel-meta"></p>
             </div>
           </div>
 

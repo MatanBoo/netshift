@@ -12,7 +12,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/dhcp"
-	"github.com/MatanBoo/netshift/internal/dnsfailover"
+	"github.com/MatanBoo/netshift/internal/dns"
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
@@ -65,7 +65,9 @@ type Daemon struct {
 	backupWake       chan struct{}
 	wakes            map[string]chan struct{}
 	slowWait         map[string]bool
-	dnsMgr           *dnsfailover.Manager
+	dnsMgr           *dns.Manager
+	dnsStatus        api.DNSStatus
+	dnsMu            sync.Mutex
 	speed            *speedtest.Runner
 	failoverTotal    uint64
 	lastHook         *history.HookRecord
@@ -141,7 +143,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		backupWake:       make(chan struct{}, 1),
 		wakes:            map[string]chan struct{}{},
 		slowWait:         map[string]bool{},
-		dnsMgr:           dnsfailover.New(),
+		dnsMgr:           dns.New(),
 		speed:            speedtest.New(nil),
 		degradedSeen:     map[string]bool{},
 		now:              time.Now,
@@ -248,6 +250,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.maintainBackup()
 	d.sampleUsageAndCap()
 	d.evaluate(time.Now())
+	d.mu.Lock()
+	startupActive := d.engine.Active()
+	d.mu.Unlock()
+	d.syncDNSAsync(startupActive, false)
 
 	usageTick := time.NewTicker(2 * time.Second)
 	defer usageTick.Stop()

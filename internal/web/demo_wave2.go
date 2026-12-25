@@ -57,7 +57,7 @@ func (d *DemoController) demoInterfacesLocked() []api.InterfaceStatus {
 		st := byName[name]
 		st.Priority = i + 1
 		st.Role = d.demoRoleLocked(name)
-		st.DNS = append([]string(nil), d.dnsServers[name]...)
+		st.DNS = []string{"1.1.1.1", "8.8.8.8"}
 		if name == d.active {
 			st.Metric = activeMetric
 		} else {
@@ -162,27 +162,48 @@ func (d *DemoController) TestHook(event string) (api.HookResult, error) {
 	return res, nil
 }
 
+func (d *DemoController) dnsStatusLocked() api.DNSStatus {
+	mode := d.dnsMode
+	if mode == "" {
+		mode = "auto"
+	}
+	servers := []string{"1.1.1.1", "8.8.8.8"}
+	if d.active == "usb0" {
+		servers = []string{"1.1.1.1", "9.9.9.9"}
+	}
+	return api.DNSStatus{
+		Mode:            mode,
+		Backend:         "systemd-resolved",
+		ActiveInterface: d.active,
+		Servers:         servers,
+		Healthy:         true,
+		FallbackActive:  d.dnsFallback && mode != "off",
+		LastSyncAt:      time.Now().UTC(),
+	}
+}
+
 func (d *DemoController) DNS() api.DNSStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	out := api.DNSStatus{Enabled: d.dnsEnabled, Interfaces: map[string][]string{}}
-	for name, servers := range d.dnsServers {
-		out.Interfaces[name] = append([]string(nil), servers...)
-	}
-	return out
+	return d.dnsStatusLocked()
 }
 
 func (d *DemoController) UpdateDNS(req api.DNSRequest) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if req.Enabled != nil {
-		d.dnsEnabled = *req.Enabled
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode != "" {
+		if mode != "auto" && mode != "off" {
+			return fmt.Errorf("dns.mode must be auto or off")
+		}
+		d.dnsMode = mode
 	}
-	if d.dnsServers == nil {
-		d.dnsServers = map[string][]string{}
+	if strings.EqualFold(strings.TrimSpace(req.Action), "flush") {
+		d.dnsFlushed = true
+		d.dnsFallback = d.active != "eth0" && d.dnsMode != "off"
 	}
-	for name, servers := range req.Set {
-		d.dnsServers[name] = append([]string(nil), servers...)
+	if d.dnsMode == "off" {
+		d.dnsFallback = false
 	}
 	return nil
 }
