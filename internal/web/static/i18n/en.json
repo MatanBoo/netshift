@@ -306,5 +306,17 @@
   "dnsHealthy": "healthy",
   "dnsUnhealthy": "unhealthy",
   "dnsFallback": "fallback active",
-  "dnsBackend": "backend"
+  "dnsBackend": "backend",
+  "conntrackCompat": "Docker / Conntrack Compatibility",
+  "conntrackCompatHelp": "Keep Docker, Podman, LXC, and VM bridges off the WAN list. After failover, Auto deletes only NAT entries pinned to the old WAN IP so containers can reconnect without dropping LAN, SSH, or VPN sessions.",
+  "conntrackAuto": "Auto",
+  "conntrackOff": "Off",
+  "conntrackAria": "Docker and conntrack compatibility mode",
+  "conntrackFlush": "Flush stale NAT",
+  "conntrackFlushed": "Stale NAT entries flushed",
+  "conntrackSaved": "Conntrack mode saved",
+  "conntrackNone": "No container bridges detected",
+  "conntrackUnavailable": "conntrack tool not installed",
+  "conntrackBridges": "bridges",
+  "conntrackLastFlush": "last NAT cleanup"
 }

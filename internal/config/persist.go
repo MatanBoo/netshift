@@ -79,6 +79,36 @@ func UpdateDNS(path string, dns DNSConfig) error {
 	return writeConfigDoc(path, doc)
 }
 
+// UpdateConntrack writes conntrack.mode into an existing config file while
+// preserving unrelated keys, comments, ownership, and 0600-style permissions.
+func UpdateConntrack(path string, ct ConntrackConfig) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("config path is empty")
+	}
+	cfg := Config{Conntrack: ct}
+	cfg.NormalizeConntrack()
+	if !validConntrackMode(cfg.Conntrack.Mode) {
+		return fmt.Errorf("conntrack.mode must be auto or off")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read config %s: %w", path, err)
+	}
+	doc, root, err := parseConfigDoc(path, data)
+	if err != nil {
+		return err
+	}
+
+	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	node.Content = append(node.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "mode"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.Conntrack.Mode},
+	)
+	setMapNode(root, "conntrack", node)
+	return writeConfigDoc(path, doc)
+}
+
 func stringSliceNode(values []string) *yaml.Node {
 	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	for _, v := range values {

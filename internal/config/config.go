@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MatanBoo/netshift/internal/virtif"
 	"gopkg.in/yaml.v3"
 )
 
@@ -49,6 +50,12 @@ type Config struct {
 	NetworkManager string              `yaml:"network_manager"`
 	LoadBalance    LoadBalanceConfig   `yaml:"load_balance"`
 	VPN            VPNConfig           `yaml:"vpn"`
+	Conntrack      ConntrackConfig     `yaml:"conntrack"`
+}
+
+// ConntrackConfig controls targeted NAT conntrack cleanup after WAN failover.
+type ConntrackConfig struct {
+	Mode string `yaml:"mode" json:"mode"`
 }
 
 // VPNConfig controls automatic VPN coexistence and protection.
@@ -406,6 +413,9 @@ func Defaults() Config {
 		VPN: VPNConfig{
 			Mode: "auto",
 		},
+		Conntrack: ConntrackConfig{
+			Mode: "auto",
+		},
 		DNS: DNSConfig{
 			Mode:            DNSModeAuto,
 			FallbackServers: append([]string(nil), DefaultDNSFallbackServers...),
@@ -419,6 +429,7 @@ func Defaults() Config {
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
 	cfg.NormalizeVPN()
+	cfg.NormalizeConntrack()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	return cfg
@@ -462,6 +473,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
 	cfg.NormalizeVPN()
+	cfg.NormalizeConntrack()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
@@ -480,6 +492,12 @@ func (c Config) Validate() error {
 	}
 	if strings.EqualFold(primary, "auto") {
 		errs = append(errs, "interfaces.primary.name cannot be \"auto\"")
+	}
+	if virtif.IsVirtualContainerOrVMInterface(primary) {
+		errs = append(errs, "interfaces.primary.name cannot be a container or VM virtual interface")
+	}
+	if virtif.IsVirtualContainerOrVMInterface(backup) {
+		errs = append(errs, "interfaces.backup.name cannot be a container or VM virtual interface")
 	}
 	if backup == "" {
 		errs = append(errs, "interfaces.backup.name is required")
@@ -636,6 +654,9 @@ func (c Config) Validate() error {
 	if !validVPNMode(c.VPN.Mode) {
 		errs = append(errs, "vpn.mode must be auto, protect, or off")
 	}
+	if !validConntrackMode(c.Conntrack.Mode) {
+		errs = append(errs, "conntrack.mode must be auto or off")
+	}
 	errs = append(errs, validateDNS(c.DNS)...)
 
 	errs = append(errs, validateNotifications(c.Notifications)...)
@@ -771,6 +792,9 @@ func validateInterfaceChain(c Config) []string {
 		}
 		if i == 0 && strings.EqualFold(name, "auto") {
 			errs = append(errs, "the highest-priority interface cannot be \"auto\"")
+		}
+		if virtif.IsVirtualContainerOrVMInterface(name) {
+			errs = append(errs, fmt.Sprintf("interfaces.chain[%d].name %q is a container or VM virtual interface and cannot be used as a WAN", i, name))
 		}
 		key := strings.ToLower(name)
 		if seen[key] && !strings.EqualFold(name, "auto") {
@@ -1061,6 +1085,33 @@ func validVPNMode(mode string) bool {
 	default:
 		return false
 	}
+}
+
+// NormalizeConntrack fills the default NAT conntrack cleanup mode.
+func (c *Config) NormalizeConntrack() {
+	mode := strings.ToLower(strings.TrimSpace(c.Conntrack.Mode))
+	switch mode {
+	case "", "auto", "on", "true", "enabled":
+		c.Conntrack.Mode = "auto"
+	case "off", "false", "disabled":
+		c.Conntrack.Mode = "off"
+	default:
+		c.Conntrack.Mode = mode
+	}
+}
+
+func validConntrackMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "auto", "off":
+		return true
+	default:
+		return false
+	}
+}
+
+// ConntrackAuto reports whether targeted NAT cleanup runs after WAN failover.
+func (c Config) ConntrackAuto() bool {
+	return strings.EqualFold(strings.TrimSpace(c.Conntrack.Mode), "auto")
 }
 
 // NormalizeDNS fills omitted DNS compatibility defaults and maps the legacy

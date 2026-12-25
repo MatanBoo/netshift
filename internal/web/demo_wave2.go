@@ -208,6 +208,49 @@ func (d *DemoController) UpdateDNS(req api.DNSRequest) error {
 	return nil
 }
 
+func (d *DemoController) conntrackStatusLocked() api.ConntrackStatus {
+	mode := d.ctMode
+	if mode == "" {
+		mode = "auto"
+	}
+	st := api.ConntrackStatus{
+		Mode:            mode,
+		Available:       true,
+		DetectedBridges: []string{"docker0", "br-demo"},
+	}
+	if d.ctFlushed {
+		now := time.Now().UTC()
+		st.LastFlushAt = &now
+		st.LastFlushIP = d.ctLastIP
+		st.LastFlushedCount = d.ctLastCount
+	}
+	return st
+}
+
+func (d *DemoController) Conntrack() api.ConntrackStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conntrackStatusLocked()
+}
+
+func (d *DemoController) UpdateConntrack(req api.ConntrackRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode != "" {
+		if mode != "auto" && mode != "off" {
+			return fmt.Errorf("conntrack.mode must be auto or off")
+		}
+		d.ctMode = mode
+	}
+	if strings.EqualFold(strings.TrimSpace(req.Action), "flush") {
+		d.ctFlushed = true
+		d.ctLastIP = "192.168.1.10"
+		d.ctLastCount = 0
+	}
+	return nil
+}
+
 func (d *DemoController) StartSpeedtest(iface string) (api.SpeedtestResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

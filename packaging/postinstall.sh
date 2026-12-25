@@ -36,7 +36,7 @@ ensure_user() {
 skip_iface() {
 	name=$1
 	case "$name" in
-	lo | docker* | veth* | br-* | virbr* | tun* | tap* | wg* | cni* | flannel* | kube* | dummy* | ifb* | vnet* | lxc* | podman* | tailscale* | zt* | nebula* | nordlynx* | proton* | pvpn* | mullvad* | ppp* | ipsec* | xfrm* | utun*)
+	lo | docker* | veth* | br-* | virbr* | tun* | tap* | wg* | cni* | flannel* | cilium* | kube* | kube-ipvs* | dummy* | ifb* | vnet* | lxc* | lxdbr* | incusbr* | cali* | vxlan* | podman* | tailscale* | zt* | nebula* | nordlynx* | proton* | pvpn* | mullvad* | ppp* | ipsec* | xfrm* | utun*)
 		return 0
 		;;
 	esac

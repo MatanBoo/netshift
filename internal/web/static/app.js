@@ -375,6 +375,7 @@ function render(snapshot) {
   renderNetworkManager(st);
   renderVPN(st);
   renderDNS(st);
+  renderConntrack(st);
   renderBalance(st);
   renderAuth(st);
   renderUsage(st);
@@ -1582,6 +1583,7 @@ async function boot() {
   bindBalance();
   bindVPN();
   bindDNS();
+  bindConntrack();
   bindLayout();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
@@ -1967,6 +1969,75 @@ function bindDNS() {
       });
       renderDNS({ dns: st });
       toast(t("dnsFlushed"));
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+}
+
+function conntrackModeLabel(mode) {
+  return mode === "off" ? t("conntrackOff") : t("conntrackAuto");
+}
+
+function conntrackMetaText(ct) {
+  const parts = [];
+  const bridges = (ct && ct.detected_bridges) || [];
+  if (bridges.length) {
+    parts.push(t("conntrackBridges") + ": " + bridges.join(", "));
+  } else {
+    parts.push(t("conntrackNone"));
+  }
+  if (ct && ct.available === false) parts.push(t("conntrackUnavailable"));
+  if (ct && ct.last_flush_ip) {
+    parts.push(t("conntrackLastFlush") + ": " + ct.last_flush_ip + " (" + String(ct.last_flushed_count || 0) + ")");
+  }
+  if (ct && ct.last_error) parts.push(ct.last_error);
+  return parts.join(" · ");
+}
+
+function renderConntrack(st) {
+  const ct = (st && st.conntrack) || {};
+  const mode = (ct.mode || "auto").toLowerCase();
+  document.querySelectorAll("#conntrack-modes [data-conntrack-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.conntrackMode === mode);
+  });
+  const pill = document.getElementById("conntrack-pill");
+  if (pill) {
+    pill.textContent = conntrackModeLabel(mode);
+    pill.className = "pill " + (mode === "off" ? "pill-standby" : "pill-active");
+  }
+  const meta = document.getElementById("conntrack-meta");
+  if (meta) meta.textContent = conntrackMetaText(ct);
+}
+
+function bindConntrack() {
+  document.querySelectorAll("#conntrack-modes [data-conntrack-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/v1/conntrack", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: btn.dataset.conntrackMode }),
+        });
+        renderConntrack({ conntrack: st });
+        toast(t("conntrackSaved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
+  const flush = document.getElementById("conntrack-flush");
+  if (flush) flush.addEventListener("click", async () => {
+    try {
+      const st = await api("/api/v1/conntrack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "flush" }),
+      });
+      renderConntrack({ conntrack: st });
+      toast(t("conntrackFlushed"));
       await refresh();
     } catch (err) {
       if (err.message !== "auth") toast(err.message);

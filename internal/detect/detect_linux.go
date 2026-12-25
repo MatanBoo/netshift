@@ -9,6 +9,7 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/virtif"
 	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
@@ -88,14 +89,17 @@ func defaultGateway(link netlink.Link) string {
 }
 
 func skipInterface(name string) bool {
+	if virtif.IsVirtualContainerOrVMInterface(name) {
+		return true
+	}
 	n := strings.ToLower(name)
-	prefixes := []string{"docker", "veth", "br-", "virbr", "tun", "tap", "wg", "tailscale", "nordlynx", "proton", "pvpn", "mullvad", "zt", "ppp", "ipsec", "xfrm", "utun", "cni", "flannel", "kube", "dummy", "ifb", "vnet", "lxc", "podman"}
+	prefixes := []string{"tun", "tap", "wg", "tailscale", "nordlynx", "proton", "pvpn", "mullvad", "zt", "ppp", "ipsec", "xfrm", "utun", "kube", "dummy", "ifb", "vnet"}
 	for _, p := range prefixes {
 		if strings.HasPrefix(n, p) {
 			return true
 		}
 	}
-	return n == "docker0"
+	return false
 }
 
 func roleScore(name string) int {

@@ -200,6 +200,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/dns", func(w http.ResponseWriter, r *http.Request) {
 		handleDNSAPI(w, r, ctrl)
 	})
+	mux.HandleFunc("/api/v1/conntrack", func(w http.ResponseWriter, r *http.Request) {
+		handleConntrackAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/conntrack", func(w http.ResponseWriter, r *http.Request) {
+		handleConntrackAPI(w, r, ctrl)
+	})
 	mux.HandleFunc("/api/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguageAPI(w, r, ctrl)
 	})
@@ -561,6 +567,46 @@ func handleDNSAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.DNS())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleConntrackAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.Conntrack())
+	case http.MethodPost:
+		var req api.ConntrackRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		action := strings.ToLower(strings.TrimSpace(req.Action))
+		if mode == "" && action == "" {
+			writeError(w, http.StatusBadRequest, "mode or action is required")
+			return
+		}
+		if mode != "" {
+			switch mode {
+			case "auto", "off":
+			default:
+				writeError(w, http.StatusBadRequest, "conntrack.mode must be auto or off")
+				return
+			}
+			req.Mode = mode
+		}
+		if action != "" && action != "flush" {
+			writeError(w, http.StatusBadRequest, "conntrack.action must be flush")
+			return
+		}
+		req.Action = action
+		if err := ctrl.UpdateConntrack(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Conntrack())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

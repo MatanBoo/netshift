@@ -518,6 +518,7 @@ func (d *Daemon) TestFailover(duration time.Duration) error {
 		return fmt.Errorf("cellular data cap is blocking failover to backup")
 	}
 	primary := d.snapshotLocked(d.primary, now)
+	d.rememberWANIPsLocked([]failover.Snapshot{primary, backup})
 	from := d.engine.Active()
 	d.test.running = true
 	d.test.until = now.Add(duration)
@@ -533,6 +534,9 @@ func (d *Daemon) TestFailover(duration time.Duration) error {
 	d.mu.Unlock()
 
 	d.recordTestEvent(now, decision, primary, backup)
+	if decision.Switch {
+		d.flushConntrackOnSwitch(decision.From, []failover.Snapshot{primary, backup})
+	}
 	if err := d.applyRoutes(active, primary, backup); err != nil {
 		d.log.Warn("route reconcile failed during failover test", "err", err)
 	}
@@ -570,6 +574,9 @@ func (d *Daemon) finishFailoverTest() {
 	d.mu.Unlock()
 
 	d.recordTestEvent(now, failover.Decision{From: from, To: primary.Name, Reason: "failover test complete; restored primary", Switch: from != primary.Name}, primary, backup)
+	if from != primary.Name {
+		d.flushConntrackOnSwitch(from, []failover.Snapshot{primary, backup})
+	}
 	if mode == failover.ModeAuto {
 		d.evaluate(now)
 		return
@@ -859,6 +866,7 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	st.NetworkManager = d.nmStatusLocked()
 	st.LoadBalance = d.loadBalanceStatusLocked()
 	st.VPN = d.vpnStatusLocked()
+	st.Conntrack = d.conntrackStatusLocked()
 	st.WebLanguage = config.NormalizeWebLanguage(d.cfg.Web.Language)
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets

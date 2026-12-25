@@ -76,6 +76,11 @@ load_balance:
 # VPN coexistence: auto (default), protect, or off.
 vpn:
   mode: auto
+# Targeted NAT conntrack cleanup after WAN failover: auto (default) or off.
+# Auto deletes only MASQUERADE flows pinned to the old WAN IP. It never runs
+# a blanket conntrack flush and never touches LAN, SSH, or VPN sessions.
+conntrack:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

@@ -10,6 +10,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/MatanBoo/netshift/internal/usage"
+	"github.com/MatanBoo/netshift/internal/virtif"
 )
 
 type lbRuntime struct {
@@ -155,6 +156,9 @@ func (d *Daemon) buildRoutePlanLocked(active string, snaps []failover.Snapshot) 
 	hops := make([]route.Hop, 0, len(dec.Hops))
 	pool := map[string]bool{}
 	for _, hop := range dec.Hops {
+		if virtif.IsVirtualContainerOrVMInterface(hop.Iface) {
+			continue
+		}
 		gw := parseIP(hop.Gateway)
 		if gw == nil {
 			if snap, ok := byName[hop.Iface]; ok {

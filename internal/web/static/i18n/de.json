@@ -306,5 +306,17 @@
   "dnsHealthy": "gesund",
   "dnsUnhealthy": "gestört",
   "dnsFallback": "Fallback aktiv",
-  "dnsBackend": "Backend"
+  "dnsBackend": "Backend",
+  "conntrackCompat": "Docker- / Conntrack-Kompatibilität",
+  "conntrackCompatHelp": "Docker-, Podman-, LXC- und VM-Bridges gelten nicht als WAN. Nach einem Failover löscht Auto nur NAT-Einträge der alten WAN-IP, damit Container neu verbinden können, ohne LAN, SSH oder VPN zu trennen.",
+  "conntrackAuto": "Auto",
+  "conntrackOff": "Aus",
+  "conntrackAria": "Docker- und Conntrack-Kompatibilitätsmodus",
+  "conntrackFlush": "Veraltetes NAT leeren",
+  "conntrackFlushed": "Veraltete NAT-Einträge geleert",
+  "conntrackSaved": "Conntrack-Modus gespeichert",
+  "conntrackNone": "Keine Container-Bridges erkannt",
+  "conntrackUnavailable": "conntrack-Werkzeug nicht installiert",
+  "conntrackBridges": "Bridges",
+  "conntrackLastFlush": "letzte NAT-Bereinigung"
 }

@@ -59,6 +59,10 @@ type DemoController struct {
 	balance        api.LoadBalanceStatus
 	webLanguage    string
 	vpnMode        string
+	ctMode         string
+	ctFlushed      bool
+	ctLastIP       string
+	ctLastCount    int
 }
 
 func NewDemoController() *DemoController {
@@ -97,6 +101,7 @@ func NewDemoController() *DemoController {
 		nmMode:       "auto",
 		nmDetected:   true,
 		vpnMode:      "auto",
+		ctMode:       "auto",
 		balance: api.LoadBalanceStatus{
 			Mode: "off", OverflowMbps: 40, OverflowLatencyMs: 80, CooldownSec: 30,
 			Weights:  map[string]int{"eth0": 1, "wlan0": 1, "usb0": 1},
@@ -228,6 +233,7 @@ func (d *DemoController) Status() api.Status {
 		NetworkManager:      d.nmStatusLocked(),
 		LoadBalance:         d.balanceViewLocked(),
 		VPN:                 d.vpnStatusLocked(),
+		Conntrack:           d.conntrackStatusLocked(),
 		WebLanguage:         d.webLanguage,
 	}
 	st.Thresholds.Profile = st.Profile.Current

@@ -99,6 +99,7 @@ func testConfig() config.Config {
 	cfg.StateFile = ""
 	cfg.Probes.StandbyProbeInterval = config.Duration(200 * time.Millisecond)
 	cfg.DNS.Mode = config.DNSModeOff
+	cfg.Conntrack.Mode = "off"
 	return cfg
 }
 

@@ -5,7 +5,7 @@ package detect
 import "testing"
 
 func TestSkipVirtualInterfaces(t *testing.T) {
-	skipped := []string{"docker0", "veth123", "br-abc", "virbr0", "tun0", "wg0", "tailscale0", "nordlynx", "proton0", "mullvad-wg", "zt0", "ppp0"}
+	skipped := []string{"docker0", "veth123", "br-abc", "virbr0", "podman0", "cni0", "flannel.1", "cilium_host", "lxcbr0", "lxdbr0", "incusbr0", "cali123", "kube-ipvs0", "vxlan.calico", "tun0", "wg0", "tailscale0", "nordlynx", "proton0", "mullvad-wg", "zt0", "ppp0"}
 	for _, name := range skipped {
 		if !skipInterface(name) {
 			t.Errorf("expected to skip %s", name)

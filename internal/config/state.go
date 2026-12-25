@@ -29,7 +29,13 @@ type RuntimeState struct {
 	NetworkManager *string              `json:"network_manager,omitempty"`
 	LoadBalance    *LoadBalanceState    `json:"load_balance,omitempty"`
 	VPN            *VPNState            `json:"vpn,omitempty"`
+	Conntrack      *ConntrackState      `json:"conntrack,omitempty"`
 	WebLanguage    *string              `json:"web_language,omitempty"`
+}
+
+// ConntrackState is the persisted NAT conntrack cleanup mode.
+type ConntrackState struct {
+	Mode string `json:"mode"`
 }
 
 // VPNState is the persisted VPN coexistence mode.
@@ -220,6 +226,10 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.VPN.Mode = st.VPN.Mode
 		cfg.NormalizeVPN()
 	}
+	if st.Conntrack != nil {
+		cfg.Conntrack.Mode = st.Conntrack.Mode
+		cfg.NormalizeConntrack()
+	}
 	if st.WebLanguage != nil {
 		lang := NormalizeWebLanguage(*st.WebLanguage)
 		if lang == "" || ValidWebLanguage(lang) {
@@ -292,6 +302,7 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		NetworkManager: networkManagerSnapshot(cfg),
 		LoadBalance:    loadBalanceSnapshot(cfg),
 		VPN:            vpnSnapshot(cfg),
+		Conntrack:      conntrackSnapshot(cfg),
 		WebLanguage:    webLanguageSnapshot(cfg),
 	}
 }
@@ -299,6 +310,11 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 func vpnSnapshot(cfg Config) *VPNState {
 	cfg.NormalizeVPN()
 	return &VPNState{Mode: cfg.VPN.Mode}
+}
+
+func conntrackSnapshot(cfg Config) *ConntrackState {
+	cfg.NormalizeConntrack()
+	return &ConntrackState{Mode: cfg.Conntrack.Mode}
 }
 
 func webLanguageSnapshot(cfg Config) *string {

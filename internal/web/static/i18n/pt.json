@@ -306,5 +306,17 @@
   "dnsHealthy": "saudável",
   "dnsUnhealthy": "indisponível",
   "dnsFallback": "fallback ativo",
-  "dnsBackend": "motor"
+  "dnsBackend": "motor",
+  "conntrackCompat": "Compatibilidade Docker / Conntrack",
+  "conntrackCompatHelp": "Pontes Docker, Podman, LXC e de VMs não entram na lista de WAN. Após o failover, o modo Auto apaga apenas entradas NAT presas ao IP WAN antigo para os contentores reconectarem sem cortar LAN, SSH ou VPN.",
+  "conntrackAuto": "Auto",
+  "conntrackOff": "Desligado",
+  "conntrackAria": "Modo de compatibilidade Docker e conntrack",
+  "conntrackFlush": "Limpar NAT antigo",
+  "conntrackFlushed": "Entradas NAT antigas limpas",
+  "conntrackSaved": "Modo conntrack guardado",
+  "conntrackNone": "Nenhuma ponte de contentores detetada",
+  "conntrackUnavailable": "ferramenta conntrack não instalada",
+  "conntrackBridges": "pontes",
+  "conntrackLastFlush": "última limpeza NAT"
 }
