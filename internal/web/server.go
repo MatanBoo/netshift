@@ -182,6 +182,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/network-manager", func(w http.ResponseWriter, r *http.Request) {
 		handleNetworkManager(w, r, ctrl)
 	})
+	mux.HandleFunc("/api/v1/netmgr", func(w http.ResponseWriter, r *http.Request) {
+		handleNetworkManager(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/netmgr", func(w http.ResponseWriter, r *http.Request) {
+		handleNetworkManager(w, r, ctrl)
+	})
 	mux.HandleFunc("/api/v1/balance", func(w http.ResponseWriter, r *http.Request) {
 		handleLoadBalance(w, r, ctrl)
 	})
@@ -663,7 +669,18 @@ func handleNetworkManager(w http.ResponseWriter, r *http.Request, ctrl api.Contr
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if err := ctrl.SetNetworkManagerMode(req.Mode); err != nil {
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode == "" {
+			writeError(w, http.StatusBadRequest, "mode is required")
+			return
+		}
+		switch mode {
+		case "auto", "enabled", "disabled":
+		default:
+			writeError(w, http.StatusBadRequest, "network_manager must be auto, enabled, or disabled")
+			return
+		}
+		if err := ctrl.SetNetworkManagerMode(mode); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

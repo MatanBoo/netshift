@@ -197,7 +197,7 @@
   "profileCooldown": "Переключение",
   "profileRecovery": "Восстановление",
   "nmHarmony": "Совместимость с NetworkManager",
-  "nmHelp": "Когда NetworkManager переподключает Wi-Fi или обновляет DHCP, netshift заново применяет метрики маршрута по умолчанию, не конфликтуя с рабочим столом.",
+  "nmHelp": "Когда NetworkManager, systemd-networkd или dhcpcd обновляет DHCP, netshift заново применяет метрики маршрута по умолчанию, не конфликтуя с системным менеджером.",
   "nmMode": "Режим совместимости",
   "nmAuto": "Авто",
   "nmEnabled": "Включено",
@@ -318,5 +318,12 @@
   "conntrackNone": "Мосты контейнеров не обнаружены",
   "conntrackUnavailable": "утилита conntrack не установлена",
   "conntrackBridges": "мосты",
-  "conntrackLastFlush": "последняя очистка NAT"
+  "conntrackLastFlush": "последняя очистка NAT",
+  "netmgrCompat": "Совместимость с менеджером сети",
+  "netmgrCompatHelp": "Обнаруживает NetworkManager, systemd-networkd, netplan и dhcpcd. Auto-DHCP пропускает WAN-каналы, которыми уже управляет один из них, а метрики маршрутов восстанавливаются после обновления DHCP.",
+  "netmgrAria": "Режим совместимости менеджера сети",
+  "netmgrNone": "Системный менеджер сети не обнаружен",
+  "netmgrManagers": "Обнаружено",
+  "netmgrRenderer": "рендерер netplan",
+  "netmgrOwnerNone": "не управляется"
 }

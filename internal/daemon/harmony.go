@@ -23,11 +23,62 @@ func (d *Daemon) clock() time.Time {
 	return time.Now()
 }
 
+func (d *Daemon) wanNamesLocked() []string {
+	names := make([]string, 0, len(d.ifaces)+2)
+	seen := map[string]bool{}
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || strings.EqualFold(name, "auto") || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if d.primary != nil {
+		add(d.primary.cfg.Name)
+	}
+	if d.backup != nil {
+		add(d.backup.cfg.Name)
+	}
+	for _, iface := range d.ifaces {
+		if iface != nil {
+			add(iface.cfg.Name)
+		}
+	}
+	return names
+}
+
 func (d *Daemon) detectNMLocked() bool {
 	if d.nmDetect != nil {
 		return d.nmDetect()
 	}
 	return netmgr.Detect()
+}
+
+func (d *Daemon) refreshManagersLocked() {
+	var snap netmgr.Snapshot
+	switch {
+	case d.nmIsolate:
+		snap = netmgr.Snapshot{NetworkManager: d.detectNMLocked()}
+		manager := netmgr.ManagerNone
+		if snap.NetworkManager {
+			manager = netmgr.ManagerNetworkManager
+			snap.DetectedManagers = []string{netmgr.ManagerNetworkManager}
+		}
+		for _, name := range d.wanNamesLocked() {
+			snap.Interfaces = append(snap.Interfaces, netmgr.InterfaceOwner{Name: name, Manager: manager})
+		}
+	case d.netmgrDetect != nil:
+		snap = d.netmgrDetect()
+	default:
+		snap = netmgr.Inspect(d.wanNamesLocked())
+	}
+	d.nmSnap = snap
+	d.nmDetected = snap.NetworkManager
+}
+
+func (d *Daemon) harmonyDetectedLocked() bool {
+	return d.nmSnap.AnyRuntime()
 }
 
 // SetClock overrides time for deterministic tests.
@@ -41,15 +92,23 @@ func (d *Daemon) SetClock(now func() time.Time) {
 func (d *Daemon) SetNMDetect(fn func() bool) {
 	d.mu.Lock()
 	d.nmDetect = fn
-	if fn != nil {
-		d.nmDetected = fn()
-	}
+	d.nmIsolate = fn != nil
+	d.refreshManagersLocked()
+	d.mu.Unlock()
+}
+
+// SetNetmgrDetect overrides multi-manager detection. Used by tests.
+func (d *Daemon) SetNetmgrDetect(fn func() netmgr.Snapshot) {
+	d.mu.Lock()
+	d.netmgrDetect = fn
+	d.nmIsolate = false
+	d.refreshManagersLocked()
 	d.mu.Unlock()
 }
 
 func (d *Daemon) startNMHarmony(ctx context.Context) {
 	d.mu.Lock()
-	active := netmgr.HarmonyActive(d.cfg.NetworkManager, d.nmDetected)
+	active := netmgr.HarmonyActive(d.cfg.NetworkManager, d.harmonyDetectedLocked())
 	d.mu.Unlock()
 	if !active {
 		return
@@ -73,7 +132,7 @@ func (d *Daemon) restartNMWatch(parent context.Context) {
 		return
 	}
 	d.mu.Lock()
-	active := netmgr.HarmonyActive(d.cfg.NetworkManager, d.nmDetected)
+	active := netmgr.HarmonyActive(d.cfg.NetworkManager, d.harmonyDetectedLocked())
 	d.mu.Unlock()
 	if !active {
 		return
@@ -90,7 +149,7 @@ func (d *Daemon) nmWatchLoop(ctx context.Context) {
 	debounced := make(chan struct{}, 1)
 	go func() {
 		if err := route.WatchDefaultRoutes(ctx, raw); err != nil && ctx.Err() == nil {
-			d.log.Debug("networkmanager route watch stopped", "err", err)
+			d.log.Debug("network manager route watch stopped", "err", err)
 		}
 	}()
 	go route.Debounce(ctx, raw, route.DefaultDebounce, debounced)
@@ -106,7 +165,7 @@ func (d *Daemon) nmWatchLoop(ctx context.Context) {
 
 func (d *Daemon) reconcileNMDrift(now time.Time) {
 	d.mu.Lock()
-	if !netmgr.HarmonyActive(d.cfg.NetworkManager, d.nmDetected) {
+	if !netmgr.HarmonyActive(d.cfg.NetworkManager, d.harmonyDetectedLocked()) {
 		d.mu.Unlock()
 		return
 	}
@@ -123,7 +182,7 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	// Re-read the live engine state before writing routes so a concurrent
 	// failover cannot be clobbered by a plan captured before the drift check.
 	if err := d.applyCurrentRoutes(); err != nil {
-		d.log.Warn("networkmanager route reconcile failed", "err", err)
+		d.log.Warn("network manager route reconcile failed", "err", err)
 		return
 	}
 	d.mu.Lock()
@@ -154,10 +213,12 @@ func (d *Daemon) profileStatusLocked() api.ProfileStatus {
 
 func (d *Daemon) nmStatusLocked() api.NetworkManagerStatus {
 	st := api.NetworkManagerStatus{
-		Detected:        d.nmDetected,
-		Mode:            d.cfg.NetworkManager,
-		Active:          netmgr.HarmonyActive(d.cfg.NetworkManager, d.nmDetected),
-		Reconciliations: d.nmReconcile,
+		Detected:         d.nmDetected,
+		Mode:             d.cfg.NetworkManager,
+		Active:           netmgr.HarmonyActive(d.cfg.NetworkManager, d.harmonyDetectedLocked()),
+		Reconciliations:  d.nmReconcile,
+		DetectedManagers: append([]string(nil), d.nmSnap.DetectedManagers...),
+		NetplanRenderer:  d.nmSnap.NetplanRenderer,
 	}
 	if st.Mode == "" {
 		st.Mode = config.NetworkManagerAuto
@@ -165,6 +226,9 @@ func (d *Daemon) nmStatusLocked() api.NetworkManagerStatus {
 	if !d.nmLastReconcile.IsZero() {
 		t := d.nmLastReconcile.UTC()
 		st.LastReconcileAt = &t
+	}
+	for _, iface := range d.nmSnap.Interfaces {
+		st.Interfaces = append(st.Interfaces, api.NetworkManagerInterface{Name: iface.Name, Manager: iface.Manager})
 	}
 	return st
 }
@@ -218,7 +282,7 @@ func (d *Daemon) SetNetworkManagerMode(mode string) error {
 	d.mu.Lock()
 	d.cfg.NetworkManager = mode
 	d.cfg.NormalizeNetworkManager()
-	d.nmDetected = d.detectNMLocked()
+	d.refreshManagersLocked()
 	parent := d.runCtx
 	d.mu.Unlock()
 	if parent != nil {
@@ -230,7 +294,7 @@ func (d *Daemon) SetNetworkManagerMode(mode string) error {
 // RefreshNetworkManager re-runs detection for explicit status checks.
 func (d *Daemon) RefreshNetworkManager() api.NetworkManagerStatus {
 	d.mu.Lock()
-	d.nmDetected = d.detectNMLocked()
+	d.refreshManagersLocked()
 	st := d.nmStatusLocked()
 	d.mu.Unlock()
 	return st

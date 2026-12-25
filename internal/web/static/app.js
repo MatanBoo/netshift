@@ -373,6 +373,7 @@ function render(snapshot) {
   renderThresholds(st);
   renderProfile(st);
   renderNetworkManager(st);
+  renderNetmgrCompat(st);
   renderVPN(st);
   renderDNS(st);
   renderConntrack(st);
@@ -1129,9 +1130,27 @@ function renderProfile(st) {
   grid.innerHTML = cards.join("");
 }
 
+function managerLabel(name) {
+  switch (String(name || "none")) {
+    case "networkmanager": return "NetworkManager";
+    case "systemd-networkd": return "systemd-networkd";
+    case "dhcpcd": return "dhcpcd";
+    case "netplan": return "netplan";
+    default: return t("netmgrOwnerNone");
+  }
+}
+
+function netmgrMetaText(nm) {
+  const managers = (nm && nm.detected_managers) || [];
+  const detected = managers.length ? (t("netmgrManagers") + ": " + managers.map(managerLabel).join(", ")) : t("netmgrNone");
+  const renderer = nm && nm.netplan_renderer ? (" · " + t("netmgrRenderer") + " " + nm.netplan_renderer) : "";
+  return detected + renderer + " · " + t("nmReconcile") + " " + ((nm && nm.reconciliations) || 0);
+}
+
 function renderNetworkManager(st) {
   const nm = (st && st.network_manager) || {};
-  const show = !!(nm.detected || nm.mode === "enabled" || (nm.mode && nm.mode !== "auto"));
+  const managers = nm.detected_managers || [];
+  const show = !!(nm.detected || managers.length || nm.active || nm.mode === "enabled" || (nm.mode && nm.mode !== "auto"));
   const badge = document.getElementById("nm-badge");
   if (badge) {
     badge.hidden = !show;
@@ -1148,10 +1167,55 @@ function renderNetworkManager(st) {
   const mode = document.getElementById("nm-mode");
   if (mode && !state.nmDirty && document.activeElement !== mode && nm.mode) mode.value = nm.mode;
   const meta = document.getElementById("nm-meta");
-  if (meta) {
-    const detected = nm.detected ? t("nmDetected") : t("nmIdle");
-    meta.textContent = detected + " · " + t("nmReconcile") + " " + (nm.reconciliations || 0);
+  if (meta) meta.textContent = netmgrMetaText(nm);
+}
+
+function renderNetmgrCompat(st) {
+  const nm = (st && st.network_manager) || {};
+  const mode = (nm.mode || "auto").toLowerCase();
+  document.querySelectorAll("#netmgr-modes [data-netmgr-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.netmgrMode === mode);
+  });
+  const pill = document.getElementById("netmgr-pill");
+  if (pill) {
+    pill.textContent = nm.active ? t("nmActive") : t("nmIdle");
+    pill.className = "pill " + (nm.active ? "pill-active" : "pill-standby");
   }
+  const meta = document.getElementById("netmgr-meta");
+  if (meta) meta.textContent = netmgrMetaText(nm);
+  const list = document.getElementById("netmgr-ifaces");
+  if (!list) return;
+  list.replaceChildren();
+  const ifaces = nm.interfaces || [];
+  if (!ifaces.length) {
+    const empty = document.createElement("li");
+    empty.textContent = t("netmgrNone");
+    list.appendChild(empty);
+    return;
+  }
+  ifaces.forEach((iface) => {
+    const item = document.createElement("li");
+    item.textContent = String(iface.name || "") + " · " + managerLabel(iface.manager);
+    list.appendChild(item);
+  });
+}
+
+function bindNetmgr() {
+  document.querySelectorAll("#netmgr-modes [data-netmgr-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api("/api/v1/network-manager", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: btn.dataset.netmgrMode }),
+        });
+        toast(t("nmSaved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
 }
 
 function renderThresholds(st) {
@@ -1584,6 +1648,7 @@ async function boot() {
   bindVPN();
   bindDNS();
   bindConntrack();
+  bindNetmgr();
   bindLayout();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());

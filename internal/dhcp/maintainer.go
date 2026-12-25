@@ -27,14 +27,29 @@ type Maintainer struct {
 	Log    *slog.Logger
 	Now    func() time.Time
 
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	iface   string
-	primary string
-	metric  int
-	managed bool
-	lease   Lease
-	running bool
+	mu          sync.Mutex
+	cancel      context.CancelFunc
+	iface       string
+	primary     string
+	metric      int
+	managed     bool
+	lease       Lease
+	running     bool
+	managedByOS func(string) bool
+}
+
+// SetManagedByOS skips Auto-DHCP when another OS manager already owns iface.
+func (m *Maintainer) SetManagedByOS(fn func(string) bool) {
+	m.mu.Lock()
+	m.managedByOS = fn
+	m.mu.Unlock()
+}
+
+func (m *Maintainer) osManaged(iface string) bool {
+	m.mu.Lock()
+	fn := m.managedByOS
+	m.mu.Unlock()
+	return fn != nil && fn(iface)
 }
 
 func (m *Maintainer) log() *slog.Logger {
@@ -124,6 +139,11 @@ func (m *Maintainer) tick(ctx context.Context, iface, primary string, metric int
 	}
 	if err := CanManage(iface, primary); err != nil {
 		m.log().Debug("auto-dhcp skipped", "iface", iface, "err", err)
+		return
+	}
+	if m.osManaged(iface) {
+		m.log().Debug("auto-dhcp skipped; interface already managed", "iface", iface)
+		m.setManaged(false, Lease{})
 		return
 	}
 	if m.Admin == nil {

@@ -197,7 +197,7 @@
   "profileCooldown": "Failover",
   "profileRecovery": "Wiederherstellung",
   "nmHarmony": "NetworkManager-Harmonie",
-  "nmHelp": "Wenn NetworkManager WLAN neu verbindet oder DHCP erneuert, setzt netshift die Standardrouten-Metriken erneut, ohne mit dem Desktop zu konkurrieren.",
+  "nmHelp": "Wenn NetworkManager, systemd-networkd oder dhcpcd DHCP erneuert, setzt netshift die Standardrouten-Metriken erneut, ohne mit dem Host-Manager zu konkurrieren.",
   "nmMode": "Harmoniemodus",
   "nmAuto": "Auto",
   "nmEnabled": "Aktiviert",
@@ -318,5 +318,12 @@
   "conntrackNone": "Keine Container-Bridges erkannt",
   "conntrackUnavailable": "conntrack-Werkzeug nicht installiert",
   "conntrackBridges": "Bridges",
-  "conntrackLastFlush": "letzte NAT-Bereinigung"
+  "conntrackLastFlush": "letzte NAT-Bereinigung",
+  "netmgrCompat": "Netzwerkmanager-Kompatibilität",
+  "netmgrCompatHelp": "Erkennt NetworkManager, systemd-networkd, netplan und dhcpcd. Auto-DHCP überspringt WAN-Links, die bereits von einem dieser Manager betreut werden, und Routenmetriken werden nach DHCP-Erneuerungen wiederhergestellt.",
+  "netmgrAria": "Kompatibilitätsmodus des Netzwerkmanagers",
+  "netmgrNone": "Kein System-Netzwerkmanager erkannt",
+  "netmgrManagers": "Erkannt",
+  "netmgrRenderer": "netplan-Renderer",
+  "netmgrOwnerNone": "nicht verwaltet"
 }

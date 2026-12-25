@@ -197,7 +197,7 @@
   "profileCooldown": "Failover",
   "profileRecovery": "Recovery",
   "nmHarmony": "NetworkManager harmony",
-  "nmHelp": "When NetworkManager reconnects Wi-Fi or renews DHCP, netshift re-applies default-route metrics without fighting the desktop.",
+  "nmHelp": "When NetworkManager, systemd-networkd, or dhcpcd renews DHCP, netshift re-applies default-route metrics without fighting the host manager.",
   "nmMode": "Harmony mode",
   "nmAuto": "Auto",
   "nmEnabled": "Enabled",
@@ -318,5 +318,12 @@
   "conntrackNone": "No container bridges detected",
   "conntrackUnavailable": "conntrack tool not installed",
   "conntrackBridges": "bridges",
-  "conntrackLastFlush": "last NAT cleanup"
+  "conntrackLastFlush": "last NAT cleanup",
+  "netmgrCompat": "Network Manager Compatibility",
+  "netmgrCompatHelp": "Detect NetworkManager, systemd-networkd, netplan, and dhcpcd. Auto-DHCP skips WAN links those managers already own, and route metrics are restored after DHCP renewals.",
+  "netmgrAria": "Network manager compatibility mode",
+  "netmgrNone": "No OS network manager detected",
+  "netmgrManagers": "Detected",
+  "netmgrRenderer": "netplan renderer",
+  "netmgrOwnerNone": "unmanaged"
 }

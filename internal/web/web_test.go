@@ -165,6 +165,9 @@ func TestServesEmbeddedUIAssets(t *testing.T) {
 			if !bytes.Contains(body, []byte("NetworkManager harmony")) {
 				t.Fatal("dashboard should include NetworkManager harmony controls")
 			}
+			if !bytes.Contains(body, []byte("Network Manager Compatibility")) {
+				t.Fatal("dashboard should include Network Manager Compatibility controls")
+			}
 			if !bytes.Contains(body, []byte("Load balancing")) {
 				t.Fatal("dashboard should include the Load Balancing control")
 			}
@@ -426,6 +429,27 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated conntrack POST=%d", resp.StatusCode)
+	}
+
+	reqNM, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/network-manager", nil)
+	resp, err = http.DefaultClient.Do(reqNM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated network-manager=%d", resp.StatusCode)
+	}
+
+	reqNMPost, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/netmgr", bytes.NewReader([]byte(`{"mode":"enabled"}`)))
+	reqNMPost.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqNMPost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated netmgr POST=%d", resp.StatusCode)
 	}
 
 	reqDHCP, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auto-dhcp", bytes.NewReader([]byte(`{"enabled":false}`)))

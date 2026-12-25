@@ -133,6 +133,21 @@ func TestMaintainerSkipsConfiguredBackupAndStops(t *testing.T) {
 	}
 }
 
+func TestMaintainerSkipsOSManagedInterface(t *testing.T) {
+	admin := &fakeAdmin{
+		view: LinkView{Name: "usb0", Exists: true, Up: false},
+		mac:  []byte{0x02, 0x00, 0x00, 0x00, 0x00, 0x01},
+	}
+	m := &Maintainer{Admin: admin, Dialer: &fakeDialer{}}
+	m.SetManagedByOS(func(iface string) bool { return iface == "usb0" })
+	m.Ensure("usb0", "eth0", 500)
+	time.Sleep(50 * time.Millisecond)
+	m.Stop()
+	if admin.bringUpCount() != 0 || admin.applyCount() != 0 {
+		t.Fatalf("os-managed backup was disturbed: bringUps=%d applies=%d", admin.bringUpCount(), admin.applyCount())
+	}
+}
+
 func TestMaintainerBringsUpAndAppliesHighMetricRoute(t *testing.T) {
 	admin := &fakeAdmin{
 		view: LinkView{Name: "enxda0c7573d807", Exists: true, Up: false},
