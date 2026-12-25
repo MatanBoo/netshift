@@ -2,6 +2,7 @@ package dns
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -281,6 +282,46 @@ func TestResolvConfPreservesLocalResolver(t *testing.T) {
 	}
 }
 
+func TestProbeDNSLoopbackDoesNotBindWANInterface(t *testing.T) {
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:53")
+	if err != nil {
+		t.Skipf("cannot listen on loopback DNS port: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+
+	done := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 512)
+		n, addr, err := conn.ReadFrom(buf)
+		if err != nil {
+			done <- err
+			return
+		}
+		if n < 2 {
+			done <- fmt.Errorf("short DNS query")
+			return
+		}
+		response := make([]byte, 12)
+		copy(response, buf[:2])
+		_, err = conn.WriteTo(response, addr)
+		done <- err
+	}()
+
+	// A non-existent WAN interface makes the old binding fail; loopback must clear it.
+	if !probeDNS("wan0", "127.0.0.1", time.Second) {
+		t.Fatal("loopback DNS probe failed")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("DNS responder did not finish")
+	}
+}
+
 func TestModeOffRestoresAndDoesNotProbeFallback(t *testing.T) {
 	fh := newFakeHost(t)
 	original := []byte("nameserver 203.0.113.53\n")
@@ -321,6 +362,226 @@ func TestUnsupportedBackendDegradesQuietly(t *testing.T) {
 	}
 	if st.LastError != "" {
 		t.Fatalf("unexpected error %q", st.LastError)
+	}
+}
+
+func TestResolvConfWriteLeavesNoTempAndPreservesSymlink(t *testing.T) {
+	fh := newFakeHost(t)
+	dir := filepath.Dir(fh.resolv)
+	target := filepath.Join(dir, "real-resolv.conf")
+	original := []byte("nameserver 203.0.113.53\n")
+	if err := os.WriteFile(target, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, fh.resolv); err != nil {
+		t.Fatal(err)
+	}
+	fh.probeOK["1.1.1.1"] = true
+
+	m := New()
+	m.SetHost(fh.host())
+	st := m.Sync(SyncRequest{
+		Mode:            ModeAuto,
+		Active:          "usb0",
+		FallbackServers: []string{"1.1.1.1"},
+	})
+	if !st.FallbackActive {
+		t.Fatal("expected fallback")
+	}
+	assertNoResolvTemp(t, dir)
+	info, err := os.Lstat(fh.resolv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("resolv.conf symlink was replaced")
+	}
+	gotTarget, err := os.Readlink(fh.resolv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTarget != target {
+		t.Fatalf("symlink target=%s", gotTarget)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "nameserver 1.1.1.1") {
+		t.Fatalf("symlink target was not updated in place: %s", got)
+	}
+
+	if err := m.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	assertNoResolvTemp(t, dir)
+	info, err = os.Lstat(fh.resolv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("restore replaced resolv.conf symlink")
+	}
+	got, err = os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(got)) != "nameserver 203.0.113.53" {
+		t.Fatalf("restore=%s", got)
+	}
+}
+
+func TestResolvConfCrashRestartRestoresOriginal(t *testing.T) {
+	fh := newFakeHost(t)
+	original := []byte("nameserver 203.0.113.53\n")
+	if err := os.WriteFile(fh.resolv, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fh.files[fh.resolv] = original
+	fh.probeOK["1.1.1.1"] = true
+
+	m := New()
+	m.SetHost(fh.host())
+	st := m.Sync(SyncRequest{
+		Mode:            ModeAuto,
+		Active:          "usb0",
+		FallbackServers: []string{"1.1.1.1"},
+	})
+	if !st.FallbackActive {
+		t.Fatal("expected fallback before crash")
+	}
+	backup := fh.resolv + ".netshift.orig"
+	info, err := os.Stat(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("backup permissions=%o", info.Mode().Perm())
+	}
+
+	restarted := New()
+	restarted.SetHost(fh.host())
+	if err := restarted.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(fh.resolv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(got)) != "nameserver 203.0.113.53" {
+		t.Fatalf("crash restore=%s", got)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("backup still present after restore: %v", err)
+	}
+}
+
+func TestResolvConfMissingOriginalRemovedOnRestore(t *testing.T) {
+	fh := newFakeHost(t)
+	m := New()
+	m.SetHost(fh.host())
+	m.mu.Lock()
+	if err := m.saveOriginalLocked(); err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	if err := m.writeFallbackResolvLocked([]string{"1.1.1.1", "8.8.8.8"}); err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	m.mu.Unlock()
+	if _, err := os.Stat(fh.resolv); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(fh.resolv); !os.IsNotExist(err) {
+		t.Fatalf("generated resolv.conf still present: %v", err)
+	}
+}
+
+func TestResolvedRevertAfterDefaultRouteWithHealthyDNS(t *testing.T) {
+	fh := newFakeHost(t)
+	fh.look["resolvectl"] = true
+	fh.links[fh.resolv] = "/run/systemd/resolve/stub-resolv.conf"
+	fh.files[fh.resolv] = []byte("nameserver 127.0.0.53\n")
+	fh.dns["eth0"] = []string{"192.0.2.53"}
+	fh.dns["usb0"] = []string{"192.0.2.53"}
+	fh.probeOK["192.0.2.53"] = true
+
+	m := New()
+	m.SetHost(fh.host())
+	st := m.Sync(SyncRequest{
+		Mode:            ModeAuto,
+		Active:          "eth0",
+		WANs:            []string{"eth0", "usb0"},
+		FallbackServers: []string{"1.1.1.1"},
+	})
+	if st.FallbackActive {
+		t.Fatal("healthy DNS should not enable fallback")
+	}
+	if err := m.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(fh.cmds(), "\n")
+	for _, want := range []string{"resolvectl revert eth0", "resolvectl revert usb0"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in\n%s", want, joined)
+		}
+	}
+}
+
+func TestResolvedRestoresOriginalLinkDNSAfterRecovery(t *testing.T) {
+	fh := newFakeHost(t)
+	fh.look["resolvectl"] = true
+	fh.links[fh.resolv] = "/run/systemd/resolve/stub-resolv.conf"
+	fh.files[fh.resolv] = []byte("nameserver 127.0.0.53\n")
+	fh.dns["usb0"] = []string{"192.0.2.53"}
+	fh.probeOK["1.1.1.1"] = true
+
+	m := New()
+	m.SetHost(fh.host())
+	st := m.Sync(SyncRequest{
+		Mode:            ModeAuto,
+		Active:          "usb0",
+		WANs:            []string{"usb0"},
+		FallbackServers: []string{"1.1.1.1"},
+	})
+	if !st.FallbackActive {
+		t.Fatal("expected fallback while original DNS is down")
+	}
+
+	fh.probeOK["192.0.2.53"] = true
+	st = m.Sync(SyncRequest{
+		Mode:            ModeAuto,
+		Active:          "usb0",
+		WANs:            []string{"usb0"},
+		FallbackServers: []string{"1.1.1.1"},
+	})
+	if st.FallbackActive {
+		t.Fatal("fallback should clear after original link DNS recovers")
+	}
+	joined := strings.Join(fh.cmds(), "\n")
+	if !strings.Contains(joined, "resolvectl dns usb0 192.0.2.53") {
+		t.Fatalf("original link DNS was not restored:\n%s", joined)
+	}
+	fh.mu.Lock()
+	got := append([]string(nil), fh.dns["usb0"]...)
+	fh.mu.Unlock()
+	if len(got) != 1 || got[0] != "192.0.2.53" {
+		t.Fatalf("link dns=%v", got)
+	}
+}
+
+func assertNoResolvTemp(t *testing.T, dir string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, "*.netshift.tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary resolv files remain: %v", matches)
 	}
 }
 

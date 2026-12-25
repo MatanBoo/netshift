@@ -159,6 +159,16 @@ systemd_running() {
 }
 
 ensure_user
+if command -v setfacl >/dev/null 2>&1 && [ -e /etc/resolv.conf ]; then
+	setfacl -m u:netshift:rw /etc/resolv.conf || true
+fi
+mkdir -p /etc/sysctl.d
+cat > /etc/sysctl.d/90-netshift.conf <<'EOF'
+# Managed by netshift: loose reverse-path filtering for policy routing.
+net.ipv4.conf.all.rp_filter = 2
+net.ipv4.conf.default.rp_filter = 2
+EOF
+sysctl -p /etc/sysctl.d/90-netshift.conf >/dev/null 2>&1 || true
 mkdir -p /etc/netshift "$STATE_DIR"
 chown netshift:netshift "$STATE_DIR"
 chmod 0750 "$STATE_DIR"

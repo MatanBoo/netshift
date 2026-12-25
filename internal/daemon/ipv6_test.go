@@ -161,6 +161,47 @@ func TestDaemonIPv6SuppressAndRestore(t *testing.T) {
 	d.restoreIPv6()
 }
 
+func TestDaemonIPv6StatusDoesNotMutateRoutes(t *testing.T) {
+	route.ResetGateway6Cache()
+	table := dualStackMemory()
+	d, _, _ := ipv6Daemon(t, table)
+	driveIPv6(t, d, 250*time.Millisecond)
+	beforeOps := append([]string(nil), table.Ops...)
+	beforeEth := table.Link("eth0")
+	beforeUSB := table.Link("usb0")
+
+	_ = d.IPv6()
+	_ = d.Status()
+	d.mu.Lock()
+	_ = d.ipv6StatusLocked()
+	d.mu.Unlock()
+
+	if len(table.Ops) != len(beforeOps) {
+		t.Fatalf("status read mutated ipv6 routes: before=%v after=%v", beforeOps, table.Ops)
+	}
+	gotEth := table.Link("eth0")
+	gotUSB := table.Link("usb0")
+	if gotEth.Metric != beforeEth.Metric || gotEth.HasDefault != beforeEth.HasDefault {
+		t.Fatalf("eth0 changed after status read: before=%+v after=%+v", beforeEth, gotEth)
+	}
+	if gotUSB.Metric != beforeUSB.Metric || gotUSB.HasDefault != beforeUSB.HasDefault {
+		t.Fatalf("usb0 changed after status read: before=%+v after=%+v", beforeUSB, gotUSB)
+	}
+}
+
+func TestDaemonIPv6ApplySkippedAfterRestore(t *testing.T) {
+	route.ResetGateway6Cache()
+	table := dualStackMemory()
+	d, _, _ := ipv6Daemon(t, table)
+	driveIPv6(t, d, 200*time.Millisecond)
+	d.restoreIPv6()
+	afterRestore := append([]string(nil), table.Ops...)
+	d.applyIPv6()
+	if len(table.Ops) != len(afterRestore) {
+		t.Fatalf("ipv6 apply ran after restore: before=%v after=%v", afterRestore, table.Ops)
+	}
+}
+
 func TestDaemonIPv4OnlyNoop(t *testing.T) {
 	route.ResetGateway6Cache()
 	table := &ipv6.MemoryTable{Links: map[string]*ipv6.MemoryLink{

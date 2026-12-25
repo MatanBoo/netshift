@@ -94,7 +94,7 @@ func (d *Daemon) oldWANIPLocked(from string, snaps []failover.Snapshot) string {
 // The work runs asynchronously with a bounded timeout so failover is never stalled.
 func (d *Daemon) flushConntrackOnSwitch(from string, snaps []failover.Snapshot) {
 	d.mu.Lock()
-	mode := d.cfg.Conntrack.Mode
+	var mode string
 	d.cfg.NormalizeConntrack()
 	mode = d.cfg.Conntrack.Mode
 	ip := d.oldWANIPLocked(from, snaps)

@@ -65,7 +65,6 @@ type Manager struct {
 	procRoot string
 	mode     string
 
-	previous  map[string]int
 	adjusted  map[string]bool
 	lastError string
 	logged    map[string]bool
@@ -89,7 +88,6 @@ func NewWithFS(sys FS, procRoot string) *Manager {
 		fs:       sys,
 		procRoot: procRoot,
 		mode:     ModeAuto,
-		previous: map[string]int{},
 		adjusted: map[string]bool{},
 		logged:   map[string]bool{},
 		status: Status{
@@ -312,11 +310,6 @@ func (m *Manager) writeLocked(name string, value int) error {
 		return fmt.Errorf("rp_filter write only supports loose mode (2)")
 	}
 	path := m.path(name)
-	if _, seen := m.previous[name]; !seen {
-		if cur, err := m.readLocked(name); err == nil {
-			m.previous[name] = cur
-		}
-	}
 	if err := m.fs.WriteFile(path, []byte(strconv.Itoa(value)+"\n"), 0o644); err != nil {
 		return err
 	}
@@ -372,17 +365,6 @@ func cloneStatus(st Status) Status {
 		out.Interfaces = []InterfaceStatus{}
 	} else {
 		out.Interfaces = append([]InterfaceStatus(nil), st.Interfaces...)
-	}
-	return out
-}
-
-// Previous returns recorded original values for adjusted knobs.
-func (m *Manager) Previous() map[string]int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make(map[string]int, len(m.previous))
-	for k, v := range m.previous {
-		out[k] = v
 	}
 	return out
 }

@@ -13,6 +13,9 @@ func probeDNS(iface, server string, timeout time.Duration) bool {
 	if ip == nil {
 		return false
 	}
+	if ip.IsLoopback() {
+		iface = ""
+	}
 	if timeout <= 0 {
 		timeout = probeTimeout
 	}

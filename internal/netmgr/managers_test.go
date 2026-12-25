@@ -83,6 +83,29 @@ func TestInspectDHCPCDFromPIDAndProc(t *testing.T) {
 	}
 }
 
+func TestInspectDHCPCDWithNetworkdUnmanaged(t *testing.T) {
+	root := t.TempDir()
+	d := testDetector(t, root)
+	d.Run = func(name string, args ...string) (string, error) {
+		if name == "systemctl" && len(args) == 2 && args[0] == "is-active" {
+			if args[1] == "dhcpcd" || args[1] == "systemd-networkd" {
+				return "active\n", nil
+			}
+		}
+		return "", os.ErrNotExist
+	}
+	mustWrite(t, filepath.Join(root, "run", "systemd", "netif", "links", "5"), "ADMIN_STATE=unmanaged\n")
+	mustWrite(t, filepath.Join(root, "sys", "class", "net", "usb0", "ifindex"), "5\n")
+
+	snap := d.Inspect([]string{"usb0"})
+	if !snap.DHCPCD || !snap.SystemdNetworkd {
+		t.Fatalf("dhcpcd=%v networkd=%v", snap.DHCPCD, snap.SystemdNetworkd)
+	}
+	if snap.Owner("usb0") != ManagerDHCPCD {
+		t.Fatalf("unmanaged usb0 should be owned by dhcpcd, got %s", snap.Owner("usb0"))
+	}
+}
+
 func TestInspectDHCPCDFromSystemctlAndPgrep(t *testing.T) {
 	root := t.TempDir()
 	d := testDetector(t, root)

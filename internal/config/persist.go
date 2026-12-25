@@ -190,14 +190,7 @@ func UpdateAutoDHCP(path string, enabled bool) error {
 		return err
 	}
 	setMapBool(root, "auto_dhcp", enabled)
-	out, err := yaml.Marshal(doc)
-	if err != nil {
-		return fmt.Errorf("encode config %s: %w", path, err)
-	}
-	if err := os.WriteFile(path, out, 0o600); err != nil {
-		return fmt.Errorf("write config %s: %w", path, err)
-	}
-	return nil
+	return writeConfigDoc(path, doc)
 }
 
 func parseConfigDoc(path string, data []byte) (*yaml.Node, *yaml.Node, error) {

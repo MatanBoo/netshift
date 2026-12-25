@@ -154,24 +154,3 @@ func HarmonyActive(mode string, detected bool) bool {
 		return detected
 	}
 }
-
-// ResolvManaged reports whether resolv.conf is owned by NetworkManager or
-// systemd-resolved. A missing file is treated as unmanaged.
-func ResolvManaged(path string) bool {
-	if path == "" {
-		path = "/etc/resolv.conf"
-	}
-	target, err := os.Readlink(path)
-	if err == nil {
-		lower := strings.ToLower(target)
-		return strings.Contains(lower, "networkmanager") ||
-			strings.Contains(lower, "systemd/resolve") ||
-			strings.Contains(lower, "resolvconf")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	text := strings.ToLower(string(data))
-	return strings.Contains(text, "networkmanager") || strings.Contains(text, "systemd-resolved")
-}

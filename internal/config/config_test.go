@@ -319,6 +319,32 @@ func TestUpdateAutoDHCPPreservesOtherFields(t *testing.T) {
 	}
 }
 
+func TestUpdateAutoDHCPAtomic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0"}, DetectedLink{Name: "usb0"})
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateAutoDHCP(path, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("config permissions=%o", info.Mode().Perm())
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, ".netshift-config-*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("leftover temporary config files: %v", matches)
+	}
+}
+
 func TestUpdateAutoDHCPReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

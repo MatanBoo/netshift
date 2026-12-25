@@ -254,6 +254,8 @@ func (d *Daemon) applyDNS(active string) {
 func (d *Daemon) restoreDNS() {
 	d.dnsMu.Lock()
 	defer d.dnsMu.Unlock()
+	d.dnsStopping = true
+	d.dnsGen++
 	d.mu.Lock()
 	mgr := d.dnsMgr
 	d.mu.Unlock()
@@ -266,10 +268,18 @@ func (d *Daemon) restoreDNS() {
 }
 
 func (d *Daemon) syncDNSAsync(active string, wait bool) {
+	d.dnsMu.Lock()
+	d.dnsGen++
+	gen := d.dnsGen
+	hook := d.dnsAsyncStartHook
+	d.dnsMu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		d.syncDNS(active)
+		if hook != nil {
+			hook()
+		}
+		d.syncDNSGen(active, gen)
 	}()
 	if wait {
 		<-done
@@ -277,17 +287,23 @@ func (d *Daemon) syncDNSAsync(active string, wait bool) {
 }
 
 func (d *Daemon) syncDNS(active string) {
+	d.syncDNSGen(active, 0)
+}
+
+func (d *Daemon) syncDNSGen(active string, gen uint64) {
 	d.dnsMu.Lock()
 	defer d.dnsMu.Unlock()
+	if d.dnsStopping {
+		return
+	}
+	if gen != 0 && gen != d.dnsGen {
+		return
+	}
 	d.mu.Lock()
 	mgr := d.dnsMgr
 	mode := d.cfg.DNS.Mode
 	fallback := append([]string(nil), d.cfg.DNS.FallbackServers...)
 	wans := d.cfg.ChainNames()
-	var ifaceDNS []string
-	if iface := d.ifaceByNameLocked(active); iface != nil {
-		ifaceDNS = append([]string(nil), iface.cfg.DNS...)
-	}
 	if strings.TrimSpace(active) == "" {
 		active = d.engine.Active()
 	}
@@ -300,7 +316,6 @@ func (d *Daemon) syncDNS(active string) {
 		Active:          active,
 		WANs:            wans,
 		FallbackServers: fallback,
-		IfaceDNS:        ifaceDNS,
 	})
 	d.mu.Lock()
 	d.dnsStatus = dnsStatusFromManager(st, mode)

@@ -37,7 +37,13 @@ func ipv6RequestFromPlan(mode, active string, plan route.Plan) ipv6.ApplyRequest
 }
 
 func (d *Daemon) applyIPv6() {
+	d.ipv6Mu.Lock()
+	defer d.ipv6Mu.Unlock()
 	d.mu.Lock()
+	if d.ipv6Stopping {
+		d.mu.Unlock()
+		return
+	}
 	mgr := d.ipv6ManagerLocked()
 	active := d.engine.Active()
 	now := d.clock()
@@ -54,7 +60,10 @@ func (d *Daemon) applyIPv6() {
 }
 
 func (d *Daemon) restoreIPv6() {
+	d.ipv6Mu.Lock()
+	defer d.ipv6Mu.Unlock()
 	d.mu.Lock()
+	d.ipv6Stopping = true
 	mgr := d.v6Mgr
 	d.mu.Unlock()
 	if mgr == nil {
@@ -76,14 +85,6 @@ func (d *Daemon) ipv6DriftedLocked() bool {
 
 func (d *Daemon) ipv6StatusLocked() api.IPv6Status {
 	mgr := d.ipv6ManagerLocked()
-	active := ""
-	if d.engine != nil {
-		active = d.engine.Active()
-	}
-	now := d.clock()
-	snaps := d.snapshotsLocked(now)
-	plan := d.buildRoutePlanLocked(active, snaps)
-	_ = mgr.Apply(ipv6RequestFromPlan(d.cfg.IPv6.Mode, active, plan))
 	st := mgr.Status()
 	out := api.IPv6Status{
 		Mode:       st.Mode,
