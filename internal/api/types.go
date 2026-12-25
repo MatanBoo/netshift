@@ -69,7 +69,25 @@ type Status struct {
 	NetworkManager      NetworkManagerStatus `json:"network_manager"`
 	LoadBalance         LoadBalanceStatus    `json:"load_balance"`
 	VPN                 VPNStatus            `json:"vpn"`
+	Conntrack           ConntrackStatus      `json:"conntrack"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+}
+
+// ConntrackStatus is live Docker / NAT conntrack compatibility state.
+type ConntrackStatus struct {
+	Mode             string     `json:"mode"`
+	Available        bool       `json:"available"`
+	DetectedBridges  []string   `json:"detected_bridges"`
+	LastFlushAt      *time.Time `json:"last_flush_at,omitempty"`
+	LastFlushIP      string     `json:"last_flush_ip,omitempty"`
+	LastFlushedCount int        `json:"last_flushed_count"`
+	LastError        string     `json:"last_error,omitempty"`
+}
+
+// ConntrackRequest updates conntrack.mode and optionally flushes stale NAT entries.
+type ConntrackRequest struct {
+	Mode   string `json:"mode"`
+	Action string `json:"action,omitempty"`
 }
 
 // VPNInterface is one detected tunnel.
@@ -370,6 +388,8 @@ type Controller interface {
 	SetVPNMode(mode string) error
 	DNS() DNSStatus
 	UpdateDNS(DNSRequest) error
+	Conntrack() ConntrackStatus
+	UpdateConntrack(ConntrackRequest) error
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

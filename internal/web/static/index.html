@@ -179,6 +179,23 @@
                 <button class="btn" id="dns-flush" type="button" data-i18n="dnsFlush">Flush DNS</button>
               </div>
             </section>
+            <section class="vpn-card" id="conntrack-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="conntrackCompat">Docker / Conntrack Compatibility</strong>
+                  <p class="muted" data-i18n="conntrackCompatHelp">Keep Docker, Podman, LXC, and VM bridges off the WAN list. After failover, Auto deletes only NAT entries pinned to the old WAN IP so containers can reconnect without dropping LAN, SSH, or VPN sessions.</p>
+                </div>
+                <span id="conntrack-pill" class="pill pill-standby">Auto</span>
+              </div>
+              <div class="seg" id="conntrack-modes" role="group" aria-label="Docker and conntrack compatibility mode" data-i18n-aria="conntrackAria">
+                <button class="tab is-active" type="button" data-conntrack-mode="auto" data-i18n="conntrackAuto">Auto</button>
+                <button class="tab" type="button" data-conntrack-mode="off" data-i18n="conntrackOff">Off</button>
+              </div>
+              <p class="muted" id="conntrack-meta"></p>
+              <div class="channel-actions">
+                <button class="btn" id="conntrack-flush" type="button" data-i18n="conntrackFlush">Flush stale NAT</button>
+              </div>
+            </section>
             <section class="chain-card" id="chain-card">
               <div class="section-head">
                 <div>

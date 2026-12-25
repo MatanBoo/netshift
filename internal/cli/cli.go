@@ -69,6 +69,8 @@ func Run(args []string) int {
 		return cmdHooks(args[1:])
 	case "dns":
 		return cmdDNS(args[1:])
+	case "conntrack":
+		return cmdConntrack(args[1:])
 	case "speedtest":
 		return cmdSpeedtest(args[1:])
 	case "integrations":
@@ -122,6 +124,7 @@ Usage:
   netshift interfaces reorder <iface1,iface2,...> [--json] [--socket path] [--config path]
   netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]
   netshift dns [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
+  netshift conntrack [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
   netshift speedtest [iface] [--json] [--socket path] [--config path]
   netshift integrations [--json] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
@@ -467,6 +470,16 @@ func printStatus(st api.Status) {
 		}
 		if st.LoadBalance.OverflowReason == "vpn_protect" {
 			fmt.Printf("  vpn_protect")
+		}
+		fmt.Println()
+	}
+	if len(st.Conntrack.DetectedBridges) > 0 || st.Conntrack.Mode != "" {
+		fmt.Printf("Containers/Conntrack: mode=%s available=%s", emptyDash(st.Conntrack.Mode), onOff(st.Conntrack.Available))
+		if len(st.Conntrack.DetectedBridges) > 0 {
+			fmt.Printf(" bridges=%s", strings.Join(st.Conntrack.DetectedBridges, ","))
+		}
+		if st.Conntrack.LastFlushIP != "" {
+			fmt.Printf(" last_flush=%s count=%d", st.Conntrack.LastFlushIP, st.Conntrack.LastFlushedCount)
 		}
 		fmt.Println()
 	}

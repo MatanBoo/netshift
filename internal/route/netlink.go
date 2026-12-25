@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/MatanBoo/netshift/internal/virtif"
 	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
@@ -28,6 +29,9 @@ func (NetlinkManager) Reconcile(specs ...Spec) error {
 
 func ensureDefault(spec Spec) error {
 	if spec.Iface == "" {
+		return nil
+	}
+	if virtif.IsVirtualContainerOrVMInterface(spec.Iface) {
 		return nil
 	}
 	link, err := netlink.LinkByName(spec.Iface)

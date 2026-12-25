@@ -306,5 +306,17 @@
   "dnsHealthy": "正常",
   "dnsUnhealthy": "异常",
   "dnsFallback": "备用已启用",
-  "dnsBackend": "后端"
+  "dnsBackend": "后端",
+  "conntrackCompat": "Docker / Conntrack 兼容",
+  "conntrackCompatHelp": "Docker、Podman、LXC 和虚拟机网桥不会被当作 WAN。故障切换后，自动模式只删除绑定到旧 WAN IP 的 NAT 条目，让容器重新连接，同时不断开局域网、SSH 或 VPN 会话。",
+  "conntrackAuto": "自动",
+  "conntrackOff": "关闭",
+  "conntrackAria": "Docker 与 conntrack 兼容模式",
+  "conntrackFlush": "清理过期 NAT",
+  "conntrackFlushed": "已清理过期 NAT 条目",
+  "conntrackSaved": "已保存 conntrack 模式",
+  "conntrackNone": "未检测到容器网桥",
+  "conntrackUnavailable": "未安装 conntrack 工具",
+  "conntrackBridges": "网桥",
+  "conntrackLastFlush": "上次 NAT 清理"
 }

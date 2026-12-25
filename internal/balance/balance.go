@@ -3,6 +3,8 @@ package balance
 import (
 	"strings"
 	"time"
+
+	"github.com/MatanBoo/netshift/internal/virtif"
 )
 
 const (
@@ -22,6 +24,7 @@ const (
 	ReasonMetered       = "metered"
 	ReasonUnhealthy     = "unhealthy"
 	ReasonDown          = "down"
+	ReasonVirtual       = "virtual"
 )
 
 // Policy is the live load-balancing configuration.
@@ -154,6 +157,10 @@ func Classify(policy Policy, links []Link) (eligible []Link, excluded []Exclusio
 	policy = NormalizePolicy(policy)
 	for _, link := range links {
 		if strings.TrimSpace(link.Name) == "" {
+			continue
+		}
+		if virtif.IsVirtualContainerOrVMInterface(link.Name) {
+			excluded = append(excluded, Exclusion{Name: link.Name, Reason: ReasonVirtual})
 			continue
 		}
 		if link.Down || !link.Healthy {

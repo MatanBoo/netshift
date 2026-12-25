@@ -183,6 +183,7 @@ func TestLegacyConfigStatusDefaults(t *testing.T) {
 func harmonyDaemon(t *testing.T) (*Daemon, *route.Memory) {
 	t.Helper()
 	cfg := config.Defaults()
+	cfg.Conntrack.Mode = "off"
 	cfg.Interfaces.Primary.Name = "eth0"
 	cfg.Interfaces.Backup.Name = "usb0"
 	cfg.NormalizeInterfaces()

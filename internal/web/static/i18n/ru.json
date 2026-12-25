@@ -306,5 +306,17 @@
   "dnsHealthy": "исправен",
   "dnsUnhealthy": "неисправен",
   "dnsFallback": "резерв активен",
-  "dnsBackend": "механизм"
+  "dnsBackend": "механизм",
+  "conntrackCompat": "Совместимость Docker / Conntrack",
+  "conntrackCompatHelp": "Мосты Docker, Podman, LXC и ВМ не считаются WAN. После переключения режим Авто удаляет только NAT-записи, привязанные к старому IP WAN, чтобы контейнеры переподключились без обрыва LAN, SSH или VPN.",
+  "conntrackAuto": "Авто",
+  "conntrackOff": "Выкл.",
+  "conntrackAria": "Режим совместимости Docker и conntrack",
+  "conntrackFlush": "Сбросить устаревший NAT",
+  "conntrackFlushed": "Устаревшие NAT-записи сброшены",
+  "conntrackSaved": "Режим conntrack сохранён",
+  "conntrackNone": "Мосты контейнеров не обнаружены",
+  "conntrackUnavailable": "утилита conntrack не установлена",
+  "conntrackBridges": "мосты",
+  "conntrackLastFlush": "последняя очистка NAT"
 }

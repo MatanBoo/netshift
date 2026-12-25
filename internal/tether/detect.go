@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/MatanBoo/netshift/internal/virtif"
 )
 
 // KnownDrivers are Linux USB tethering / mobile-broadband netdev drivers.
@@ -121,17 +123,20 @@ func SkipName(name, primary string) bool {
 	if primary != "" && n == strings.ToLower(strings.TrimSpace(primary)) {
 		return true
 	}
+	if virtif.IsVirtualContainerOrVMInterface(n) {
+		return true
+	}
 	prefixes := []string{
-		"tailscale", "docker", "br-", "veth", "virbr", "tun", "tap",
+		"tailscale", "tun", "tap",
 		"wg", "nordlynx", "proton", "pvpn", "mullvad", "zt", "ppp", "ipsec", "xfrm", "utun",
-		"cni", "flannel", "kube", "dummy", "ifb", "vnet", "lxc", "podman",
+		"kube", "dummy", "ifb", "vnet",
 	}
 	for _, p := range prefixes {
 		if strings.HasPrefix(n, p) {
 			return true
 		}
 	}
-	return n == "docker0"
+	return false
 }
 
 // ResolveBackup chooses the live backup interface name.

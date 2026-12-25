@@ -306,5 +306,17 @@
   "dnsHealthy": "سليم",
   "dnsUnhealthy": "غير سليم",
   "dnsFallback": "الاحتياطي نشط",
-  "dnsBackend": "المحرك"
+  "dnsBackend": "المحرك",
+  "conntrackCompat": "توافق Docker / Conntrack",
+  "conntrackCompatHelp": "تبقى جسور Docker وPodman وLXC والآلات الافتراضية خارج قائمة WAN. بعد التحويل يحذف الوضع التلقائي فقط إدخالات NAT المرتبطة بعنوان WAN القديم حتى تعيد الحاويات الاتصال دون قطع LAN أو SSH أو VPN.",
+  "conntrackAuto": "تلقائي",
+  "conntrackOff": "إيقاف",
+  "conntrackAria": "وضع توافق Docker وconntrack",
+  "conntrackFlush": "مسح NAT القديم",
+  "conntrackFlushed": "تم مسح إدخالات NAT القديمة",
+  "conntrackSaved": "تم حفظ وضع conntrack",
+  "conntrackNone": "لم يتم اكتشاف جسور حاويات",
+  "conntrackUnavailable": "أداة conntrack غير مثبتة",
+  "conntrackBridges": "الجسور",
+  "conntrackLastFlush": "آخر تنظيف NAT"
 }

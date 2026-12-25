@@ -44,6 +44,10 @@ The Compose file adds only `NET_ADMIN` and `NET_RAW`. Docker already grants `NET
 | `/etc/netshift` | `config.yaml` |
 | `/var/lib/netshift` | `state.json`, history, metrics, usage |
 
+## Host containers and conntrack
+
+When netshift itself runs on a Docker, Podman, LXC, or libvirt host, container and VM bridges such as `docker0`, `br-*`, `virbr*`, and `podman*` are never selected as WAN links. After a WAN failover, `conntrack.mode: auto` deletes only NAT entries pinned to the previous WAN IP. Install `conntrack` on the host if you want that cleanup; a missing binary is reported as unavailable and does not block failover.
+
 ## DNS compatibility
 
 If `dns.mode` is `auto` and `resolvectl` is absent, `netshift` may rewrite `/etc/resolv.conf` when the current public/ISP resolvers fail a probe on the active WAN. Inside Docker that is the container file unless you bind-mount the host resolver. Set `dns.mode: off` unless you mount `/etc/resolv.conf`.

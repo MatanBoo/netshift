@@ -11,6 +11,7 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/conntrack"
 	"github.com/MatanBoo/netshift/internal/dhcp"
 	"github.com/MatanBoo/netshift/internal/dns"
 	"github.com/MatanBoo/netshift/internal/failover"
@@ -23,6 +24,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/speedtest"
 	"github.com/MatanBoo/netshift/internal/tether"
 	"github.com/MatanBoo/netshift/internal/usage"
+	"github.com/MatanBoo/netshift/internal/virtif"
 	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/MatanBoo/netshift/internal/web"
 )
@@ -97,6 +99,8 @@ type Daemon struct {
 	vpnTable        vpn.Table
 	vpnSnap         vpn.Snapshot
 	vpnMigrated     []vpn.EndpointRoute
+	ctMgr           *conntrack.Manager
+	lastWANIP       map[string]string
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -150,6 +154,8 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		nmDetect:         defaultNMDetect,
 		vpnScan:          defaultVPNScanner(),
 		vpnTable:         defaultVPNTable(),
+		ctMgr:            defaultConntrackManager(),
+		lastWANIP:        map[string]string{},
 	}
 	d.nmDetected = d.nmDetect()
 	d.wakes[primary] = d.primaryWake
@@ -498,6 +504,7 @@ func (d *Daemon) evaluate(now time.Time) {
 	active := d.engine.Active()
 	mode := d.engine.Mode()
 	d.noteDegradedLocked(snaps)
+	d.rememberWANIPsLocked(snaps)
 	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	d.mu.Unlock()
@@ -508,6 +515,7 @@ func (d *Daemon) evaluate(now time.Time) {
 		d.runHook(decision, mode)
 		d.notifySwitch(decision, mode)
 		d.applyDNS(active)
+		d.flushConntrackOnSwitch(decision.From, snaps)
 		d.mu.Lock()
 		d.failoverTotal++
 		d.mu.Unlock()
@@ -607,6 +615,9 @@ func routeSpecs(active string, snaps []failover.Snapshot, chain []string, active
 		if gw == nil {
 			gw = route.CachedGateway(s.Name)
 		}
+		if virtif.IsVirtualContainerOrVMInterface(s.Name) {
+			continue
+		}
 		specs = append(specs, route.Spec{Iface: s.Name, Gateway: gw, Metric: metric})
 	}
 	return specs
@@ -695,6 +706,7 @@ func (d *Daemon) Status() api.Status {
 	defer d.mu.Unlock()
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
+	d.rememberWANIPsLocked(snaps)
 	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
@@ -786,6 +798,7 @@ func (d *Daemon) Switch(target string) error {
 	}
 	now := time.Now()
 	snaps := d.snapshotsLocked(now)
+	d.rememberWANIPsLocked(snaps)
 	primary, backup := d.primaryBackupSnapsLocked(snaps)
 	decision, err := d.engine.ForceManual(now, resolved)
 	active := d.engine.Active()
@@ -809,6 +822,7 @@ func (d *Daemon) Switch(target string) error {
 		d.runHook(decision, failover.ModeManual)
 		d.notifySwitch(decision, failover.ModeManual)
 		d.applyDNS(active)
+		d.flushConntrackOnSwitch(decision.From, snaps)
 		d.mu.Lock()
 		d.failoverTotal++
 		d.mu.Unlock()
@@ -825,6 +839,7 @@ func (d *Daemon) Auto() error {
 	d.engine.EnableAuto()
 	now := time.Now()
 	snaps := d.snapshotsLocked(now)
+	d.rememberWANIPsLocked(snaps)
 	primary, backup := d.primaryBackupSnapsLocked(snaps)
 	decision := d.engine.EvaluateAll(now, snaps)
 	active := d.engine.Active()
@@ -835,6 +850,7 @@ func (d *Daemon) Auto() error {
 		d.runHook(decision, mode)
 		d.notifySwitch(decision, mode)
 		d.applyDNS(active)
+		d.flushConntrackOnSwitch(decision.From, snaps)
 		d.mu.Lock()
 		d.failoverTotal++
 		d.mu.Unlock()

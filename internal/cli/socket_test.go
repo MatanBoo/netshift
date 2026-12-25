@@ -113,6 +113,16 @@ func (s *socketCtrl) SetVPNMode(mode string) error {
 	s.status.VPN.Mode = mode
 	return nil
 }
+func (s *socketCtrl) Conntrack() api.ConntrackStatus { return s.status.Conntrack }
+func (s *socketCtrl) UpdateConntrack(req api.ConntrackRequest) error {
+	if req.Mode != "" {
+		s.status.Conntrack.Mode = req.Mode
+	}
+	if req.Action == "flush" {
+		s.status.Conntrack.LastFlushIP = "203.0.113.10"
+	}
+	return nil
+}
 func (s *socketCtrl) DNS() api.DNSStatus { return s.status.DNS }
 func (s *socketCtrl) UpdateDNS(req api.DNSRequest) error {
 	if req.Mode != "" {
@@ -326,6 +336,22 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"dns", "mode", "bogus", "--socket", sock}); code != 2 {
 		t.Fatalf("invalid dns mode exit %d", code)
+	}
+
+	if code := Run([]string{"conntrack", "mode", "off", "--socket", sock}); code != 0 {
+		t.Fatalf("conntrack mode exit %d", code)
+	}
+	if ctrl.status.Conntrack.Mode != "off" {
+		t.Fatalf("conntrack=%+v", ctrl.status.Conntrack)
+	}
+	if code := Run([]string{"conntrack", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("conntrack status --json exit %d", code)
+	}
+	if code := Run([]string{"conntrack", "flush", "--socket", sock}); code != 0 {
+		t.Fatalf("conntrack flush exit %d", code)
+	}
+	if code := Run([]string{"conntrack", "mode", "bogus", "--socket", sock}); code != 2 {
+		t.Fatalf("invalid conntrack mode exit %d", code)
 	}
 
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {

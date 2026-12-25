@@ -5,6 +5,7 @@ package route
 import (
 	"fmt"
 
+	"github.com/MatanBoo/netshift/internal/virtif"
 	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
@@ -41,6 +42,9 @@ func (NetlinkManager) ReconcilePlan(plan Plan) error {
 func installMultipath(metric int, hops []Hop) (bool, error) {
 	mp := make([]*netlink.NexthopInfo, 0, len(hops))
 	for _, hop := range hops {
+		if virtif.IsVirtualContainerOrVMInterface(hop.Iface) {
+			continue
+		}
 		link, err := netlink.LinkByName(hop.Iface)
 		if err != nil {
 			continue
@@ -110,6 +114,9 @@ func installMultipath(metric int, hops []Hop) (bool, error) {
 
 func clearPoolUnicastDefaults(hops []Hop, metric int) error {
 	for _, hop := range hops {
+		if virtif.IsVirtualContainerOrVMInterface(hop.Iface) {
+			continue
+		}
 		link, err := netlink.LinkByName(hop.Iface)
 		if err != nil {
 			continue
@@ -262,6 +269,9 @@ func BuildMultipathNexthops(indexes map[string]int, hops []Hop) []*netlink.Nexth
 	hops = NormalizeHops(hops)
 	out := make([]*netlink.NexthopInfo, 0, len(hops))
 	for _, hop := range hops {
+		if virtif.IsVirtualContainerOrVMInterface(hop.Iface) {
+			continue
+		}
 		idx, ok := indexes[hop.Iface]
 		if !ok {
 			continue

@@ -306,5 +306,17 @@
   "dnsHealthy": "תקין",
   "dnsUnhealthy": "לא תקין",
   "dnsFallback": "גיבוי פעיל",
-  "dnsBackend": "מנגנון"
+  "dnsBackend": "מנגנון",
+  "conntrackCompat": "תאימות Docker / Conntrack",
+  "conntrackCompatHelp": "גשרי Docker, Podman, LXC ומכונות וירטואליות לא נחשבים קישורי WAN. אחרי מעבר גיבוי, מצב אוטומטי מוחק רק רשומות NAT שצמודות לכתובת ה-WAN הישנה, כך שמכולות יכולות להתחבר מחדש בלי לנתק LAN, SSH או VPN.",
+  "conntrackAuto": "אוטומטי",
+  "conntrackOff": "כבוי",
+  "conntrackAria": "מצב תאימות Docker ו-conntrack",
+  "conntrackFlush": "ניקוי NAT ישן",
+  "conntrackFlushed": "רשומות NAT ישנות נוקו",
+  "conntrackSaved": "מצב conntrack נשמר",
+  "conntrackNone": "לא זוהו גשרי מכולות",
+  "conntrackUnavailable": "כלי conntrack לא מותקן",
+  "conntrackBridges": "גשרים",
+  "conntrackLastFlush": "ניקוי NAT אחרון"
 }

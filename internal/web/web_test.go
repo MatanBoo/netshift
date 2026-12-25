@@ -87,6 +87,13 @@ func (f *fakeCtrl) SetVPNMode(mode string) error {
 	f.status.VPN.Mode = mode
 	return nil
 }
+func (f *fakeCtrl) Conntrack() api.ConntrackStatus { return f.status.Conntrack }
+func (f *fakeCtrl) UpdateConntrack(req api.ConntrackRequest) error {
+	if req.Mode != "" {
+		f.status.Conntrack.Mode = req.Mode
+	}
+	return nil
+}
 func (f *fakeCtrl) DNS() api.DNSStatus { return f.status.DNS }
 func (f *fakeCtrl) UpdateDNS(req api.DNSRequest) error {
 	if req.Mode != "" {
@@ -398,6 +405,27 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated dns POST=%d", resp.StatusCode)
+	}
+
+	reqCT, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/conntrack", nil)
+	resp, err = http.DefaultClient.Do(reqCT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated conntrack=%d", resp.StatusCode)
+	}
+
+	reqCTPost, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/conntrack", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	reqCTPost.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqCTPost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated conntrack POST=%d", resp.StatusCode)
 	}
 
 	reqDHCP, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auto-dhcp", bytes.NewReader([]byte(`{"enabled":false}`)))

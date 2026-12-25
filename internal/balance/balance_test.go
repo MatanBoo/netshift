@@ -44,6 +44,25 @@ func TestClassifyExcludesMeteredAndSaver(t *testing.T) {
 	}
 }
 
+func TestClassifyExcludesVirtualContainerInterfaces(t *testing.T) {
+	eligible, excluded := Classify(Policy{Mode: ModeOn}, []Link{
+		{Name: "eth0", Healthy: true, Active: true},
+		{Name: "docker0", Healthy: true},
+		{Name: "br-abc", Healthy: true},
+		{Name: "virbr0", Healthy: true},
+	})
+	if len(eligible) != 1 || eligible[0].Name != "eth0" {
+		t.Fatalf("eligible=%v", namesOf(eligible))
+	}
+	got := map[string]string{}
+	for _, ex := range excluded {
+		got[ex.Name] = ex.Reason
+	}
+	if got["docker0"] != ReasonVirtual || got["br-abc"] != ReasonVirtual || got["virbr0"] != ReasonVirtual {
+		t.Fatalf("excluded=%v", got)
+	}
+}
+
 func TestActiveMeteredLinkStaysEligible(t *testing.T) {
 	eligible, _ := Classify(Policy{Mode: ModeOn}, []Link{
 		{Name: "usb0", Healthy: true, Active: true, Cellular: true, Saver: true},

@@ -89,6 +89,17 @@ func (f *fakeCtrl) SetVPNMode(mode string) error {
 	f.status.VPN.Mode = mode
 	return f.err
 }
+func (f *fakeCtrl) Conntrack() ConntrackStatus { return f.status.Conntrack }
+func (f *fakeCtrl) UpdateConntrack(req ConntrackRequest) error {
+	if req.Mode != "" {
+		f.status.Conntrack.Mode = req.Mode
+	}
+	if req.Action == "flush" {
+		f.status.Conntrack.LastFlushIP = "203.0.113.10"
+		f.status.Conntrack.LastFlushedCount = 2
+	}
+	return f.err
+}
 func (f *fakeCtrl) DNS() DNSStatus { return f.status.DNS }
 func (f *fakeCtrl) UpdateDNS(req DNSRequest) error {
 	if req.Mode != "" {
@@ -269,6 +280,57 @@ func TestDNSModeEndpoint(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid dns action code=%d", resp.StatusCode)
+	}
+}
+
+func TestConntrackModeEndpoint(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{Conntrack: ConntrackStatus{Mode: "auto", DetectedBridges: []string{"docker0"}}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/conntrack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET conntrack=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/conntrack", "application/json", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.Conntrack.Mode != "off" {
+		t.Fatalf("POST conntrack code=%d mode=%s", resp.StatusCode, ctrl.status.Conntrack.Mode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/conntrack", "application/json", bytes.NewReader([]byte(`{"mode":"protect"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid conntrack mode code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/conntrack", "application/json", bytes.NewReader([]byte(`{"action":"flush"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("flush conntrack code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/conntrack", "application/json", bytes.NewReader([]byte(`{"action":"wipe"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid conntrack action code=%d", resp.StatusCode)
 	}
 }
 

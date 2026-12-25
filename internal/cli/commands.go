@@ -1867,6 +1867,96 @@ func printDNS(st api.DNSStatus) {
 	}
 }
 
+func cmdConntrack(args []string) int {
+	fs := flag.NewFlagSet("conntrack", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	cmd := ""
+	if len(positionals) > 0 {
+		cmd = strings.ToLower(positionals[0])
+	}
+	switch cmd {
+	case "", "status":
+		var st api.ConntrackStatus
+		if err := apiGET(sock, "/v1/conntrack", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printConntrack(st)
+		return 0
+	case "mode":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift conntrack mode <auto|off>")
+			return 2
+		}
+		return setConntrackMode(sock, positionals[1], *asJSON)
+	case "auto", "off":
+		return setConntrackMode(sock, cmd, *asJSON)
+	case "flush":
+		var st api.ConntrackStatus
+		if err := apiPOST(sock, "/v1/conntrack", api.ConntrackRequest{Action: "flush"}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printConntrack(st)
+		return 0
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift conntrack [status|mode <auto|off>|flush]")
+		return 2
+	}
+}
+
+func setConntrackMode(sock, mode string, asJSON bool) int {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "off":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift conntrack mode <auto|off>")
+		return 2
+	}
+	var st api.ConntrackStatus
+	if err := apiPOST(sock, "/v1/conntrack", api.ConntrackRequest{Mode: mode}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(st)
+	}
+	printConntrack(st)
+	return 0
+}
+
+func printConntrack(st api.ConntrackStatus) {
+	mode := st.Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	fmt.Printf("mode: %s\n", mode)
+	fmt.Printf("available: %s\n", onOff(st.Available))
+	fmt.Printf("detected_bridges: %s\n", emptyDash(strings.Join(st.DetectedBridges, ", ")))
+	if st.LastFlushAt != nil && !st.LastFlushAt.IsZero() {
+		fmt.Printf("last_flush_at: %s\n", st.LastFlushAt.Local().Format(time.RFC3339))
+	}
+	if st.LastFlushIP != "" {
+		fmt.Printf("last_flush_ip: %s\n", st.LastFlushIP)
+	}
+	fmt.Printf("last_flushed_count: %d\n", st.LastFlushedCount)
+	if st.LastError != "" {
+		fmt.Printf("last_error: %s\n", st.LastError)
+	}
+}
+
 func cmdSpeedtest(args []string) int {
 	fs := flag.NewFlagSet("speedtest", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")

@@ -218,6 +218,7 @@ func (c *routeTableChecker) setRoutes(routes []route.DefaultRouteView) {
 func multipathBalanceDaemon(t *testing.T) (*Daemon, *route.Memory, *routeTableChecker) {
 	t.Helper()
 	cfg := config.Defaults()
+	cfg.Conntrack.Mode = "off"
 	cfg.Interfaces.Primary.Name = "wlxe848b8938a9b"
 	cfg.Interfaces.Backup.Name = "usb0"
 	cfg.Interfaces.Chain = nil
