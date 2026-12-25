@@ -109,6 +109,10 @@ func (s *socketCtrl) SetNetworkManagerMode(mode string) error {
 	s.status.NetworkManager.Active = mode != "disabled"
 	return nil
 }
+func (s *socketCtrl) SetVPNMode(mode string) error {
+	s.status.VPN.Mode = mode
+	return nil
+}
 func (s *socketCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		s.status.LoadBalance.Mode = *req.Mode
@@ -283,6 +287,13 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if ctrl.status.LoadBalance.Mode != "on" {
 		t.Fatalf("balance mode=%s", ctrl.status.LoadBalance.Mode)
+	}
+
+	if code := Run([]string{"vpn", "mode", "protect", "--socket", sock}); code != 0 {
+		t.Fatalf("vpn mode exit %d", code)
+	}
+	if ctrl.status.VPN.Mode != "protect" {
+		t.Fatalf("vpn=%+v", ctrl.status.VPN)
 	}
 
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
 
@@ -34,7 +35,7 @@ func Interfaces() Result {
 		if attrs.Flags&net.FlagUp == 0 {
 			continue
 		}
-		if skipInterface(attrs.Name) {
+		if skipInterface(attrs.Name) || vpn.SkipWANDiscovery(attrs.Name, link.Type(), "") {
 			continue
 		}
 		gw := defaultGateway(link)
@@ -88,7 +89,7 @@ func defaultGateway(link netlink.Link) string {
 
 func skipInterface(name string) bool {
 	n := strings.ToLower(name)
-	prefixes := []string{"docker", "veth", "br-", "virbr", "tun", "tap", "wg", "cni", "flannel", "kube", "dummy", "ifb", "vnet", "lxc", "podman"}
+	prefixes := []string{"docker", "veth", "br-", "virbr", "tun", "tap", "wg", "tailscale", "nordlynx", "proton", "pvpn", "mullvad", "zt", "ppp", "ipsec", "xfrm", "utun", "cni", "flannel", "kube", "dummy", "ifb", "vnet", "lxc", "podman"}
 	for _, p := range prefixes {
 		if strings.HasPrefix(n, p) {
 			return true

@@ -373,6 +373,7 @@ function render(snapshot) {
   renderThresholds(st);
   renderProfile(st);
   renderNetworkManager(st);
+  renderVPN(st);
   renderBalance(st);
   renderAuth(st);
   renderUsage(st);
@@ -1579,6 +1580,7 @@ async function boot() {
   bindWave2();
   bindChart();
   bindBalance();
+  bindVPN();
   bindLayout();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
@@ -1642,6 +1644,33 @@ function balanceModeLabel(mode) {
   }
 }
 
+function vpnBadge(vpn) {
+  const ifaces = (vpn && vpn.interfaces) || [];
+  if (!ifaces.length) return t("vpnNone");
+  return ifaces.map((iface) => {
+    const path = iface.path === "full-tunnel" ? t("vpnFullTunnel") : t("vpnOverlay");
+    const prot = vpn.pause_ecmp && iface.path === "full-tunnel" ? " · " + t("vpnProtected") : "";
+    return iface.name + " (" + path + prot + ")";
+  }).join(", ");
+}
+
+function renderVPN(st) {
+  const vpn = (st && st.vpn) || {};
+  const mode = (vpn.mode || "auto").toLowerCase();
+  document.querySelectorAll("#vpn-modes [data-vpn-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.vpnMode === mode);
+  });
+  const pill = document.getElementById("vpn-pill");
+  if (pill) {
+    pill.textContent = vpnBadge(vpn);
+    pill.className = "pill " + (vpn.pause_ecmp ? "pill-active" : "pill-standby");
+  }
+  const meta = document.getElementById("vpn-meta");
+  if (meta) {
+    meta.textContent = vpn.pause_ecmp ? t("vpnProtectReason") : "";
+  }
+}
+
 function renderBalance(st) {
   const lb = (st && st.load_balance) || {};
   const mode = (lb.mode || "off").toLowerCase();
@@ -1689,6 +1718,24 @@ function setBalancePopover(open) {
   if (!pop || !btn) return;
   pop.hidden = !open;
   btn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function bindVPN() {
+  document.querySelectorAll("#vpn-modes [data-vpn-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/v1/vpn", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: btn.dataset.vpnMode }),
+        });
+        render({ status: st, history: (state.snapshot && state.snapshot.history) || [] });
+        toast(t("vpnSaved"));
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
 }
 
 function bindBalance() {

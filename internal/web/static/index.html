@@ -147,6 +147,21 @@
                 <span class="switch-ui" aria-hidden="true"></span>
               </label>
             </section>
+            <section class="vpn-card" id="vpn-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="vpnCompat">VPN Compatibility</strong>
+                  <p class="muted" data-i18n="vpnCompatHelp">Keep WireGuard, OpenVPN, Tailscale, and other tunnels working with failover. Auto protects full-tunnel VPNs and leaves mesh-only Tailscale alone.</p>
+                </div>
+                <span id="vpn-pill" class="pill pill-standby">None detected</span>
+              </div>
+              <div class="seg" id="vpn-modes" role="group" aria-label="VPN compatibility mode" data-i18n-aria="vpnAria">
+                <button class="tab is-active" type="button" data-vpn-mode="auto" data-i18n="vpnAuto">Auto</button>
+                <button class="tab" type="button" data-vpn-mode="protect" data-i18n="vpnProtect">Protect</button>
+                <button class="tab" type="button" data-vpn-mode="off" data-i18n="vpnOff">Off</button>
+              </div>
+              <p class="muted" id="vpn-meta"></p>
+            </section>
             <section class="chain-card" id="chain-card">
               <div class="section-head">
                 <div>

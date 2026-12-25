@@ -85,6 +85,10 @@ func (f *fakeCtrl) SetNetworkManagerMode(mode string) error {
 	f.status.NetworkManager.Mode = mode
 	return f.err
 }
+func (f *fakeCtrl) SetVPNMode(mode string) error {
+	f.status.VPN.Mode = mode
+	return f.err
+}
 func (f *fakeCtrl) UpdateLoadBalance(req LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -204,6 +208,30 @@ func TestSwitchRequiresTarget(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("code=%d", resp.StatusCode)
+	}
+}
+
+func TestVPNModeEndpoint(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{VPN: VPNStatus{Mode: "auto", Interfaces: []VPNInterface{}}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/vpn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET vpn=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/vpn", "application/json", bytes.NewReader([]byte(`{"mode":"protect"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.VPN.Mode != "protect" {
+		t.Fatalf("POST vpn code=%d mode=%s", resp.StatusCode, ctrl.status.VPN.Mode)
 	}
 }
 

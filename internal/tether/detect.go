@@ -123,7 +123,8 @@ func SkipName(name, primary string) bool {
 	}
 	prefixes := []string{
 		"tailscale", "docker", "br-", "veth", "virbr", "tun", "tap",
-		"wg", "cni", "flannel", "kube", "dummy", "ifb", "vnet", "lxc", "podman",
+		"wg", "nordlynx", "proton", "pvpn", "mullvad", "zt", "ppp", "ipsec", "xfrm", "utun",
+		"cni", "flannel", "kube", "dummy", "ifb", "vnet", "lxc", "podman",
 	}
 	for _, p := range prefixes {
 		if strings.HasPrefix(n, p) {

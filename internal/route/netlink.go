@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
 
@@ -53,6 +54,9 @@ func ensureDefault(spec Spec) error {
 
 	var defaults []netlink.Route
 	for _, r := range routes {
+		if vpn.ProtectedRoute(r.Table, r.Dst, spec.Iface, link.Type(), "") {
+			continue
+		}
 		if isDefault(r) && len(r.MultiPath) == 0 {
 			defaults = append(defaults, r)
 		}

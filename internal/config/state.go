@@ -28,7 +28,13 @@ type RuntimeState struct {
 	Profile        *string              `json:"profile,omitempty"`
 	NetworkManager *string              `json:"network_manager,omitempty"`
 	LoadBalance    *LoadBalanceState    `json:"load_balance,omitempty"`
+	VPN            *VPNState            `json:"vpn,omitempty"`
 	WebLanguage    *string              `json:"web_language,omitempty"`
+}
+
+// VPNState is the persisted VPN coexistence mode.
+type VPNState struct {
+	Mode string `json:"mode"`
 }
 
 // LoadBalanceState is the persisted local ECMP / Smart Overflow policy.
@@ -199,6 +205,10 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		}
 		cfg.NormalizeLoadBalance()
 	}
+	if st.VPN != nil {
+		cfg.VPN.Mode = st.VPN.Mode
+		cfg.NormalizeVPN()
+	}
 	if st.WebLanguage != nil {
 		lang := NormalizeWebLanguage(*st.WebLanguage)
 		if lang == "" || ValidWebLanguage(lang) {
@@ -270,8 +280,14 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		Profile:        profileSnapshot(cfg),
 		NetworkManager: networkManagerSnapshot(cfg),
 		LoadBalance:    loadBalanceSnapshot(cfg),
+		VPN:            vpnSnapshot(cfg),
 		WebLanguage:    webLanguageSnapshot(cfg),
 	}
+}
+
+func vpnSnapshot(cfg Config) *VPNState {
+	cfg.NormalizeVPN()
+	return &VPNState{Mode: cfg.VPN.Mode}
 }
 
 func webLanguageSnapshot(cfg Config) *string {

@@ -23,6 +23,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/speedtest"
 	"github.com/MatanBoo/netshift/internal/tether"
 	"github.com/MatanBoo/netshift/internal/usage"
+	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/MatanBoo/netshift/internal/web"
 )
 
@@ -90,6 +91,10 @@ type Daemon struct {
 	runCtx          context.Context
 	lb              lbRuntime
 	routeMu         sync.Mutex
+	vpnScan         vpn.Scanner
+	vpnTable        vpn.Table
+	vpnSnap         vpn.Snapshot
+	vpnMigrated     []vpn.EndpointRoute
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -141,6 +146,8 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		degradedSeen:     map[string]bool{},
 		now:              time.Now,
 		nmDetect:         defaultNMDetect,
+		vpnScan:          defaultVPNScanner(),
+		vpnTable:         defaultVPNTable(),
 	}
 	d.nmDetected = d.nmDetect()
 	d.wakes[primary] = d.primaryWake
@@ -485,6 +492,7 @@ func (d *Daemon) evaluate(now time.Time) {
 	active := d.engine.Active()
 	mode := d.engine.Mode()
 	d.noteDegradedLocked(snaps)
+	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	d.mu.Unlock()
 
@@ -497,6 +505,7 @@ func (d *Daemon) evaluate(now time.Time) {
 		d.mu.Lock()
 		d.failoverTotal++
 		d.mu.Unlock()
+		d.roamVPNEndpoints(decision.From, decision.To)
 	}
 	if err := d.applyCurrentRoutes(); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
@@ -554,6 +563,7 @@ func (d *Daemon) applyCurrentRoutes() error {
 	d.mu.Lock()
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
+	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
 	plan := d.buildRoutePlanLocked(active, snaps)
@@ -677,6 +687,7 @@ func (d *Daemon) Status() api.Status {
 	defer d.mu.Unlock()
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
+	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
 	role := string(d.roleForLocked(active))
@@ -793,6 +804,7 @@ func (d *Daemon) Switch(target string) error {
 		d.mu.Lock()
 		d.failoverTotal++
 		d.mu.Unlock()
+		d.roamVPNEndpoints(decision.From, decision.To)
 	}
 	d.escalateSlowProbes()
 	return d.applyRoutesAll(active, snaps)
@@ -816,6 +828,7 @@ func (d *Daemon) Auto() error {
 		d.mu.Lock()
 		d.failoverTotal++
 		d.mu.Unlock()
+		d.roamVPNEndpoints(decision.From, decision.To)
 	}
 	d.escalateSlowProbes()
 	return d.applyRoutesAll(active, snaps)

@@ -5,6 +5,7 @@ package route
 import (
 	"context"
 
+	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -39,6 +40,19 @@ func WatchDefaultRoutes(ctx context.Context, notify chan<- struct{}) error {
 			if !isDefault(upd.Route) {
 				continue
 			}
+			if upd.Table != 0 && upd.Table != unix.RT_TABLE_MAIN {
+				continue
+			}
+			if vpn.IsSplitDefault(upd.Dst) {
+				continue
+			}
+			if upd.LinkIndex > 0 {
+				if link, err := netlink.LinkByIndex(upd.LinkIndex); err == nil && link.Attrs() != nil {
+					if vpn.IsVPNInterface(link.Attrs().Name, link.Type(), "") {
+						continue
+					}
+				}
+			}
 			if upd.Type != unix.RTM_NEWROUTE && upd.Type != unix.RTM_DELROUTE {
 				continue
 			}
@@ -61,6 +75,12 @@ func (NetlinkManager) Observe() []Observed {
 		if !isDefault(r) {
 			continue
 		}
+		if r.Table != 0 && r.Table != 254 {
+			continue
+		}
+		if vpn.IsSplitDefault(r.Dst) {
+			continue
+		}
 		if len(r.MultiPath) > 0 {
 			for _, hop := range r.MultiPath {
 				if hop == nil {
@@ -70,12 +90,18 @@ func (NetlinkManager) Observe() []Observed {
 				if err != nil || link.Attrs() == nil {
 					continue
 				}
+				if vpn.IsVPNInterface(link.Attrs().Name, link.Type(), "") {
+					continue
+				}
 				out = append(out, Observed{Iface: link.Attrs().Name, Metric: r.Priority})
 			}
 			continue
 		}
 		link, err := netlink.LinkByIndex(r.LinkIndex)
 		if err != nil || link.Attrs() == nil {
+			continue
+		}
+		if vpn.IsVPNInterface(link.Attrs().Name, link.Type(), "") {
 			continue
 		}
 		out = append(out, Observed{Iface: link.Attrs().Name, Metric: r.Priority})

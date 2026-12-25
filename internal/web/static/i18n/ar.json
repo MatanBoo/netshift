@@ -283,5 +283,17 @@
   "savedWebhookUrl": "عنوان Webhook محفوظ",
   "savedBotToken": "رمز البوت محفوظ",
   "savedTokenShort": "الرمز محفوظ",
-  "savedPasswordShort": "كلمة المرور محفوظة"
+  "savedPasswordShort": "كلمة المرور محفوظة",
+  "vpnCompat": "توافق VPN",
+  "vpnCompatHelp": "أبقِ WireGuard وOpenVPN وTailscale والأنفاق الأخرى تعمل مع تجاوز الأعطال. الوضع التلقائي يحمي VPN كامل النفق ويترك Tailscale الشبكي وحده.",
+  "vpnAuto": "تلقائي",
+  "vpnProtect": "حماية",
+  "vpnOff": "إيقاف",
+  "vpnNone": "لم يُكتشف شيء",
+  "vpnOverlay": "تراكب",
+  "vpnFullTunnel": "نفق كامل",
+  "vpnProtected": "محمي",
+  "vpnSaved": "تم حفظ وضع VPN",
+  "vpnAria": "وضع توافق VPN",
+  "vpnProtectReason": "تم إيقاف تقسيم ECMP مؤقتاً أثناء نشاط VPN كامل النفق"
 }

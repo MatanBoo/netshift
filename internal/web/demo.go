@@ -57,6 +57,7 @@ type DemoController struct {
 	nmLast         time.Time
 	balance        api.LoadBalanceStatus
 	webLanguage    string
+	vpnMode        string
 }
 
 func NewDemoController() *DemoController {
@@ -94,6 +95,7 @@ func NewDemoController() *DemoController {
 		profile:      "balanced",
 		nmMode:       "auto",
 		nmDetected:   true,
+		vpnMode:      "auto",
 		balance: api.LoadBalanceStatus{
 			Mode: "off", OverflowMbps: 40, OverflowLatencyMs: 80, CooldownSec: 30,
 			Weights:  map[string]int{"eth0": 1, "wlan0": 1, "usb0": 1},
@@ -224,6 +226,7 @@ func (d *DemoController) Status() api.Status {
 		Profile:             d.profileStatusLocked(),
 		NetworkManager:      d.nmStatusLocked(),
 		LoadBalance:         d.balanceViewLocked(),
+		VPN:                 d.vpnStatusLocked(),
 		WebLanguage:         d.webLanguage,
 	}
 	st.Thresholds.Profile = st.Profile.Current

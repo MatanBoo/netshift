@@ -283,5 +283,17 @@
   "savedWebhookUrl": "Saved webhook URL",
   "savedBotToken": "Saved bot token",
   "savedTokenShort": "Saved token",
-  "savedPasswordShort": "Saved password"
+  "savedPasswordShort": "Saved password",
+  "vpnCompat": "VPN Compatibility",
+  "vpnCompatHelp": "Keep WireGuard, OpenVPN, Tailscale, and other tunnels working with failover. Auto protects full-tunnel VPNs and leaves mesh-only Tailscale alone.",
+  "vpnAuto": "Auto",
+  "vpnProtect": "Protect",
+  "vpnOff": "Off",
+  "vpnNone": "None detected",
+  "vpnOverlay": "overlay",
+  "vpnFullTunnel": "full-tunnel",
+  "vpnProtected": "protected",
+  "vpnSaved": "VPN mode saved",
+  "vpnAria": "VPN compatibility mode",
+  "vpnProtectReason": "ECMP paused while a full-tunnel VPN is active"
 }
