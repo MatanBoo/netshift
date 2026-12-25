@@ -113,6 +113,16 @@ func (s *socketCtrl) SetVPNMode(mode string) error {
 	s.status.VPN.Mode = mode
 	return nil
 }
+func (s *socketCtrl) DNS() api.DNSStatus { return s.status.DNS }
+func (s *socketCtrl) UpdateDNS(req api.DNSRequest) error {
+	if req.Mode != "" {
+		s.status.DNS.Mode = req.Mode
+	}
+	if req.Action == "flush" {
+		s.status.DNS.Healthy = true
+	}
+	return nil
+}
 func (s *socketCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		s.status.LoadBalance.Mode = *req.Mode
@@ -300,6 +310,22 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"vpn", "mode", "bogus", "--socket", sock}); code != 2 {
 		t.Fatalf("invalid vpn mode exit %d", code)
+	}
+
+	if code := Run([]string{"dns", "mode", "off", "--socket", sock}); code != 0 {
+		t.Fatalf("dns mode exit %d", code)
+	}
+	if ctrl.status.DNS.Mode != "off" {
+		t.Fatalf("dns=%+v", ctrl.status.DNS)
+	}
+	if code := Run([]string{"dns", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("dns status --json exit %d", code)
+	}
+	if code := Run([]string{"dns", "flush", "--socket", sock}); code != 0 {
+		t.Fatalf("dns flush exit %d", code)
+	}
+	if code := Run([]string{"dns", "mode", "bogus", "--socket", sock}); code != 2 {
+		t.Fatalf("invalid dns mode exit %d", code)
 	}
 
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {

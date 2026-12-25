@@ -295,5 +295,16 @@
   "vpnProtected": "protegida",
   "vpnSaved": "Modo VPN guardado",
   "vpnAria": "Modo de compatibilidad VPN",
-  "vpnProtectReason": "ECMP en pausa mientras hay una VPN de túnel completo activa"
+  "vpnProtectReason": "ECMP en pausa mientras hay una VPN de túnel completo activa",
+  "dnsCompat": "Compatibilidad DNS",
+  "dnsCompatHelp": "Tras un cambio de WAN, las consultas siguen en el enlace activo. Auto no toca el DNS de la VPN, y los resolvedores locales o de LAN se conservan salvo que falle la sonda.",
+  "dnsAuto": "Auto",
+  "dnsOff": "Apagado",
+  "dnsCompatAria": "Modo de compatibilidad DNS",
+  "dnsFlush": "Vaciar DNS",
+  "dnsFlushed": "Caché DNS vaciada",
+  "dnsHealthy": "correcto",
+  "dnsUnhealthy": "incorrecto",
+  "dnsFallback": "respaldo activo",
+  "dnsBackend": "motor"
 }

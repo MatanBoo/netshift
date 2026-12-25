@@ -46,6 +46,47 @@ func SaveNotifications(path string, n NotificationsConfig) error {
 	return writeConfigDoc(path, doc)
 }
 
+// UpdateDNS writes dns.mode and dns.fallback_servers into an existing config
+// file while preserving unrelated keys, comments, ownership, and 0600-style
+// permissions. Callers should treat permission errors as non-fatal.
+func UpdateDNS(path string, dns DNSConfig) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("config path is empty")
+	}
+	cfg := Config{DNS: dns}
+	cfg.NormalizeDNS()
+	if errs := validateDNS(cfg.DNS); len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read config %s: %w", path, err)
+	}
+	doc, root, err := parseConfigDoc(path, data)
+	if err != nil {
+		return err
+	}
+
+	dnsNode := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	dnsNode.Content = append(dnsNode.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "mode"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.DNS.Mode},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "fallback_servers"},
+		stringSliceNode(cfg.DNS.FallbackServers),
+	)
+	setMapNode(root, "dns", dnsNode)
+	return writeConfigDoc(path, doc)
+}
+
+func stringSliceNode(values []string) *yaml.Node {
+	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	for _, v := range values {
+		n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v})
+	}
+	return n
+}
+
 // UpdateAutoDHCP writes auto_dhcp into an existing config file while preserving
 // the rest of the document. Callers should treat permission errors as
 // non-fatal when the process can keep the setting in memory.

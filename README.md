@@ -134,12 +134,12 @@ sudo netshift status --json
 - **Embedded Web UI and mobile PWA.** Live WAN health, sparklines, history, manual override, nine dashboard languages with Hebrew and Arabic RTL, and optional password protection, installable on Android and iPhone.
 - **3+ WAN priority chain.** Ordered failover and failback across Ethernet, Wi-Fi, USB tethering, or any other NICs, with staggered default-route metrics.
 - **Failover hooks.** Optional `on_failover`, `on_failback`, and `on_degraded` scripts run asynchronously with a timeout and are recorded in history.
-- **Automatic DNS failover.** Optional per-WAN DNS servers, applied with `resolvectl` or an atomic `/etc/resolv.conf` fallback. Off by default.
+- **Linux DNS failover compatibility.** `dns.mode` defaults to `auto`. After a WAN switch, netshift re-syncs `systemd-resolved` or `/etc/resolv.conf`, flushes caches, and applies public fallback resolvers only when the active WAN DNS is missing or unreachable. VPN interfaces and healthy local/LAN resolvers stay untouched.
 - **Per-interface speedtest.** Bound HTTP download/upload tests can measure a standby WAN without moving server traffic.
 - **Prometheus and Home Assistant.** Unauthenticated `/metrics` plus an authenticated Home Assistant REST summary.
 - **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, load balancing, history metrics, notifications, Web UI password recovery, and the default dashboard language.
 - **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
-- **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS failover stays off unless explicitly enabled, and a managed `resolv.conf` symlink is restored cleanly.
+- **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS compatibility leaves a managed `resolv.conf` symlink in place unless the active WAN DNS is a public/ISP resolver that fails a probe.
 - **Optional local load balancing.** `load_balance.mode` is `off` by default. `auto` keeps traffic on the primary until sustained throughput or latency-under-load, then splits with Linux ECMP. `on` always splits eligible healthy links. Cellular Saver and metered links stay excluded unless `allow_metered` is enabled.
 - **Linux VPN compatibility.** `vpn.mode` defaults to `auto`. netshift detects WireGuard, OpenVPN, Tailscale, Proton, Mullvad, NordVPN, ZeroTier, and IPsec tunnels, never treats them as WANs, never rewrites VPN split-defaults or policy tables, keeps health probes bound to the physical WAN, migrates VPN endpoint `/32` routes on failover without touching LAN, gateway, loopback, or local-subnet routes, and pauses ECMP while a full-tunnel VPN is active. Mesh-only Tailscale does not pause load balancing. Configured PPPoE `ppp*` WANs stay manageable.
 
@@ -220,7 +220,7 @@ These figures come from a live test on Matan's home server.
 | `netshift interfaces [--json]` | List every WAN with priority, role, state, metric, latency, and loss |
 | `netshift interfaces reorder <iface1,iface2,...>` | Persist a new priority order |
 | `netshift hooks [on\|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]` | Show, edit, or dry-run failover hooks |
-| `netshift dns [on\|off] [--set iface=dns1,dns2] [--json]` | Show or update automatic DNS failover |
+| `netshift dns [status\|mode <auto\|off>\|flush] [--json]` | Show, set, or flush Linux DNS failover compatibility |
 | `netshift speedtest [iface] [--json]` | Run or show a per-interface speedtest |
 | `netshift integrations [--json]` | Print Prometheus and Home Assistant endpoints plus sample YAML |
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
@@ -244,7 +244,9 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `interfaces.backup.name` | `usb0` | Lowest-priority WAN, or `auto` to detect a USB tether |
 | `interfaces.chain` | primary then backup | Optional ordered list of 2, 3, or more WANs |
 | `interfaces.*.gateway` | empty | Optional static IPv4 gateway; empty means auto-detect |
-| `interfaces.*.dns` | empty | Optional per-WAN DNS servers used when DNS failover is enabled |
+| `interfaces.*.dns` | empty | Optional per-WAN DNS servers advertised in status |
+| `dns.mode` | `auto` | `auto` re-syncs DNS after failover, `off` leaves the host resolver untouched |
+| `dns.fallback_servers` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Public resolvers used when the active WAN DNS is missing or unreachable |
 | `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
 | `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
 | `eco_standby` | `true` | Cellular Saver master switch |
@@ -276,7 +278,8 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `hooks.on_switch` | empty | Legacy executable run after a switch when newer hook keys are empty |
 | `hooks.on_failover` / `on_failback` / `on_degraded` | empty | Asynchronous hook commands |
 | `hooks.timeout` | `15s` | Hook timeout |
-| `dns.enabled` | `false` | Apply the active WAN DNS servers after a switch |
+| `dns.mode` | `auto` | `auto` re-syncs DNS after failover, `off` leaves the host resolver untouched |
+| `dns.fallback_servers` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Public resolvers used when the active WAN DNS is missing or unreachable |
 | `prometheus.enabled` | `true` | Serve Prometheus text at `/metrics` |
 | `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, Slack, email, Pushover, Gotify, Teams, and webhook alerts |
 | `load_balance.mode` | `off` | `off` classic failover, `auto` Smart Overflow, `on` always split |

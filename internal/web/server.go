@@ -194,6 +194,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/vpn", func(w http.ResponseWriter, r *http.Request) {
 		handleVPNAPI(w, r, ctrl)
 	})
+	mux.HandleFunc("/api/v1/dns", func(w http.ResponseWriter, r *http.Request) {
+		handleDNSAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/dns", func(w http.ResponseWriter, r *http.Request) {
+		handleDNSAPI(w, r, ctrl)
+	})
 	mux.HandleFunc("/api/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguageAPI(w, r, ctrl)
 	})
@@ -274,25 +280,6 @@ func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {
 				return
 			}
 			writeJSON(w, http.StatusOK, w2.Hooks())
-		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
-	})
-	handle("/v1/dns", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			writeJSON(w, http.StatusOK, w2.DNS())
-		case http.MethodPost:
-			var req api.DNSRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON body")
-				return
-			}
-			if err := w2.UpdateDNS(req); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			writeJSON(w, http.StatusOK, w2.DNS())
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
@@ -534,6 +521,46 @@ func handleLoadBalance(w http.ResponseWriter, r *http.Request, ctrl api.Controll
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleDNSAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.DNS())
+	case http.MethodPost:
+		var req api.DNSRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		action := strings.ToLower(strings.TrimSpace(req.Action))
+		if mode == "" && action == "" {
+			writeError(w, http.StatusBadRequest, "mode or action is required")
+			return
+		}
+		if mode != "" {
+			switch mode {
+			case "auto", "off":
+			default:
+				writeError(w, http.StatusBadRequest, "dns.mode must be auto or off")
+				return
+			}
+			req.Mode = mode
+		}
+		if action != "" && action != "flush" {
+			writeError(w, http.StatusBadRequest, "dns.action must be flush")
+			return
+		}
+		req.Action = action
+		if err := ctrl.UpdateDNS(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.DNS())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

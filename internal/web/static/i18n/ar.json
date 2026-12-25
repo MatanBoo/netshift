@@ -295,5 +295,16 @@
   "vpnProtected": "محمي",
   "vpnSaved": "تم حفظ وضع VPN",
   "vpnAria": "وضع توافق VPN",
-  "vpnProtectReason": "تم إيقاف تقسيم ECMP مؤقتاً أثناء نشاط VPN كامل النفق"
+  "vpnProtectReason": "تم إيقاف تقسيم ECMP مؤقتاً أثناء نشاط VPN كامل النفق",
+  "dnsCompat": "توافق DNS",
+  "dnsCompatHelp": "بعد تبديل خط WAN تبقى الاستعلامات على الوصلة النشطة. الوضع التلقائي لا يغيّر DNS الخاص بـ VPN، وتبقى المحللات المحلية أو المنزلية ما لم تفشل عملية الفحص.",
+  "dnsAuto": "تلقائي",
+  "dnsOff": "إيقاف",
+  "dnsCompatAria": "وضع توافق DNS",
+  "dnsFlush": "مسح DNS",
+  "dnsFlushed": "تم مسح ذاكرة DNS",
+  "dnsHealthy": "سليم",
+  "dnsUnhealthy": "غير سليم",
+  "dnsFallback": "الاحتياطي نشط",
+  "dnsBackend": "المحرك"
 }

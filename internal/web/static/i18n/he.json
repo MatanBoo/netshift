@@ -295,5 +295,16 @@
   "vpnProtected": "מוגן",
   "vpnSaved": "מצב VPN נשמר",
   "vpnAria": "מצב תאימות VPN",
-  "vpnProtectReason": "פיצול ECMP מושהה בזמן ש-VPN במנהרה מלאה פעיל"
+  "vpnProtectReason": "פיצול ECMP מושהה בזמן ש-VPN במנהרה מלאה פעיל",
+  "dnsCompat": "תאימות DNS",
+  "dnsCompatHelp": "אחרי מעבר WAN, שמירה על שאילתות בקו הפעיל. מצב אוטומטי לא נוגע ב-DNS של VPN, ומשיבי DNS מקומיים או ברשת הבית נשארים אלא אם הבדיקה נכשלת.",
+  "dnsAuto": "אוטומטי",
+  "dnsOff": "כבוי",
+  "dnsCompatAria": "מצב תאימות DNS",
+  "dnsFlush": "ניקוי DNS",
+  "dnsFlushed": "מטמון DNS נוקה",
+  "dnsHealthy": "תקין",
+  "dnsUnhealthy": "לא תקין",
+  "dnsFallback": "גיבוי פעיל",
+  "dnsBackend": "מנגנון"
 }

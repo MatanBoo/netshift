@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -1782,58 +1781,90 @@ func emptyDash(s string) string {
 func cmdDNS(args []string) int {
 	fs := flag.NewFlagSet("dns", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")
-	set := fs.String("set", "", "iface=dns1,dns2")
 	socket, cfgPath := clientFlags(fs)
-	mode, flagArgs := splitModeAndFlags(args)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
 	if err := fs.Parse(flagArgs); err != nil {
 		return 2
 	}
 	sock := resolveSocket(*socket, *cfgPath)
-	req := api.DNSRequest{}
-	changed := false
-	if enabled, ok := parseOnOff(mode); ok {
-		req.Enabled = &enabled
-		changed = true
-	} else if mode != "" {
-		fmt.Fprintln(os.Stderr, "usage: netshift dns [on|off] [--set iface=dns1,dns2]")
-		return 2
+	cmd := ""
+	if len(positionals) > 0 {
+		cmd = strings.ToLower(positionals[0])
 	}
-	if flagWasSet(fs, "set") {
-		name, servers, ok := strings.Cut(*set, "=")
-		if !ok || strings.TrimSpace(name) == "" {
-			fmt.Fprintln(os.Stderr, "usage: netshift dns --set iface=dns1,dns2")
-			return 2
-		}
-		req.Set = map[string][]string{strings.TrimSpace(name): splitCSV(servers)}
-		changed = true
-	}
-	var view api.DNSStatus
-	if changed {
-		if err := apiPOST(sock, "/v1/dns", req, &view); err != nil {
+	switch cmd {
+	case "", "status":
+		var st api.DNSStatus
+		if err := apiGET(sock, "/v1/dns", &st); err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			return 1
 		}
-	} else if err := apiGET(sock, "/v1/dns", &view); err != nil {
+		if *asJSON {
+			return printJSON(st)
+		}
+		printDNS(st)
+		return 0
+	case "mode":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift dns mode <auto|off>")
+			return 2
+		}
+		return setDNSMode(sock, positionals[1], *asJSON)
+	case "auto", "off":
+		return setDNSMode(sock, cmd, *asJSON)
+	case "flush":
+		var st api.DNSStatus
+		if err := apiPOST(sock, "/v1/dns", api.DNSRequest{Action: "flush"}, &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printDNS(st)
+		return 0
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift dns [status|mode <auto|off>|flush]")
+		return 2
+	}
+}
+
+func setDNSMode(sock, mode string, asJSON bool) int {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "off":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift dns mode <auto|off>")
+		return 2
+	}
+	var st api.DNSStatus
+	if err := apiPOST(sock, "/v1/dns", api.DNSRequest{Mode: mode}, &st); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
-	if *asJSON {
-		return printJSON(view)
+	if asJSON {
+		return printJSON(st)
 	}
-	state := "off"
-	if view.Enabled {
-		state = "on"
-	}
-	fmt.Printf("dns failover is %s\n", state)
-	names := make([]string, 0, len(view.Interfaces))
-	for name := range view.Interfaces {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		fmt.Printf("%s: %s\n", name, emptyDash(strings.Join(view.Interfaces[name], ", ")))
-	}
+	printDNS(st)
 	return 0
+}
+
+func printDNS(st api.DNSStatus) {
+	mode := st.Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	fmt.Printf("mode: %s\n", mode)
+	fmt.Printf("backend: %s\n", emptyDash(st.Backend))
+	fmt.Printf("active_interface: %s\n", emptyDash(st.ActiveInterface))
+	fmt.Printf("servers: %s\n", emptyDash(strings.Join(st.Servers, ", ")))
+	fmt.Printf("healthy: %s\n", onOff(st.Healthy))
+	fmt.Printf("fallback_active: %s\n", onOff(st.FallbackActive))
+	if !st.LastSyncAt.IsZero() {
+		fmt.Printf("last_sync_at: %s\n", st.LastSyncAt.Local().Format(time.RFC3339))
+	}
+	if st.LastError != "" {
+		fmt.Printf("last_error: %s\n", st.LastError)
+	}
 }
 
 func cmdSpeedtest(args []string) int {

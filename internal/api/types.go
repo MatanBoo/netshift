@@ -368,6 +368,8 @@ type Controller interface {
 	SetNetworkManagerMode(mode string) error
 	UpdateLoadBalance(LoadBalanceRequest) error
 	SetVPNMode(mode string) error
+	DNS() DNSStatus
+	UpdateDNS(DNSRequest) error
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.
@@ -377,8 +379,6 @@ type Wave2Controller interface {
 	Hooks() HooksStatus
 	UpdateHooks(HooksRequest) error
 	TestHook(event string) (HookResult, error)
-	DNS() DNSStatus
-	UpdateDNS(DNSRequest) error
 	StartSpeedtest(iface string) (SpeedtestResult, error)
 	SpeedtestResults() SpeedtestResponse
 	PrometheusText() string
@@ -438,14 +438,22 @@ type HookResult struct {
 	TimedOut   bool   `json:"timed_out,omitempty"`
 }
 
+// DNSStatus is live Linux DNS failover compatibility state.
 type DNSStatus struct {
-	Enabled    bool                `json:"enabled"`
-	Interfaces map[string][]string `json:"interfaces"`
+	Mode            string    `json:"mode"`
+	Backend         string    `json:"backend"`
+	ActiveInterface string    `json:"active_interface,omitempty"`
+	Servers         []string  `json:"servers"`
+	Healthy         bool      `json:"healthy"`
+	FallbackActive  bool      `json:"fallback_active"`
+	LastSyncAt      time.Time `json:"last_sync_at,omitempty"`
+	LastError       string    `json:"last_error,omitempty"`
 }
 
+// DNSRequest updates dns.mode and optionally flushes the resolver.
 type DNSRequest struct {
-	Enabled *bool               `json:"enabled"`
-	Set     map[string][]string `json:"set"`
+	Mode   string `json:"mode"`
+	Action string `json:"action,omitempty"`
 }
 
 type SpeedtestRequest struct {

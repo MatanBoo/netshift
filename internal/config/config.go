@@ -87,10 +87,22 @@ type InterfaceConfig struct {
 	DNS     []string `yaml:"dns,omitempty"`
 }
 
-// DNSConfig controls automatic per-WAN DNS failover. Disabled by default so
-// existing resolvers stay untouched.
+const (
+	DNSModeAuto = "auto"
+	DNSModeOff  = "off"
+)
+
+// DefaultDNSFallbackServers are public resolvers used when the active WAN DNS
+// is missing or unreachable after failover.
+var DefaultDNSFallbackServers = []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"}
+
+// DNSConfig controls Linux DNS failover compatibility.
+// Mode defaults to auto when the dns block is omitted. Legacy dns.enabled is
+// still accepted so existing configs keep loading unchanged.
 type DNSConfig struct {
-	Enabled bool `yaml:"enabled"`
+	Mode            string   `yaml:"mode,omitempty" json:"mode,omitempty"`
+	FallbackServers []string `yaml:"fallback_servers,omitempty" json:"fallback_servers,omitempty"`
+	Enabled         *bool    `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 
 // PrometheusConfig toggles the /metrics scrape endpoint.
@@ -394,6 +406,10 @@ func Defaults() Config {
 		VPN: VPNConfig{
 			Mode: "auto",
 		},
+		DNS: DNSConfig{
+			Mode:            DNSModeAuto,
+			FallbackServers: append([]string(nil), DefaultDNSFallbackServers...),
+		},
 	}
 	cfg.Notifications.Normalize()
 	cfg.NormalizeCellularSaver()
@@ -403,6 +419,7 @@ func Defaults() Config {
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
 	cfg.NormalizeVPN()
+	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	return cfg
 }
@@ -422,6 +439,9 @@ func Load(path string) (Config, error) {
 	// instead of re-applying the balanced preset over custom values.
 	cfg.Profile = ""
 	cfg.NetworkManager = ""
+	// Leave DNS unset so an omitted block defaults to auto, while a legacy
+	// dns.enabled key can still map onto mode without fighting Defaults().
+	cfg.DNS = DNSConfig{}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -442,6 +462,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
 	cfg.NormalizeVPN()
+	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -615,6 +636,7 @@ func (c Config) Validate() error {
 	if !validVPNMode(c.VPN.Mode) {
 		errs = append(errs, "vpn.mode must be auto, protect, or off")
 	}
+	errs = append(errs, validateDNS(c.DNS)...)
 
 	errs = append(errs, validateNotifications(c.Notifications)...)
 
@@ -1039,6 +1061,71 @@ func validVPNMode(mode string) bool {
 	default:
 		return false
 	}
+}
+
+// NormalizeDNS fills omitted DNS compatibility defaults and maps the legacy
+// dns.enabled flag onto dns.mode when mode itself is omitted.
+func (c *Config) NormalizeDNS() {
+	mode := strings.ToLower(strings.TrimSpace(c.DNS.Mode))
+	if mode == "" && c.DNS.Enabled != nil {
+		if *c.DNS.Enabled {
+			mode = DNSModeAuto
+		} else {
+			mode = DNSModeOff
+		}
+	}
+	switch mode {
+	case "", DNSModeAuto, "on", "true", "enabled":
+		c.DNS.Mode = DNSModeAuto
+	case DNSModeOff, "false", "disabled":
+		c.DNS.Mode = DNSModeOff
+	default:
+		c.DNS.Mode = mode
+	}
+	cleaned := make([]string, 0, len(c.DNS.FallbackServers))
+	seen := map[string]bool{}
+	for _, raw := range c.DNS.FallbackServers {
+		s := strings.TrimSpace(raw)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		cleaned = append(cleaned, s)
+	}
+	if len(cleaned) == 0 {
+		cleaned = append([]string(nil), DefaultDNSFallbackServers...)
+	}
+	c.DNS.FallbackServers = cleaned
+}
+
+func validDNSMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case DNSModeAuto, DNSModeOff:
+		return true
+	default:
+		return false
+	}
+}
+
+func validateDNS(d DNSConfig) []string {
+	var errs []string
+	if !validDNSMode(d.Mode) {
+		errs = append(errs, "dns.mode must be auto or off")
+	}
+	if len(d.FallbackServers) == 0 {
+		errs = append(errs, "dns.fallback_servers must contain at least one IP address")
+	}
+	for _, s := range d.FallbackServers {
+		if net.ParseIP(strings.TrimSpace(s)) == nil {
+			errs = append(errs, fmt.Sprintf("dns.fallback_servers entry %q must be an IP address", s))
+		}
+	}
+	return errs
+}
+
+// DNSAuto reports whether automatic DNS compatibility is enabled.
+func (c Config) DNSAuto() bool {
+	return strings.EqualFold(strings.TrimSpace(c.DNS.Mode), DNSModeAuto)
 }
 
 func uniqueNonEmpty(in []string) []string {

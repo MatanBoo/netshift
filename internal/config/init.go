@@ -142,9 +142,17 @@ hooks:
   on_switch: ""
   on_switch_timeout: 10s
 
-# Automatic DNS failover is off by default so existing resolvers stay untouched.
+# Linux DNS failover compatibility: auto (default) or off.
+# Auto re-syncs systemd-resolved or /etc/resolv.conf after a WAN switch so
+# leftover ISP resolvers cannot black-hole lookups. VPN interfaces are never
+# modified. Local and LAN resolvers such as Pi-hole stay untouched unless they
+# fail a probe on the new WAN.
 dns:
-  enabled: false
+  mode: auto
+  fallback_servers:
+    - 1.1.1.1
+    - 8.8.8.8
+    - 9.9.9.9
 
 prometheus:
   enabled: true

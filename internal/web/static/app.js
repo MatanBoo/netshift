@@ -374,13 +374,13 @@ function render(snapshot) {
   renderProfile(st);
   renderNetworkManager(st);
   renderVPN(st);
+  renderDNS(st);
   renderBalance(st);
   renderAuth(st);
   renderUsage(st);
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active, st)).join("");
   renderChain(st);
   renderHooks(st);
-  renderDNS(st);
   renderIntegrations(st);
   renderHistory(snapshot.history || []);
   renderSpeedtestList(st);
@@ -1581,6 +1581,7 @@ async function boot() {
   bindChart();
   bindBalance();
   bindVPN();
+  bindDNS();
   bindLayout();
   try {
     const auth = await fetch("/api/v1/auth-status", { credentials: "same-origin" }).then((r) => r.json());
@@ -1902,23 +1903,75 @@ function renderHooks(st) {
   setVal("hook-timeout", hooks.timeout || "15s");
 }
 
-function renderDNS(st) {
-  const dns = st.dns || {};
-  const pill = document.getElementById("dns-pill");
-  if (pill) {
-    pill.textContent = dns.enabled ? t("on") : t("off");
-    pill.className = "pill " + (dns.enabled ? "pill-active" : "pill-standby");
+function dnsModeLabel(mode) {
+  return mode === "off" ? t("dnsOff") : t("dnsAuto");
+}
+
+function dnsMetaText(dns) {
+  const parts = [];
+  if (dns.backend) parts.push(t("dnsBackend") + ": " + dns.backend);
+  if (dns.active_interface) parts.push(dns.active_interface);
+  if ((dns.servers || []).length) parts.push((dns.servers || []).join(", "));
+  if ((dns.mode || "auto").toLowerCase() !== "off") {
+    parts.push(dns.healthy ? t("dnsHealthy") : t("dnsUnhealthy"));
   }
-  if (state.dnsDirty) return;
-  const enabled = document.getElementById("dns-enabled");
-  if (enabled && document.activeElement !== enabled) enabled.checked = !!dns.enabled;
-  const root = document.getElementById("dns-ifaces");
-  if (!root) return;
-  const servers = dns.interfaces || {};
-  root.innerHTML = (st.interfaces || []).map((iface) => {
-    const value = (servers[iface.name] || iface.dns || []).join(", ");
-    return `<label class="saver-field"><span>${ltr(iface.name)} · ${t("dnsServers")}</span><input data-dns-iface="${escapeHtml(iface.name)}" type="text" value="${escapeHtml(value)}" placeholder="1.1.1.1, 9.9.9.9"></label>`;
-  }).join("");
+  if (dns.fallback_active) parts.push(t("dnsFallback"));
+  if (dns.last_error) parts.push(dns.last_error);
+  return parts.join(" · ");
+}
+
+function renderDNS(st) {
+  const dns = (st && st.dns) || {};
+  const mode = (dns.mode || "auto").toLowerCase();
+  document.querySelectorAll("#dns-modes [data-dns-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.dnsMode === mode);
+  });
+  const label = dnsModeLabel(mode);
+  ["dns-compat-pill", "dns-pill"].forEach((id) => {
+    const pill = document.getElementById(id);
+    if (!pill) return;
+    pill.textContent = label;
+    pill.className = "pill " + (mode === "off" ? "pill-standby" : (dns.healthy ? "pill-active" : "pill-standby"));
+  });
+  const meta = dnsMetaText(dns);
+  ["dns-compat-meta", "dns-panel-meta"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = meta;
+  });
+}
+
+function bindDNS() {
+  document.querySelectorAll("#dns-modes [data-dns-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/v1/dns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: btn.dataset.dnsMode }),
+        });
+        renderDNS({ dns: st });
+        toast(t("dnsSaved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
+  const flush = document.getElementById("dns-flush");
+  if (flush) flush.addEventListener("click", async () => {
+    try {
+      const st = await api("/api/v1/dns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "flush" }),
+      });
+      renderDNS({ dns: st });
+      toast(t("dnsFlushed"));
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
 }
 
 function renderIntegrations(st) {
@@ -1975,18 +2028,12 @@ async function reorderChain(name, dir) {
 
 function bindWave2() {
   bindExpand("hooks-expand", "hooks-body");
-  bindExpand("dns-expand", "dns-body");
   bindExpand("integrations-expand", "integrations-body");
   ["hooks-enabled", "hook-failover", "hook-failback", "hook-degraded", "hook-timeout"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener("input", () => { state.hooksDirty = true; });
     if (el) el.addEventListener("change", () => { state.hooksDirty = true; });
   });
-  const dnsEnabled = document.getElementById("dns-enabled");
-  if (dnsEnabled) dnsEnabled.addEventListener("change", () => { state.dnsDirty = true; });
-  const dnsRoot = document.getElementById("dns-ifaces");
-  if (dnsRoot) dnsRoot.addEventListener("input", () => { state.dnsDirty = true; });
-
   const hooksApply = document.getElementById("hooks-apply");
   if (hooksApply) hooksApply.addEventListener("click", async () => {
     try {
@@ -2017,25 +2064,6 @@ function bindWave2() {
         body: JSON.stringify({ test: "failover" }),
       });
       toast(t("hookTested") + (res.output ? ": " + res.output : ""));
-    } catch (err) {
-      if (err.message !== "auth") toast(err.message);
-    }
-  });
-  const dnsApply = document.getElementById("dns-apply");
-  if (dnsApply) dnsApply.addEventListener("click", async () => {
-    const set = {};
-    document.querySelectorAll("[data-dns-iface]").forEach((input) => {
-      set[input.dataset.dnsIface] = String(input.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-    });
-    try {
-      await api("/api/v1/dns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: document.getElementById("dns-enabled").checked, set }),
-      });
-      state.dnsDirty = false;
-      toast(t("dnsSaved"));
-      await refresh();
     } catch (err) {
       if (err.message !== "auth") toast(err.message);
     }

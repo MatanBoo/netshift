@@ -295,5 +295,16 @@
   "vpnProtected": "已保护",
   "vpnSaved": "VPN 模式已保存",
   "vpnAria": "VPN 兼容模式",
-  "vpnProtectReason": "全隧道 VPN 活动期间已暂停 ECMP"
+  "vpnProtectReason": "全隧道 VPN 活动期间已暂停 ECMP",
+  "dnsCompat": "DNS 兼容",
+  "dnsCompatHelp": "WAN 切换后，查询保持在当前活动上行链路。自动模式不会改动 VPN DNS；本地或局域网解析器会保留，除非探测失败。",
+  "dnsAuto": "自动",
+  "dnsOff": "关闭",
+  "dnsCompatAria": "DNS 兼容模式",
+  "dnsFlush": "刷新 DNS",
+  "dnsFlushed": "已刷新 DNS 缓存",
+  "dnsHealthy": "正常",
+  "dnsUnhealthy": "异常",
+  "dnsFallback": "备用已启用",
+  "dnsBackend": "后端"
 }
