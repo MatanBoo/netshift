@@ -52,6 +52,12 @@ type Config struct {
 	VPN            VPNConfig           `yaml:"vpn"`
 	Conntrack      ConntrackConfig     `yaml:"conntrack"`
 	IPv6           IPv6Config          `yaml:"ipv6"`
+	RPFilter       RPFilterConfig      `yaml:"rp_filter"`
+}
+
+// RPFilterConfig controls automatic Linux reverse-path filtering.
+type RPFilterConfig struct {
+	Mode string `yaml:"mode" json:"mode"`
 }
 
 // IPv6Config controls dual-stack default-route failover.
@@ -425,6 +431,9 @@ func Defaults() Config {
 		IPv6: IPv6Config{
 			Mode: "auto",
 		},
+		RPFilter: RPFilterConfig{
+			Mode: "auto",
+		},
 		DNS: DNSConfig{
 			Mode:            DNSModeAuto,
 			FallbackServers: append([]string(nil), DefaultDNSFallbackServers...),
@@ -440,6 +449,7 @@ func Defaults() Config {
 	cfg.NormalizeVPN()
 	cfg.NormalizeConntrack()
 	cfg.NormalizeIPv6()
+	cfg.NormalizeRPFilter()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	return cfg
@@ -485,6 +495,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeVPN()
 	cfg.NormalizeConntrack()
 	cfg.NormalizeIPv6()
+	cfg.NormalizeRPFilter()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
@@ -670,6 +681,9 @@ func (c Config) Validate() error {
 	}
 	if !validIPv6Mode(c.IPv6.Mode) {
 		errs = append(errs, "ipv6.mode must be auto or off")
+	}
+	if !validRPFilterMode(c.RPFilter.Mode) {
+		errs = append(errs, "rp_filter.mode must be auto or off")
 	}
 	errs = append(errs, validateDNS(c.DNS)...)
 
@@ -1153,6 +1167,33 @@ func validIPv6Mode(mode string) bool {
 // IPv6Auto reports whether IPv6 default-route failover is enabled.
 func (c Config) IPv6Auto() bool {
 	return strings.EqualFold(strings.TrimSpace(c.IPv6.Mode), "auto")
+}
+
+// NormalizeRPFilter fills the default reverse-path filtering mode.
+func (c *Config) NormalizeRPFilter() {
+	mode := strings.ToLower(strings.TrimSpace(c.RPFilter.Mode))
+	switch mode {
+	case "", "auto", "on", "true", "enabled":
+		c.RPFilter.Mode = "auto"
+	case "off", "false", "disabled":
+		c.RPFilter.Mode = "off"
+	default:
+		c.RPFilter.Mode = mode
+	}
+}
+
+func validRPFilterMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "auto", "off":
+		return true
+	default:
+		return false
+	}
+}
+
+// RPFilterAuto reports whether strict rp_filter is loosened automatically.
+func (c Config) RPFilterAuto() bool {
+	return strings.EqualFold(strings.TrimSpace(c.RPFilter.Mode), "auto")
 }
 
 // NormalizeDNS fills omitted DNS compatibility defaults and maps the legacy

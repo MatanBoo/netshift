@@ -62,6 +62,10 @@ conntrack:
 # Dual-stack IPv6 default-route failover: auto (default) or off.
 ipv6:
   mode: auto
+# Reverse path filtering: auto (default) or off. Auto loosens strict
+# rp_filter=1 to 2 on managed WANs. It never writes 0.
+rp_filter:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

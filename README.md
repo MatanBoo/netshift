@@ -144,6 +144,8 @@ sudo netshift status --json
 - **Linux VPN compatibility.** `vpn.mode` defaults to `auto`. netshift detects WireGuard, OpenVPN, Tailscale, Proton, Mullvad, NordVPN, ZeroTier, and IPsec tunnels, never treats them as WANs, never rewrites VPN split-defaults or policy tables, keeps health probes bound to the physical WAN, migrates VPN endpoint `/32` routes on failover without touching LAN, gateway, loopback, or local-subnet routes, and pauses ECMP while a full-tunnel VPN is active. Mesh-only Tailscale does not pause load balancing. Configured PPPoE `ppp*` WANs stay manageable.
 - **Docker / Podman / VM bridge protection.** Container and VM virtual interfaces (`docker0`, `br-*`, `veth*`, `virbr*`, `podman*`, `cni*`, `flannel*`, `cilium*`, `lxc*`, `lxdbr*`, `incusbr*`, `cali*`, `kube-ipvs*`, `vxlan*`) are never treated as WAN links and never have their routes rewritten. `conntrack.mode` defaults to `auto`: after failover, netshift deletes only NAT/MASQUERADE conntrack entries pinned to the old WAN IP so containers and LAN clients can reconnect. It never runs a blanket `conntrack -F` flush.
 - **IPv6 dual-WAN failover.** `ipv6.mode` defaults to `auto`. Dual-stack WANs keep `::/0` metrics aligned with IPv4. If failover lands on an IPv4-only backup, the leftover primary IPv6 default is suppressed so clients do not hang, then restored when the primary recovers or the daemon stops. VPN, link-local, and container IPv6 routes stay untouched. IPv4-only hosts are a silent no-op.
+- **Automatic Linux `rp_filter` handling.** `rp_filter.mode` defaults to `auto`. Strict reverse-path filtering (`max(all, iface) = 1`) silently drops dual-WAN return packets. Auto loosens managed WAN interfaces, and `all` when needed, from `1` to `2`. It never writes `0`. Read-only `/proc/sys` degrades with a status note instead of failing the daemon.
+- **`netshift doctor` diagnostics.** One read-only command checks the daemon and `0600` config, WAN health, `rp_filter`, firewall (`ufw` / `firewalld` / `nftables` / `iptables`), VPN, DNS, network managers, Docker/conntrack, and IPv6. The same report is available over the API and in the Web UI. Exit code is `0` unless a check is `FAIL`.
 
 ## Real-World Performance & Footprint
 
@@ -226,6 +228,8 @@ These figures come from a live test on Matan's home server.
 | `netshift dns [status\|mode <auto\|off>\|flush] [--json]` | Show, set, or flush Linux DNS failover compatibility |
 | `netshift conntrack [status\|mode <auto\|off>\|flush] [--json]` | Show, set, or flush targeted NAT conntrack cleanup |
 | `netshift ipv6 [status\|mode <auto\|off>] [--json]` | Show or set IPv6 dual-WAN default-route failover |
+| `netshift rpfilter [status\|mode <auto\|off>] [--json]` | Show or set automatic Linux reverse-path filtering |
+| `netshift doctor [--json]` | Run read-only daemon, WAN, rp_filter, firewall, VPN, DNS, netmgr, conntrack, and IPv6 checks |
 | `netshift speedtest [iface] [--json]` | Run or show a per-interface speedtest |
 | `netshift integrations [--json]` | Print Prometheus and Home Assistant endpoints plus sample YAML |
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
@@ -254,6 +258,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `dns.fallback_servers` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Public resolvers used when the active WAN DNS is missing or unreachable |
 | `conntrack.mode` | `auto` | `auto` deletes NAT conntrack entries pinned to the old WAN IP after failover, `off` leaves conntrack untouched |
 | `ipv6.mode` | `auto` | `auto` keeps IPv6 default-route metrics aligned with IPv4 and suppresses a leftover primary `::/0` when the backup is IPv4-only; `off` leaves IPv6 routes untouched |
+| `rp_filter.mode` | `auto` | `auto` loosens strict `rp_filter=1` to `2` on managed WANs and never writes `0`; `off` leaves host sysctls untouched |
 | `network_manager` | `auto` | `auto` coexists with NetworkManager, systemd-networkd, and dhcpcd; `enabled` always reconciles route metrics; `disabled` turns harmony off |
 | `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
 | `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
@@ -290,6 +295,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `dns.fallback_servers` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Public resolvers used when the active WAN DNS is missing or unreachable |
 | `conntrack.mode` | `auto` | `auto` deletes NAT conntrack entries pinned to the old WAN IP after failover, `off` leaves conntrack untouched |
 | `ipv6.mode` | `auto` | `auto` keeps IPv6 default-route metrics aligned with IPv4 and suppresses a leftover primary `::/0` when the backup is IPv4-only; `off` leaves IPv6 routes untouched |
+| `rp_filter.mode` | `auto` | `auto` loosens strict `rp_filter=1` to `2` on managed WANs and never writes `0`; `off` leaves host sysctls untouched |
 | `network_manager` | `auto` | `auto` coexists with NetworkManager, systemd-networkd, and dhcpcd; `enabled` always reconciles route metrics; `disabled` turns harmony off |
 | `prometheus.enabled` | `true` | Serve Prometheus text at `/metrics` |
 | `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, Slack, email, Pushover, Gotify, Teams, and webhook alerts |

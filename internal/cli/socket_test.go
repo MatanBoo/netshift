@@ -140,6 +140,23 @@ func (s *socketCtrl) UpdateIPv6(req api.IPv6Request) error {
 	}
 	return nil
 }
+func (s *socketCtrl) RPFilter() api.RPFilterStatus { return s.status.RPFilter }
+func (s *socketCtrl) UpdateRPFilter(req api.RPFilterRequest) error {
+	if req.Mode != "" {
+		s.status.RPFilter.Mode = req.Mode
+	}
+	return nil
+}
+func (s *socketCtrl) Doctor() api.DoctorReport {
+	return api.DoctorReport{
+		OK: true, Passed: 2, Warned: 1,
+		Checks: []api.DoctorCheck{
+			{ID: "daemon", Name: "Daemon", Status: "PASS", Detail: "ok"},
+			{ID: "rp_filter", Name: "rp_filter", Status: "PASS", Detail: "loose"},
+			{ID: "firewall", Name: "Firewall", Status: "WARN", Detail: "ufw", Hint: "allow 8085"},
+		},
+	}
+}
 func (s *socketCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		s.status.LoadBalance.Mode = *req.Mode
@@ -375,6 +392,28 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"ipv6", "mode", "bogus", "--socket", sock}); code != 2 {
 		t.Fatalf("invalid ipv6 mode exit %d", code)
+	}
+
+	if code := Run([]string{"rpfilter", "mode", "off", "--socket", sock}); code != 0 {
+		t.Fatalf("rpfilter mode exit %d", code)
+	}
+	if ctrl.status.RPFilter.Mode != "off" {
+		t.Fatalf("rpfilter=%+v", ctrl.status.RPFilter)
+	}
+	if code := Run([]string{"rpfilter", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("rpfilter status --json exit %d", code)
+	}
+	if code := Run([]string{"rpfilter", "--socket", sock}); code != 0 {
+		t.Fatalf("rpfilter exit %d", code)
+	}
+	if code := Run([]string{"rpfilter", "mode", "bogus", "--socket", sock}); code != 2 {
+		t.Fatalf("invalid rpfilter mode exit %d", code)
+	}
+	if code := Run([]string{"doctor", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("doctor --json exit %d", code)
+	}
+	if code := Run([]string{"doctor", "--socket", sock}); code != 0 {
+		t.Fatalf("doctor exit %d", code)
 	}
 
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {

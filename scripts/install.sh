@@ -298,7 +298,9 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
-ProtectKernelTunables=true
+# Auto rp_filter mode writes net.ipv4.conf.{all,wan}.rp_filter. Keep this
+# false so the daemon can loosen strict filtering from 1 to 2.
+ProtectKernelTunables=false
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
@@ -449,6 +451,10 @@ conntrack:
 
 # Dual-stack IPv6 default-route failover: auto (default) or off.
 ipv6:
+  mode: auto
+
+# Reverse path filtering: auto (default) or off.
+rp_filter:
   mode: auto
 
 # Linux DNS failover compatibility: auto (default) or off.

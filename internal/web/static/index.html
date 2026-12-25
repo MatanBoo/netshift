@@ -49,6 +49,7 @@
           <li role="option" tabindex="-1" data-lang="zh">中文</li>
         </ul>
       </div>
+      <button id="doctor-open" class="btn btn-ghost" type="button" data-i18n="doctorTitle">Diagnostics / Doctor</button>
       <button id="logout-btn" class="btn btn-ghost logout-btn" type="button" hidden data-i18n="logout">Log out</button>
       <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme" data-i18n-aria="themeToggle">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a.8.8 0 0 1 .8.8v1.2a.8.8 0 1 1-1.6 0V4a.8.8 0 0 1 .8-.8Zm0 14.4a.8.8 0 0 1 .8.8V20a.8.8 0 1 1-1.6 0v-1.6a.8.8 0 0 1 .8-.8Zm8-6.4a.8.8 0 0 1 0 1.6h-1.6a.8.8 0 1 1 0-1.6H20ZM5.6 12a.8.8 0 0 1-.8.8H3.2a.8.8 0 1 1 0-1.6h1.6a.8.8 0 0 1 .8.8Zm11.86-5.46a.8.8 0 0 1 0 1.13l-1.13 1.13a.8.8 0 1 1-1.13-1.13l1.13-1.13a.8.8 0 0 1 1.13 0ZM8.8 15.2a.8.8 0 0 1 0 1.13L7.67 17.46a.8.8 0 1 1-1.13-1.13L7.67 15.2A.8.8 0 0 1 8.8 15.2Zm8.66 2.26a.8.8 0 0 1-1.13 0L15.2 16.33a.8.8 0 1 1 1.13-1.13l1.13 1.13a.8.8 0 0 1 0 1.13ZM8.8 8.8a.8.8 0 0 1-1.13 0L6.54 7.67A.8.8 0 0 1 7.67 6.54L8.8 7.67A.8.8 0 0 1 8.8 8.8ZM12 8.2A3.8 3.8 0 1 1 8.2 12 3.8 3.8 0 0 1 12 8.2Z"/></svg>
@@ -225,6 +226,34 @@
                 <button class="tab" type="button" data-ipv6-mode="off" data-i18n="ipv6Off">Off</button>
               </div>
               <p class="muted" id="ipv6-meta"></p>
+            </section>
+            <section class="vpn-card" id="rpfilter-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="rpfilterCompat">rp_filter Compatibility</strong>
+                  <p class="muted" data-i18n="rpfilterCompatHelp">Strict reverse-path filtering drops dual-WAN return packets. Auto loosens managed WAN interfaces from 1 to 2 and never disables filtering.</p>
+                </div>
+                <span id="rpfilter-pill" class="pill pill-standby">Auto</span>
+              </div>
+              <div class="seg" id="rpfilter-modes" role="group" aria-label="rp_filter compatibility mode" data-i18n-aria="rpfilterAria">
+                <button class="tab is-active" type="button" data-rpfilter-mode="auto" data-i18n="rpfilterAuto">Auto</button>
+                <button class="tab" type="button" data-rpfilter-mode="off" data-i18n="rpfilterOff">Off</button>
+              </div>
+              <p class="muted" id="rpfilter-meta"></p>
+            </section>
+            <section class="vpn-card" id="doctor-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="doctorTitle">Diagnostics / Doctor</strong>
+                  <p class="muted" data-i18n="doctorHelp">Run a fast read-only check of the daemon, WAN links, rp_filter, firewall, VPN, DNS, network managers, conntrack, and IPv6.</p>
+                </div>
+                <span id="doctor-pill" class="pill pill-standby">Doctor</span>
+              </div>
+              <div class="channel-actions">
+                <button class="btn" id="doctor-run" type="button" data-i18n="doctorRun">Run diagnostics</button>
+              </div>
+              <p class="muted" id="doctor-summary"></p>
+              <ul class="doctor-list" id="doctor-list"></ul>
             </section>
             <section class="chain-card" id="chain-card">
               <div class="section-head">

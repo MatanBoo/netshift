@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -65,5 +66,17 @@ func TestCLIParsers(t *testing.T) {
 	dur, err := parseFlexibleDuration("15s")
 	if err != nil || dur != 15*time.Second {
 		t.Fatalf("duration=%s err=%v", dur, err)
+	}
+}
+
+func TestDoctorFailsWhenDaemonAndConfigAreMissing(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "missing.sock")
+	cfg := filepath.Join(dir, "missing.yaml")
+	if code := Run([]string{"doctor", "--socket", sock, "--config", cfg}); code == 0 {
+		t.Fatal("doctor must exit non-zero when FAIL checks exist")
+	}
+	if code := Run([]string{"doctor", "--json", "--socket", sock, "--config", cfg}); code == 0 {
+		t.Fatal("doctor --json must exit non-zero when FAIL checks exist")
 	}
 }

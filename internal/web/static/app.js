@@ -19,6 +19,7 @@ const state = {
   dnsDirty: false,
   historyExpanded: false,
   openChannels: {},
+  doctorReport: null,
 };
 
 const els = {
@@ -378,6 +379,8 @@ function render(snapshot) {
   renderDNS(st);
   renderConntrack(st);
   renderIPv6(st);
+  renderRPFilter(st);
+  if (state.doctorReport) renderDoctor(state.doctorReport);
   renderBalance(st);
   renderAuth(st);
   renderUsage(st);
@@ -1650,6 +1653,8 @@ async function boot() {
   bindDNS();
   bindConntrack();
   bindIPv6();
+  bindRPFilter();
+  bindDoctor();
   bindNetmgr();
   bindLayout();
   try {
@@ -2170,6 +2175,169 @@ function bindIPv6() {
       }
     });
   });
+}
+
+function rpfilterModeLabel(mode) {
+  return mode === "off" ? t("rpfilterOff") : t("rpfilterAuto");
+}
+
+function rpfilterMetaText(rp) {
+  const parts = [];
+  parts.push("all=" + String(rp.all ?? "—"));
+  (rp.interfaces || []).forEach((iface) => {
+    let bit = String(iface.name || "") + " " + String(iface.value ?? "—") + "/" + String(iface.effective ?? "—");
+    if (iface.adjusted) bit += " " + t("rpfilterAdjusted");
+    parts.push(bit);
+  });
+  if (rp.last_error) parts.push(rp.last_error);
+  else if (rp.healthy === false) parts.push(t("rpfilterStrict"));
+  else parts.push(t("rpfilterHealthy"));
+  return parts.join(" · ");
+}
+
+function renderRPFilter(st) {
+  const rp = (st && st.rp_filter) || {};
+  const mode = (rp.mode || "auto").toLowerCase();
+  document.querySelectorAll("#rpfilter-modes [data-rpfilter-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.rpfilterMode === mode);
+  });
+  const pill = document.getElementById("rpfilter-pill");
+  if (pill) {
+    pill.textContent = rpfilterModeLabel(mode);
+    pill.className = "pill " + (rp.healthy === false ? "pill-degraded" : (mode === "off" ? "pill-standby" : "pill-active"));
+  }
+  const meta = document.getElementById("rpfilter-meta");
+  if (meta) meta.textContent = rpfilterMetaText(rp);
+}
+
+function bindRPFilter() {
+  document.querySelectorAll("#rpfilter-modes [data-rpfilter-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/v1/rpfilter", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: btn.dataset.rpfilterMode }),
+        });
+        renderRPFilter({ rp_filter: st });
+        toast(t("rpfilterSaved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  });
+}
+
+function doctorStatusClass(status) {
+  switch (String(status || "").toUpperCase()) {
+    case "FAIL": return "doctor-fail";
+    case "WARN": return "doctor-warn";
+    default: return "doctor-pass";
+  }
+}
+
+function doctorStatusLabel(status) {
+  switch (String(status || "").toUpperCase()) {
+    case "FAIL": return t("doctorFail");
+    case "WARN": return t("doctorWarn");
+    default: return t("doctorPass");
+  }
+}
+
+function doctorCheckName(check) {
+  const keys = {
+    daemon: "doctorCheckDaemon",
+    wan: "doctorCheckWAN",
+    rp_filter: "doctorCheckRPFilter",
+    firewall: "doctorCheckFirewall",
+    vpn: "doctorCheckVPN",
+    dns: "doctorCheckDNS",
+    netmgr: "doctorCheckNetmgr",
+    conntrack: "doctorCheckConntrack",
+    ipv6: "doctorCheckIPv6",
+  };
+  const key = keys[String(check.id || "")];
+  if (key) return t(key);
+  return String(check.name || check.id || "");
+}
+
+function revealDoctorCard() {
+  const category = document.querySelector('[data-category="network"]');
+  const toggle = category && category.querySelector(".category-toggle");
+  const body = document.getElementById("cat-network");
+  if (toggle && body && body.hidden) {
+    body.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    try { localStorage.setItem("netshift.cat.network", "1"); } catch (_) {}
+  }
+  document.querySelectorAll('.subtabs .tab[data-sub="network"]').forEach((tab) => {
+    tab.classList.toggle("is-active", tab.dataset.panel === "interfaces");
+  });
+  document.querySelectorAll('[data-subpanel="network"]').forEach((panel) => {
+    panel.classList.toggle("is-active", panel.dataset.panel === "interfaces");
+  });
+}
+
+function renderDoctor(rep) {
+  const summary = document.getElementById("doctor-summary");
+  const list = document.getElementById("doctor-list");
+  const pill = document.getElementById("doctor-pill");
+  if (!rep) {
+    if (summary) summary.textContent = t("doctorEmpty");
+    if (list) list.replaceChildren();
+    return;
+  }
+  if (summary) {
+    summary.textContent = t("doctorSummary")
+      .replace("{passed}", String(rep.passed || 0))
+      .replace("{warned}", String(rep.warned || 0))
+      .replace("{failed}", String(rep.failed || 0));
+  }
+  if (pill) {
+    pill.textContent = (rep.failed || 0) > 0 ? t("doctorFail") : ((rep.warned || 0) > 0 ? t("doctorWarn") : t("doctorPass"));
+    pill.className = "pill " + ((rep.failed || 0) > 0 ? "pill-down" : ((rep.warned || 0) > 0 ? "pill-degraded" : "pill-active"));
+  }
+  if (!list) return;
+  list.replaceChildren();
+  (rep.checks || []).forEach((check) => {
+    const item = document.createElement("li");
+    item.className = "doctor-item";
+    const title = document.createElement("strong");
+    title.className = doctorStatusClass(check.status);
+    title.textContent = doctorStatusLabel(check.status) + " · " + doctorCheckName(check);
+    const detail = document.createElement("span");
+    detail.className = "muted";
+    detail.textContent = String(check.detail || "");
+    item.append(title, detail);
+    if (check.hint) {
+      const hint = document.createElement("span");
+      hint.className = "muted";
+      hint.textContent = t("doctorHint") + ": " + String(check.hint);
+      item.append(hint);
+    }
+    list.append(item);
+  });
+}
+
+async function runDoctor() {
+  try {
+    revealDoctorCard();
+    const rep = await api("/api/v1/doctor");
+    state.doctorReport = rep;
+    renderDoctor(rep);
+    const card = document.getElementById("doctor-card");
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (err) {
+    if (err.message !== "auth") toast(err.message);
+  }
+}
+
+function bindDoctor() {
+  const run = document.getElementById("doctor-run");
+  if (run) run.addEventListener("click", () => { runDoctor(); });
+  const open = document.getElementById("doctor-open");
+  if (open) open.addEventListener("click", () => { runDoctor(); });
 }
 
 function renderIntegrations(st) {
