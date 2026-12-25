@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 
+	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
 
@@ -15,6 +16,19 @@ func ViewsFromNetlink(routes []netlink.Route) []DefaultRouteView {
 	for _, r := range routes {
 		if !isDefault(r) {
 			continue
+		}
+		if r.Table != 0 && r.Table != 254 {
+			continue
+		}
+		if vpn.IsSplitDefault(r.Dst) {
+			continue
+		}
+		if r.LinkIndex > 0 {
+			if link, err := netlink.LinkByIndex(r.LinkIndex); err == nil && link.Attrs() != nil {
+				if vpn.IsVPNInterface(link.Attrs().Name, link.Type(), "") {
+					continue
+				}
+			}
 		}
 		view := DefaultRouteView{LinkIndex: r.LinkIndex, Gateway: r.Gw}
 		for _, nh := range r.MultiPath {
@@ -47,6 +61,9 @@ func RefreshLinkGateway(iface string, gw net.IP) error {
 	if iface == "" || v4 == nil {
 		return nil
 	}
+	if vpn.IsVPNInterface(iface, "", "") {
+		return nil
+	}
 	RememberGateway(iface, v4)
 	link, err := netlink.LinkByName(iface)
 	if err != nil {
@@ -59,6 +76,12 @@ func RefreshLinkGateway(iface string, gw net.IP) error {
 	}
 	for _, r := range routes {
 		if !isDefault(r) {
+			continue
+		}
+		if vpn.ProtectedRoute(r.Table, r.Dst, "", "", "") && (r.Table != 0 && r.Table != 254) {
+			continue
+		}
+		if vpn.IsSplitDefault(r.Dst) {
 			continue
 		}
 		if len(r.MultiPath) > 0 {

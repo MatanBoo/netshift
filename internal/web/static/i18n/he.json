@@ -283,5 +283,17 @@
   "savedWebhookUrl": "כתובת Webhook שמורה",
   "savedBotToken": "אסימון בוט שמור",
   "savedTokenShort": "אסימון שמור",
-  "savedPasswordShort": "סיסמה שמורה"
+  "savedPasswordShort": "סיסמה שמורה",
+  "vpnCompat": "תאימות VPN",
+  "vpnCompatHelp": "שמירה על WireGuard, OpenVPN, Tailscale ומנהרות אחרות יחד עם מעבר הגיבוי. מצב אוטומטי מגן על VPN במנהרה מלאה ומשאיר Tailscale ברשת mesh בלבד.",
+  "vpnAuto": "אוטומטי",
+  "vpnProtect": "הגנה",
+  "vpnOff": "כבוי",
+  "vpnNone": "לא זוהה",
+  "vpnOverlay": "שכבת-על",
+  "vpnFullTunnel": "מנהרה מלאה",
+  "vpnProtected": "מוגן",
+  "vpnSaved": "מצב VPN נשמר",
+  "vpnAria": "מצב תאימות VPN",
+  "vpnProtectReason": "פיצול ECMP מושהה בזמן ש-VPN במנהרה מלאה פעיל"
 }

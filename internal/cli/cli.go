@@ -51,6 +51,8 @@ func Run(args []string) int {
 		return cmdNetworkManager(args[1:])
 	case "balance":
 		return cmdBalance(args[1:])
+	case "vpn":
+		return cmdVPN(args[1:])
 	case "metrics":
 		return cmdMetrics(args[1:])
 	case "notify":
@@ -107,6 +109,7 @@ Usage:
   netshift profile [set <balanced|gaming|server>] [--json] [--socket path] [--config path]
   netshift nm [status|mode <auto|enabled|disabled>] [--json] [--socket path] [--config path]
   netshift balance [status|set <off|auto|on>|off|auto|on] [--allow-metered on|off] [--weight iface=N] [--overflow-mbps N] [--overflow-latency-ms N] [--cooldown N] [--json] [--socket path] [--config path]
+  netshift vpn [status|mode <auto|protect|off>] [--json] [--socket path] [--config path]
   netshift metrics [--range 24h|7d] [--json] [--socket path] [--config path]
   netshift notify [list|on|off|test [channel]] [--json] [--socket path] [--config path]
   netshift notify <channel> [on|off|test] [--json]
@@ -461,6 +464,23 @@ func printStatus(st api.Status) {
 		fmt.Printf("Load Balance: %s", st.LoadBalance.Mode)
 		if st.LoadBalance.Splitting {
 			fmt.Printf("  splitting")
+		}
+		if st.LoadBalance.OverflowReason == "vpn_protect" {
+			fmt.Printf("  vpn_protect")
+		}
+		fmt.Println()
+	}
+	if st.VPN.Mode != "" {
+		fmt.Printf("VPN:         mode=%s", st.VPN.Mode)
+		if len(st.VPN.Interfaces) == 0 {
+			fmt.Printf("  none detected")
+		} else {
+			for _, iface := range st.VPN.Interfaces {
+				fmt.Printf("  %s(%s/%s)", iface.Name, iface.Kind, iface.Path)
+			}
+			if st.VPN.PauseECMP {
+				fmt.Printf("  protected")
+			}
 		}
 		fmt.Println()
 	}

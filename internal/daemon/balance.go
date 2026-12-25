@@ -129,8 +129,14 @@ func (d *Daemon) evaluateLoadBalanceLocked(now time.Time, snaps []failover.Snaps
 			break
 		}
 	}
-	paused := d.engine.Mode() == failover.ModeManual || d.test.running
+	paused := d.engine.Mode() == failover.ModeManual || d.test.running || d.vpnPauseECMPLocked()
 	dec := d.lb.engine.Evaluate(now, policy, links, mbps, latency, paused)
+	if d.vpnPauseECMPLocked() {
+		dec.Splitting = false
+		dec.Hops = nil
+		dec.OverflowActive = false
+		dec.OverflowReason = "vpn_protect"
+	}
 	d.lb.decision = dec
 	return dec
 }

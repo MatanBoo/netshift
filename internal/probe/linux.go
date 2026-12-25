@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -74,6 +75,8 @@ func (LinuxChecker) Inspect(iface, configuredGateway string) (LinkStatus, error)
 }
 
 // LinuxProber binds TCP/ICMP probes to a specific interface and source IP.
+// SO_BINDTODEVICE keeps health checks on the physical WAN even when a
+// full-tunnel VPN installs 0.0.0.0/1 + 128.0.0.0/1 or policy-routing rules.
 type LinuxProber struct {
 	UseTCP   bool
 	UseICMP  bool
@@ -89,6 +92,10 @@ func (p *LinuxProber) Probe(ctx context.Context, iface string, src net.IP, targe
 	res := TargetResult{Target: target}
 	if src == nil || src.To4() == nil {
 		res.Err = fmt.Errorf("no IPv4 source address on %s", iface)
+		return res
+	}
+	if strings.TrimSpace(iface) == "" {
+		res.Err = fmt.Errorf("probe interface is required so checks stay off the VPN tunnel")
 		return res
 	}
 	dst := net.ParseIP(target)

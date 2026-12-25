@@ -37,6 +37,9 @@ func TestDefaultsValidate(t *testing.T) {
 	if cfg.LoadBalance.Mode != "off" || cfg.LoadBalance.AllowMetered || cfg.LoadBalance.OverflowMbps != 40 {
 		t.Fatalf("load_balance defaults=%+v", cfg.LoadBalance)
 	}
+	if cfg.VPN.Mode != "auto" {
+		t.Fatalf("vpn.mode=%s", cfg.VPN.Mode)
+	}
 }
 
 func TestLoadAndRejectUnknownFields(t *testing.T) {

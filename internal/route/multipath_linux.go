@@ -5,6 +5,7 @@ package route
 import (
 	"fmt"
 
+	"github.com/MatanBoo/netshift/internal/vpn"
 	"github.com/vishvananda/netlink"
 )
 
@@ -82,6 +83,12 @@ func installMultipath(metric int, hops []Hop) (bool, error) {
 		if !isDefault(r) || len(r.MultiPath) == 0 {
 			continue
 		}
+		if r.Table != 0 && r.Table != 254 {
+			continue
+		}
+		if vpn.IsSplitDefault(r.Dst) || multipathHasVPN(r.MultiPath) {
+			continue
+		}
 		if r.Priority != metric {
 			continue
 		}
@@ -112,6 +119,9 @@ func clearPoolUnicastDefaults(hops []Hop, metric int) error {
 			return fmt.Errorf("list routes on %s: %w", hop.Iface, err)
 		}
 		for _, r := range routes {
+			if vpn.ProtectedRoute(r.Table, r.Dst, hop.Iface, link.Type(), "") {
+				continue
+			}
 			if !isDefault(r) || len(r.MultiPath) > 0 {
 				continue
 			}
@@ -136,6 +146,12 @@ func deleteMultipathDefaults(metric int) error {
 		if !isDefault(r) || len(r.MultiPath) == 0 {
 			continue
 		}
+		if r.Table != 0 && r.Table != 254 {
+			continue
+		}
+		if vpn.IsSplitDefault(r.Dst) || multipathHasVPN(r.MultiPath) {
+			continue
+		}
 		if metric > 0 && r.Priority != metric {
 			continue
 		}
@@ -144,6 +160,22 @@ func deleteMultipathDefaults(metric int) error {
 		}
 	}
 	return nil
+}
+
+func multipathHasVPN(hops []*netlink.NexthopInfo) bool {
+	for _, hop := range hops {
+		if hop == nil {
+			continue
+		}
+		link, err := netlink.LinkByIndex(hop.LinkIndex)
+		if err != nil || link.Attrs() == nil {
+			continue
+		}
+		if vpn.IsVPNInterface(link.Attrs().Name, link.Type(), "") {
+			return true
+		}
+	}
+	return false
 }
 
 func multipathEqual(have []*netlink.NexthopInfo, want []*netlink.NexthopInfo) bool {
@@ -191,6 +223,12 @@ func observeMultipath(metric int) (int, []Hop) {
 	}
 	for _, r := range routes {
 		if !isDefault(r) || len(r.MultiPath) == 0 {
+			continue
+		}
+		if r.Table != 0 && r.Table != 254 {
+			continue
+		}
+		if vpn.IsSplitDefault(r.Dst) || multipathHasVPN(r.MultiPath) {
 			continue
 		}
 		if metric > 0 && r.Priority != metric {

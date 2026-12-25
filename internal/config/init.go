@@ -73,6 +73,9 @@ load_balance:
   overflow_mbps: 40
   overflow_latency_ms: 80
   cooldown_sec: 30
+# VPN coexistence: auto (default), protect, or off.
+vpn:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

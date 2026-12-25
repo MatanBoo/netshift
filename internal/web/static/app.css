@@ -717,7 +717,7 @@ html[dir="rtl"] .saver-row { text-align: start; }
   max-width: 16rem;
 }
 .auth-box { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
-.profile-block, .nm-panel { display: grid; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.profile-block, .nm-panel, .vpn-card { display: grid; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .profile-grid { display: grid; gap: 10px; }
 .profile-card {
   display: grid;

@@ -283,5 +283,17 @@
   "savedWebhookUrl": "已保存 Webhook 地址",
   "savedBotToken": "已保存机器人令牌",
   "savedTokenShort": "已保存令牌",
-  "savedPasswordShort": "已保存密码"
+  "savedPasswordShort": "已保存密码",
+  "vpnCompat": "VPN 兼容",
+  "vpnCompatHelp": "让 WireGuard、OpenVPN、Tailscale 等隧道与故障切换共存。自动模式保护全隧道 VPN，且不会干扰仅组网的 Tailscale。",
+  "vpnAuto": "自动",
+  "vpnProtect": "保护",
+  "vpnOff": "关闭",
+  "vpnNone": "未检测到",
+  "vpnOverlay": "覆盖网络",
+  "vpnFullTunnel": "全隧道",
+  "vpnProtected": "已保护",
+  "vpnSaved": "VPN 模式已保存",
+  "vpnAria": "VPN 兼容模式",
+  "vpnProtectReason": "全隧道 VPN 活动期间已暂停 ECMP"
 }

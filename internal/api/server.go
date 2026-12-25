@@ -266,6 +266,9 @@ func NewMux(ctrl Controller) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 	})
+	mux.HandleFunc("/v1/vpn", func(w http.ResponseWriter, r *http.Request) {
+		handleVPN(w, r, ctrl)
+	})
 	mux.HandleFunc("/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguage(w, r, ctrl)
 	})
@@ -606,6 +609,34 @@ func handleWebLanguage(w http.ResponseWriter, r *http.Request, ctrl Controller) 
 			return
 		}
 		writeJSON(w, http.StatusOK, LanguageStatus(ctrl))
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleVPN(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		if getter, ok := ctrl.(interface{ VPN() VPNStatus }); ok {
+			writeJSON(w, http.StatusOK, getter.VPN())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status().VPN)
+	case http.MethodPost:
+		var req VPNRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if strings.TrimSpace(req.Mode) == "" {
+			writeError(w, http.StatusBadRequest, "mode is required")
+			return
+		}
+		if err := ctrl.SetVPNMode(req.Mode); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

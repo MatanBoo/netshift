@@ -68,7 +68,42 @@ type Status struct {
 	Profile             ProfileStatus        `json:"profile"`
 	NetworkManager      NetworkManagerStatus `json:"network_manager"`
 	LoadBalance         LoadBalanceStatus    `json:"load_balance"`
+	VPN                 VPNStatus            `json:"vpn"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+}
+
+// VPNInterface is one detected tunnel.
+type VPNInterface struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+	Up   bool   `json:"up"`
+}
+
+// VPNEndpoint is a /32 VPN server route pinned to a physical WAN.
+type VPNEndpoint struct {
+	Dest     string `json:"dest"`
+	Iface    string `json:"iface"`
+	Gateway  string `json:"gateway,omitempty"`
+	Migrated bool   `json:"migrated,omitempty"`
+}
+
+// VPNStatus is live VPN coexistence and protection state.
+type VPNStatus struct {
+	Mode         string         `json:"mode"`
+	Protection   string         `json:"protection"`
+	FullTunnel   bool           `json:"full_tunnel"`
+	OverlayOnly  bool           `json:"overlay_only"`
+	SplitDefault bool           `json:"split_default"`
+	PauseECMP    bool           `json:"pause_ecmp"`
+	Reason       string         `json:"reason,omitempty"`
+	Interfaces   []VPNInterface `json:"interfaces"`
+	Endpoints    []VPNEndpoint  `json:"endpoints"`
+}
+
+// VPNRequest updates vpn.mode.
+type VPNRequest struct {
+	Mode string `json:"mode"`
 }
 
 // WebLanguageOption is one supported dashboard language.
@@ -332,6 +367,7 @@ type Controller interface {
 	SetProfile(name string) error
 	SetNetworkManagerMode(mode string) error
 	UpdateLoadBalance(LoadBalanceRequest) error
+	SetVPNMode(mode string) error
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

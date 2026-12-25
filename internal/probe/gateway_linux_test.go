@@ -40,3 +40,14 @@ func TestHasGatewayWhenOnlyMultipathDefaultExists(t *testing.T) {
 		t.Fatal("Inspect must report has_gateway from a multipath-only default route")
 	}
 }
+
+func TestProbesBindToPhysicalWAN(t *testing.T) {
+	if bindControl("eth0") == nil {
+		t.Fatal("TCP probes must bind to the WAN device")
+	}
+	p := NewLinuxProber(true, true, []int{443})
+	res := p.Probe(nil, "", net.ParseIP("192.168.1.10"), "1.1.1.1", 0)
+	if res.Success || res.Err == nil {
+		t.Fatal("probes must refuse an empty interface so they cannot follow a VPN default route")
+	}
+}

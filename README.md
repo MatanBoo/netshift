@@ -139,6 +139,7 @@ sudo netshift status --json
 - **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
 - **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS failover stays off unless explicitly enabled, and a managed `resolv.conf` symlink is restored cleanly.
 - **Optional local load balancing.** `load_balance.mode` is `off` by default. `auto` keeps traffic on the primary until sustained throughput or latency-under-load, then splits with Linux ECMP. `on` always splits eligible healthy links. Cellular Saver and metered links stay excluded unless `allow_metered` is enabled.
+- **Linux VPN compatibility.** `vpn.mode` defaults to `auto`. netshift detects WireGuard, OpenVPN, Tailscale, Proton, Mullvad, NordVPN, ZeroTier, IPsec, and PPP tunnels, never treats them as WANs, never rewrites VPN split-defaults or policy tables, keeps health probes bound to the physical WAN, migrates VPN endpoint `/32` routes on failover, and pauses ECMP while a full-tunnel VPN is active. Mesh-only Tailscale does not pause load balancing.
 
 ## Real-World Performance & Footprint
 
@@ -208,6 +209,7 @@ These figures come from a live test on Matan's home server.
 | `netshift profile [set <balanced\|gaming\|server>] [--json]` | Show the current profile and presets, or apply one live |
 | `netshift nm [status\|mode <auto\|enabled\|disabled>] [--json]` | Show or change NetworkManager harmony |
 | `netshift balance [status\|set <off\|auto\|on>\|off\|auto\|on] [--allow-metered on\|off] [--weight iface=N] [--overflow-mbps N] [--overflow-latency-ms N] [--cooldown N] [--json]` | Show or update local load balancing |
+| `netshift vpn [status\|mode <auto\|protect\|off>] [--json]` | Show detected VPN tunnels or change VPN coexistence mode |
 | `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
 | `netshift notify [list\|on\|off\|test [channel]] [--json]` | List channels, master mute, or send a test alert |
 | `netshift notify <channel> [on\|off\|set\|test]` | Enable, configure, or test Discord, Telegram, ntfy, webhook, Slack, email, Pushover, Gotify, or Teams |
@@ -281,6 +283,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `load_balance.overflow_latency_ms` | `80` | Auto mode latency-under-load trigger |
 | `load_balance.cooldown_sec` | `30` | Calm window before Auto returns to single-primary |
 | `load_balance.weights` | equal (`1`) | Optional per-interface ECMP weights (`>= 1`) |
+| `vpn.mode` | `auto` | `auto` protects full-tunnel VPNs, `protect` pauses ECMP for any tunnel, `off` disables automatic VPN roaming and ECMP pause |
 
 Unknown YAML fields are rejected. Durations must include units (`30s`, `150ms`).
 
@@ -483,6 +486,8 @@ Unix-socket control endpoints speak JSON.
 - `GET /v1/status`
 - `GET /v1/balance`
 - `POST /v1/balance` body `{"mode":"auto","allow_metered":false,"overflow_mbps":40}`
+- `GET /v1/vpn`
+- `POST /v1/vpn` body `{"mode":"auto"}`
 - `POST /v1/switch` body `{"target":"primary"}` (`backup` or an interface name also work)
 - `POST /v1/auto`
 - `POST /v1/auto-dhcp` body `{"enabled":true}`

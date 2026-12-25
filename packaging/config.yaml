@@ -51,6 +51,10 @@ load_balance:
   overflow_latency_ms: 80
   cooldown_sec: 30
   weights: {}
+# VPN coexistence: auto (default) protects full-tunnel VPNs, protect pauses
+# ECMP for any tunnel, off leaves VPN clients alone without migrating routes.
+vpn:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

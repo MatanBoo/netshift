@@ -112,6 +112,7 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	}
 	snaps := d.snapshotsLocked(now)
 	active := d.engine.Active()
+	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()

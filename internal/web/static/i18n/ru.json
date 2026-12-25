@@ -283,5 +283,17 @@
   "savedWebhookUrl": "URL вебхука сохранён",
   "savedBotToken": "Токен бота сохранён",
   "savedTokenShort": "Токен сохранён",
-  "savedPasswordShort": "Пароль сохранён"
+  "savedPasswordShort": "Пароль сохранён",
+  "vpnCompat": "Совместимость с VPN",
+  "vpnCompatHelp": "Сохраняет работу WireGuard, OpenVPN, Tailscale и других туннелей вместе с failover. Авто защищает full-tunnel VPN и не мешает mesh-only Tailscale.",
+  "vpnAuto": "Авто",
+  "vpnProtect": "Защита",
+  "vpnOff": "Выкл.",
+  "vpnNone": "Не обнаружено",
+  "vpnOverlay": "оверлей",
+  "vpnFullTunnel": "полный туннель",
+  "vpnProtected": "защищено",
+  "vpnSaved": "Режим VPN сохранён",
+  "vpnAria": "Режим совместимости VPN",
+  "vpnProtectReason": "ECMP приостановлен, пока активен full-tunnel VPN"
 }

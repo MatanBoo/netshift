@@ -379,6 +379,38 @@ func (d *DemoController) SetWebLanguage(code string) error {
 	return nil
 }
 
+func (d *DemoController) vpnStatusLocked() api.VPNStatus {
+	mode := d.vpnMode
+	if mode == "" {
+		mode = "auto"
+	}
+	return api.VPNStatus{
+		Mode:       mode,
+		Protection: "none",
+		Interfaces: []api.VPNInterface{},
+		Endpoints:  []api.VPNEndpoint{},
+	}
+}
+
+func (d *DemoController) VPN() api.VPNStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.vpnStatusLocked()
+}
+
+func (d *DemoController) SetVPNMode(mode string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "protect", "off":
+	default:
+		return errString("vpn.mode must be auto, protect, or off")
+	}
+	d.mu.Lock()
+	d.vpnMode = mode
+	d.mu.Unlock()
+	return nil
+}
+
 func (d *DemoController) SetNetworkManagerMode(mode string) error {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	switch mode {

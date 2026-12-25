@@ -1517,7 +1517,9 @@ func printBalance(st api.LoadBalanceStatus) {
 	fmt.Printf("cooldown_sec: %d\n", st.CooldownSec)
 	fmt.Printf("primary_mbps: %.2f\n", st.PrimaryMbps)
 	fmt.Printf("primary_latency_ms: %.1f\n", st.PrimaryLatencyMs)
-	if st.OverflowActive || st.OverflowReason != "" {
+	if st.OverflowReason == "vpn_protect" {
+		fmt.Printf("overflow: off (vpn_protect)\n")
+	} else if st.OverflowActive || st.OverflowReason != "" {
 		reason := st.OverflowReason
 		if reason == "" {
 			reason = "idle"
@@ -1913,6 +1915,95 @@ func cmdIntegrations(args []string) int {
 		fmt.Println(view.HomeAssistantYAML)
 	}
 	return 0
+}
+
+func cmdVPN(args []string) int {
+	fs := flag.NewFlagSet("vpn", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	mode := ""
+	if len(positionals) > 0 {
+		mode = positionals[0]
+	}
+	switch strings.ToLower(mode) {
+	case "", "status":
+		var st api.VPNStatus
+		if err := apiGET(sock, "/v1/vpn", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printVPN(st)
+		return 0
+	case "mode":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift vpn mode <auto|protect|off>")
+			return 2
+		}
+		return setVPNMode(sock, positionals[1], *asJSON)
+	case "auto", "protect", "off":
+		return setVPNMode(sock, mode, *asJSON)
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift vpn [status|mode <auto|protect|off>]")
+		return 2
+	}
+}
+
+func setVPNMode(sock, mode string, asJSON bool) int {
+	var st api.Status
+	if err := apiPOST(sock, "/v1/vpn", api.VPNRequest{Mode: mode}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(st.VPN)
+	}
+	printVPN(st.VPN)
+	return 0
+}
+
+func printVPN(st api.VPNStatus) {
+	mode := st.Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	fmt.Printf("mode: %s\n", mode)
+	fmt.Printf("protection: %s\n", st.Protection)
+	fmt.Printf("full_tunnel: %s\n", onOff(st.FullTunnel))
+	fmt.Printf("overlay_only: %s\n", onOff(st.OverlayOnly))
+	fmt.Printf("pause_ecmp: %s\n", onOff(st.PauseECMP))
+	if st.Reason != "" {
+		fmt.Printf("reason: %s\n", st.Reason)
+	}
+	if len(st.Interfaces) == 0 {
+		fmt.Println("interfaces: none detected")
+	} else {
+		for _, iface := range st.Interfaces {
+			up := "down"
+			if iface.Up {
+				up = "up"
+			}
+			fmt.Printf("interface: %s  kind=%s  path=%s  %s\n", iface.Name, iface.Kind, iface.Path, up)
+		}
+	}
+	if len(st.Endpoints) == 0 {
+		fmt.Println("endpoints: none")
+		return
+	}
+	for _, ep := range st.Endpoints {
+		migrated := ""
+		if ep.Migrated {
+			migrated = "  migrated"
+		}
+		fmt.Printf("endpoint: %s via %s gw %s%s\n", ep.Dest, ep.Iface, ep.Gateway, migrated)
+	}
 }
 
 func onOff(v bool) string {

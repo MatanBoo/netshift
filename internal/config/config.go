@@ -48,6 +48,12 @@ type Config struct {
 	Profile        string              `yaml:"profile"`
 	NetworkManager string              `yaml:"network_manager"`
 	LoadBalance    LoadBalanceConfig   `yaml:"load_balance"`
+	VPN            VPNConfig           `yaml:"vpn"`
+}
+
+// VPNConfig controls automatic VPN coexistence and protection.
+type VPNConfig struct {
+	Mode string `yaml:"mode" json:"mode"`
 }
 
 // LoadBalanceConfig is the optional local ECMP / Smart Overflow policy.
@@ -385,6 +391,9 @@ func Defaults() Config {
 			CooldownSec:       30,
 			Weights:           map[string]int{},
 		},
+		VPN: VPNConfig{
+			Mode: "auto",
+		},
 	}
 	cfg.Notifications.Normalize()
 	cfg.NormalizeCellularSaver()
@@ -393,6 +402,7 @@ func Defaults() Config {
 	cfg.NormalizeNetworkManager()
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
+	cfg.NormalizeVPN()
 	cfg.NormalizeWebLanguage()
 	return cfg
 }
@@ -431,6 +441,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeNetworkManager()
 	cfg.NormalizeProfile()
 	cfg.NormalizeLoadBalance()
+	cfg.NormalizeVPN()
 	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -601,6 +612,9 @@ func (c Config) Validate() error {
 		errs = append(errs, "network_manager must be auto, enabled, or disabled")
 	}
 	errs = append(errs, validateLoadBalance(c.LoadBalance)...)
+	if !validVPNMode(c.VPN.Mode) {
+		errs = append(errs, "vpn.mode must be auto, protect, or off")
+	}
 
 	errs = append(errs, validateNotifications(c.Notifications)...)
 
@@ -1001,6 +1015,30 @@ func validateLoadBalance(lb LoadBalanceConfig) []string {
 		}
 	}
 	return errs
+}
+
+// NormalizeVPN fills the default VPN coexistence mode.
+func (c *Config) NormalizeVPN() {
+	mode := strings.ToLower(strings.TrimSpace(c.VPN.Mode))
+	switch mode {
+	case "", "auto":
+		c.VPN.Mode = "auto"
+	case "protect", "on", "true", "enabled":
+		c.VPN.Mode = "protect"
+	case "off", "false", "disabled":
+		c.VPN.Mode = "off"
+	default:
+		c.VPN.Mode = mode
+	}
+}
+
+func validVPNMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "auto", "protect", "off":
+		return true
+	default:
+		return false
+	}
 }
 
 func uniqueNonEmpty(in []string) []string {
