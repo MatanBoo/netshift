@@ -244,27 +244,10 @@ func NewMux(ctrl Controller) http.Handler {
 		}
 	})
 	mux.HandleFunc("/v1/network-manager", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			if refresher, ok := ctrl.(interface{ RefreshNetworkManager() NetworkManagerStatus }); ok {
-				writeJSON(w, http.StatusOK, refresher.RefreshNetworkManager())
-				return
-			}
-			writeJSON(w, http.StatusOK, ctrl.Status().NetworkManager)
-		case http.MethodPost:
-			var req NetworkManagerRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON body")
-				return
-			}
-			if err := ctrl.SetNetworkManagerMode(req.Mode); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			writeJSON(w, http.StatusOK, ctrl.Status())
-		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
+		handleNetworkManager(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/netmgr", func(w http.ResponseWriter, r *http.Request) {
+		handleNetworkManager(w, r, ctrl)
 	})
 	mux.HandleFunc("/v1/vpn", func(w http.ResponseWriter, r *http.Request) {
 		handleVPN(w, r, ctrl)
@@ -724,6 +707,41 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, ErrorResponse{Error: msg})
+}
+
+func handleNetworkManager(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		if refresher, ok := ctrl.(interface{ RefreshNetworkManager() NetworkManagerStatus }); ok {
+			writeJSON(w, http.StatusOK, refresher.RefreshNetworkManager())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status().NetworkManager)
+	case http.MethodPost:
+		var req NetworkManagerRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode == "" {
+			writeError(w, http.StatusBadRequest, "mode is required")
+			return
+		}
+		switch mode {
+		case "auto", "enabled", "disabled":
+		default:
+			writeError(w, http.StatusBadRequest, "network_manager must be auto, enabled, or disabled")
+			return
+		}
+		if err := ctrl.SetNetworkManagerMode(mode); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 // UnixClient returns an HTTP client that talks to the daemon Unix socket.

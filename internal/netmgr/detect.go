@@ -15,11 +15,17 @@ var DefaultProbePaths = []string{
 	"/var/run/NetworkManager/NetworkManager.pid",
 }
 
-// Detector inspects the host for an active NetworkManager without spawning
-// subprocesses. Tests inject FS and ProcRoot.
+// Detector inspects the host for active Linux network managers without spawning
+// subprocesses. Tests inject FS roots, ProcRoot, and optional command hooks.
 type Detector struct {
 	Paths    []string
 	ProcRoot string
+	SysRoot  string
+	RunRoot  string
+	EtcRoot  string
+	VarRoot  string
+	LookPath func(string) (string, error)
+	Run      func(name string, args ...string) (string, error)
 	stat     func(string) (os.FileInfo, error)
 	readFile func(string) ([]byte, error)
 	readDir  func(string) ([]os.DirEntry, error)
@@ -29,6 +35,10 @@ func NewDetector() Detector {
 	return Detector{
 		Paths:    append([]string(nil), DefaultProbePaths...),
 		ProcRoot: "/proc",
+		SysRoot:  "/sys",
+		RunRoot:  "/run",
+		EtcRoot:  "/etc",
+		VarRoot:  "/var",
 		stat:     os.Stat,
 		readFile: os.ReadFile,
 		readDir:  os.ReadDir,
@@ -41,6 +51,18 @@ func (d Detector) withDefaults() Detector {
 	}
 	if d.ProcRoot == "" {
 		d.ProcRoot = "/proc"
+	}
+	if d.SysRoot == "" {
+		d.SysRoot = "/sys"
+	}
+	if d.RunRoot == "" {
+		d.RunRoot = "/run"
+	}
+	if d.EtcRoot == "" {
+		d.EtcRoot = "/etc"
+	}
+	if d.VarRoot == "" {
+		d.VarRoot = "/var"
 	}
 	if d.stat == nil {
 		d.stat = os.Stat

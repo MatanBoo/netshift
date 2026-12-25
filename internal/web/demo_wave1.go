@@ -248,10 +248,16 @@ func (d *DemoController) profileStatusLocked() api.ProfileStatus {
 
 func (d *DemoController) nmStatusLocked() api.NetworkManagerStatus {
 	st := api.NetworkManagerStatus{
-		Detected:        d.nmDetected,
-		Mode:            d.nmMode,
-		Active:          d.nmMode == "enabled" || (d.nmMode != "disabled" && d.nmDetected),
-		Reconciliations: d.nmReconcile,
+		Detected:         d.nmDetected,
+		Mode:             d.nmMode,
+		Active:           d.nmMode == "enabled" || (d.nmMode != "disabled" && d.nmDetected),
+		Reconciliations:  d.nmReconcile,
+		DetectedManagers: []string{"networkmanager"},
+		Interfaces: []api.NetworkManagerInterface{
+			{Name: "eth0", Manager: "networkmanager"},
+			{Name: "wlan0", Manager: "networkmanager"},
+			{Name: "usb0", Manager: "none"},
+		},
 	}
 	if st.Mode == "" {
 		st.Mode = "auto"

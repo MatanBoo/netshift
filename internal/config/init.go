@@ -46,7 +46,8 @@ interfaces:
   #   - name: usb0
 
 # Bring backup / USB tethering links up and acquire IPv4 via the built-in
-# DHCPv4 client. Disable if NetworkManager or dhcpcd already manages DHCP.
+# DHCPv4 client. Skip automatically when NetworkManager, systemd-networkd,
+# or dhcpcd already manages the backup interface.
 auto_dhcp: true
 # If the backup name is missing or down, look for rndis_host / cdc_* USB NICs.
 auto_detect_usb: true
@@ -63,7 +64,8 @@ cellular_saver:
 state_file: /var/lib/netshift/state.json
 # Optional failover preset: balanced (default), gaming, or server.
 profile: balanced
-# Desktop NetworkManager coexistence: auto (default), enabled, or disabled.
+# Linux network-manager coexistence: auto (default), enabled, or disabled.
+# auto turns harmony on when NetworkManager, systemd-networkd, or dhcpcd is detected.
 network_manager: auto
 # Optional local load balancing: off (default), auto, or on.
 # Cellular and metered links stay excluded unless allow_metered is true.

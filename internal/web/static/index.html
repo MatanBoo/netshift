@@ -179,6 +179,22 @@
                 <button class="btn" id="dns-flush" type="button" data-i18n="dnsFlush">Flush DNS</button>
               </div>
             </section>
+            <section class="vpn-card" id="netmgr-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="netmgrCompat">Network Manager Compatibility</strong>
+                  <p class="muted" data-i18n="netmgrCompatHelp">Detect NetworkManager, systemd-networkd, netplan, and dhcpcd. Auto-DHCP skips WAN links those managers already own, and route metrics are restored after DHCP renewals.</p>
+                </div>
+                <span id="netmgr-pill" class="pill pill-standby">Auto</span>
+              </div>
+              <div class="seg" id="netmgr-modes" role="group" aria-label="Network manager compatibility mode" data-i18n-aria="netmgrAria">
+                <button class="tab is-active" type="button" data-netmgr-mode="auto" data-i18n="nmAuto">Auto</button>
+                <button class="tab" type="button" data-netmgr-mode="enabled" data-i18n="nmEnabled">Enabled</button>
+                <button class="tab" type="button" data-netmgr-mode="disabled" data-i18n="nmDisabled">Disabled</button>
+              </div>
+              <p class="muted" id="netmgr-meta"></p>
+              <ul class="muted" id="netmgr-ifaces"></ul>
+            </section>
             <section class="vpn-card" id="conntrack-card">
               <div class="saver-row">
                 <div>
@@ -779,7 +795,7 @@
               <div class="saver-row">
                 <div>
                   <strong data-i18n="nmHarmony">NetworkManager harmony</strong>
-                  <p class="muted" data-i18n="nmHelp">When NetworkManager reconnects Wi-Fi or renews DHCP, netshift re-applies default-route metrics without fighting the desktop.</p>
+                  <p class="muted" data-i18n="nmHelp">When NetworkManager, systemd-networkd, or dhcpcd renews DHCP, netshift re-applies default-route metrics without fighting the host manager.</p>
                 </div>
                 <span id="nm-pill" class="pill pill-standby">Auto</span>
               </div>

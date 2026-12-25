@@ -360,6 +360,18 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	if ctrl.status.NetworkManager.Mode != "enabled" {
 		t.Fatalf("nm=%+v", ctrl.status.NetworkManager)
 	}
+	if code := Run([]string{"netmgr", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("netmgr status --json exit %d", code)
+	}
+	if code := Run([]string{"netmgr", "mode", "auto", "--socket", sock}); code != 0 {
+		t.Fatalf("netmgr mode auto exit %d", code)
+	}
+	if ctrl.status.NetworkManager.Mode != "auto" {
+		t.Fatalf("netmgr=%+v", ctrl.status.NetworkManager)
+	}
+	if code := Run([]string{"netmgr", "mode", "bogus", "--socket", sock}); code != 2 {
+		t.Fatalf("invalid netmgr mode exit %d", code)
+	}
 
 	if code := Run([]string{"notify", "on", "--socket", sock}); code != 0 || !ctrl.notifyOn {
 		t.Fatalf("notify on exit %d enabled=%v", code, ctrl.notifyOn)

@@ -64,6 +64,11 @@ func (d *DemoController) demoInterfacesLocked() []api.InterfaceStatus {
 			st.Metric = 500 + standby*100
 			standby++
 		}
+		if name == "usb0" {
+			st.Manager = "none"
+		} else {
+			st.Manager = "networkmanager"
+		}
 		switch name {
 		case "eth0":
 			st.RXBytes, st.TXBytes = d.primaryRX, d.primaryTX

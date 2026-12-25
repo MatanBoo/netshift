@@ -137,9 +137,9 @@ sudo netshift status --json
 - **Linux DNS failover compatibility.** `dns.mode` defaults to `auto`. After a WAN switch, netshift re-syncs `systemd-resolved` or `/etc/resolv.conf`, flushes caches, and applies public fallback resolvers only when the active WAN DNS is missing or unreachable. VPN interfaces and healthy local/LAN resolvers stay untouched.
 - **Per-interface speedtest.** Bound HTTP download/upload tests can measure a standby WAN without moving server traffic.
 - **Prometheus and Home Assistant.** Unauthenticated `/metrics` plus an authenticated Home Assistant REST summary.
-- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, conntrack, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, NetworkManager harmony, load balancing, history metrics, notifications, Web UI password recovery, and the default dashboard language.
+- **SSH CLI parity.** Every live dashboard control is also available over the local Unix socket: interfaces, hooks, DNS, conntrack, speedtest, integrations, Cellular Saver, usage, data cap, failover test, thresholds, profiles, network-manager coexistence, load balancing, history metrics, notifications, Web UI password recovery, and the default dashboard language.
 - **Built-in failover profiles.** `balanced` matches the current defaults, `gaming` reacts faster to lag and loss, `server` stays conservative, and `custom` appears when thresholds are edited by hand. Profiles apply live and persist in `state.json`.
-- **NetworkManager coexistence.** On Ubuntu, Debian, Fedora, and SteamOS desktops, `network_manager: auto` detects NetworkManager, watches netlink route changes, and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the desktop. DNS compatibility leaves a managed `resolv.conf` symlink in place unless the active WAN DNS is a public/ISP resolver that fails a probe.
+- **Linux network-manager coexistence.** `network_manager: auto` detects NetworkManager, `systemd-networkd`, `netplan`, and `dhcpcd`. Auto-DHCP skips WAN links those managers already own, so netshift does not start a second DHCP client. Route-drift reconciliation watches netlink changes and re-applies default-route metrics after Wi-Fi reconnects or DHCP renewals without fighting the host manager. DNS compatibility leaves a managed `resolv.conf` symlink in place unless the active WAN DNS is a public/ISP resolver that fails a probe.
 - **Optional local load balancing.** `load_balance.mode` is `off` by default. `auto` keeps traffic on the primary until sustained throughput or latency-under-load, then splits with Linux ECMP. `on` always splits eligible healthy links. Cellular Saver and metered links stay excluded unless `allow_metered` is enabled.
 - **Linux VPN compatibility.** `vpn.mode` defaults to `auto`. netshift detects WireGuard, OpenVPN, Tailscale, Proton, Mullvad, NordVPN, ZeroTier, and IPsec tunnels, never treats them as WANs, never rewrites VPN split-defaults or policy tables, keeps health probes bound to the physical WAN, migrates VPN endpoint `/32` routes on failover without touching LAN, gateway, loopback, or local-subnet routes, and pauses ECMP while a full-tunnel VPN is active. Mesh-only Tailscale does not pause load balancing. Configured PPPoE `ppp*` WANs stay manageable.
 - **Docker / Podman / VM bridge protection.** Container and VM virtual interfaces (`docker0`, `br-*`, `veth*`, `virbr*`, `podman*`, `cni*`, `flannel*`, `cilium*`, `lxc*`, `lxdbr*`, `incusbr*`, `cali*`, `kube-ipvs*`, `vxlan*`) are never treated as WAN links and never have their routes rewritten. `conntrack.mode` defaults to `auto`: after failover, netshift deletes only NAT/MASQUERADE conntrack entries pinned to the old WAN IP so containers and LAN clients can reconnect. It never runs a blanket `conntrack -F` flush.
@@ -210,7 +210,8 @@ These figures come from a live test on Matan's home server.
 | `netshift test-failover [--duration 15s] [--json]` | Run the timed backup self-test and wait for primary to return |
 | `netshift thresholds [--latency 150ms] [--loss 20] [--interval 2s] [--cooldown 30s] [--recovery 60s] [--json]` | Show or update live failover / probe thresholds |
 | `netshift profile [set <balanced\|gaming\|server>] [--json]` | Show the current profile and presets, or apply one live |
-| `netshift nm [status\|mode <auto\|enabled\|disabled>] [--json]` | Show or change NetworkManager harmony |
+| `netshift nm [status\|mode <auto\|enabled\|disabled>] [--json]` | Show detected network managers or change coexistence mode |
+| `netshift netmgr [status\|mode <auto\|enabled\|disabled>] [--json]` | Alias for `netshift nm` covering NetworkManager, systemd-networkd, netplan, and dhcpcd |
 | `netshift balance [status\|set <off\|auto\|on>\|off\|auto\|on] [--allow-metered on\|off] [--weight iface=N] [--overflow-mbps N] [--overflow-latency-ms N] [--cooldown N] [--json]` | Show or update local load balancing |
 | `netshift vpn [status\|mode <auto\|protect\|off>] [--json]` | Show detected VPN tunnels or change VPN coexistence mode |
 | `netshift metrics [--range 24h\|7d] [--json]` | Historical latency and packet-loss buckets |
@@ -249,6 +250,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `dns.mode` | `auto` | `auto` re-syncs DNS after failover, `off` leaves the host resolver untouched |
 | `dns.fallback_servers` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Public resolvers used when the active WAN DNS is missing or unreachable |
 | `conntrack.mode` | `auto` | `auto` deletes NAT conntrack entries pinned to the old WAN IP after failover, `off` leaves conntrack untouched |
+| `network_manager` | `auto` | `auto` coexists with NetworkManager, systemd-networkd, and dhcpcd; `enabled` always reconciles route metrics; `disabled` turns harmony off |
 | `auto_dhcp` | `true` | Bring backup / USB tethering links up and lease IPv4 |
 | `auto_detect_usb` | `true` | If backup is missing or down, detect `rndis_host` / `cdc_*` USB NICs |
 | `eco_standby` | `true` | Cellular Saver master switch |
@@ -283,6 +285,7 @@ One-line and package installs bind the Web UI to `0.0.0.0:8085`. `netshift init`
 | `dns.mode` | `auto` | `auto` re-syncs DNS after failover, `off` leaves the host resolver untouched |
 | `dns.fallback_servers` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | Public resolvers used when the active WAN DNS is missing or unreachable |
 | `conntrack.mode` | `auto` | `auto` deletes NAT conntrack entries pinned to the old WAN IP after failover, `off` leaves conntrack untouched |
+| `network_manager` | `auto` | `auto` coexists with NetworkManager, systemd-networkd, and dhcpcd; `enabled` always reconciles route metrics; `disabled` turns harmony off |
 | `prometheus.enabled` | `true` | Serve Prometheus text at `/metrics` |
 | `notifications.enabled` | `false` | Master switch for Discord, Telegram, ntfy, Slack, email, Pushover, Gotify, Teams, and webhook alerts |
 | `load_balance.mode` | `off` | `off` classic failover, `auto` Smart Overflow, `on` always split |
@@ -361,7 +364,7 @@ On a headless server, plugging in an Android phone often creates a predictable n
 3. Requests an IPv4 lease with the built-in DHCPv4 client, applies the address, and installs the backup default route at `routing.standby_metric` so it cannot beat the primary.
 4. Renews the lease in the background, and stops immediately if Auto-DHCP is turned off or the USB device is unplugged.
 
-If the backup interface already has an IPv4 address and default route, Auto-DHCP leaves it alone. Disable the feature with `auto_dhcp: false`, `netshift auto-dhcp off`, or the **Auto-DHCP** switch in the Web UI when NetworkManager or dhcpcd already manages DHCP.
+If the backup interface already has an IPv4 address and default route, Auto-DHCP leaves it alone. Auto-DHCP also skips a backup that NetworkManager, systemd-networkd, or dhcpcd already manages. Disable the feature with `auto_dhcp: false`, `netshift auto-dhcp off`, or the **Auto-DHCP** switch in the Web UI when you want the OS manager to own DHCP exclusively.
 
 The systemd service runs as `netshift`, so `/etc/netshift/config.yaml` is usually read-only. Toggling Auto-DHCP, Eco Standby, or notifications from the UI still updates the running daemon and writes `/var/lib/netshift/state.json` (`0600`). On the next start, those runtime overrides are loaded after `config.yaml`. Delete `state.json` to fall back to the YAML file.
 

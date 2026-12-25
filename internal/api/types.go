@@ -31,6 +31,7 @@ type InterfaceStatus struct {
 	Priority         int           `json:"priority,omitempty"`
 	Metric           int           `json:"metric,omitempty"`
 	DNS              []string      `json:"dns,omitempty"`
+	Manager          string        `json:"manager,omitempty"`
 }
 
 type LastSwitch struct {
@@ -245,13 +246,23 @@ type ProfileRequest struct {
 	Profile string `json:"profile"`
 }
 
-// NetworkManagerStatus is desktop NetworkManager coexistence state.
+// NetworkManagerInterface is per-WAN manager ownership.
+type NetworkManagerInterface struct {
+	Name    string `json:"name"`
+	Manager string `json:"manager"`
+}
+
+// NetworkManagerStatus is Linux network-manager coexistence state.
+// Detected remains NetworkManager-specific for backward compatibility.
 type NetworkManagerStatus struct {
-	Detected        bool       `json:"detected"`
-	Mode            string     `json:"mode"`
-	Active          bool       `json:"active"`
-	Reconciliations uint64     `json:"reconciliations"`
-	LastReconcileAt *time.Time `json:"last_reconcile_at,omitempty"`
+	Detected         bool                      `json:"detected"`
+	Mode             string                    `json:"mode"`
+	Active           bool                      `json:"active"`
+	Reconciliations  uint64                    `json:"reconciliations"`
+	LastReconcileAt  *time.Time                `json:"last_reconcile_at,omitempty"`
+	DetectedManagers []string                  `json:"detected_managers,omitempty"`
+	NetplanRenderer  string                    `json:"netplan_renderer,omitempty"`
+	Interfaces       []NetworkManagerInterface `json:"interfaces,omitempty"`
 }
 
 // NetworkManagerRequest updates the NetworkManager harmony mode.

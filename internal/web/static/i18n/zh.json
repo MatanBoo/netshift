@@ -197,7 +197,7 @@
   "profileCooldown": "切换",
   "profileRecovery": "恢复",
   "nmHarmony": "NetworkManager 协同",
-  "nmHelp": "当 NetworkManager 重连 Wi-Fi 或续租 DHCP 时，netshift 会重新应用默认路由跃点数，而不会与桌面环境冲突。",
+  "nmHelp": "当 NetworkManager、systemd-networkd 或 dhcpcd 续租 DHCP 时，netshift 会重新应用默认路由跃点数，而不会与主机网络管理器冲突。",
   "nmMode": "协同模式",
   "nmAuto": "自动",
   "nmEnabled": "启用",
@@ -318,5 +318,12 @@
   "conntrackNone": "未检测到容器网桥",
   "conntrackUnavailable": "未安装 conntrack 工具",
   "conntrackBridges": "网桥",
-  "conntrackLastFlush": "上次 NAT 清理"
+  "conntrackLastFlush": "上次 NAT 清理",
+  "netmgrCompat": "网络管理器兼容",
+  "netmgrCompatHelp": "检测 NetworkManager、systemd-networkd、netplan 和 dhcpcd。Auto-DHCP 会跳过这些管理器已接管的 WAN 链路，并在 DHCP 续租后恢复路由跃点数。",
+  "netmgrAria": "网络管理器兼容模式",
+  "netmgrNone": "未检测到系统网络管理器",
+  "netmgrManagers": "已检测",
+  "netmgrRenderer": "netplan 渲染器",
+  "netmgrOwnerNone": "未托管"
 }

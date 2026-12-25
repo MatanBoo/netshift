@@ -18,6 +18,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
 	"github.com/MatanBoo/netshift/internal/metrics"
+	"github.com/MatanBoo/netshift/internal/netmgr"
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
@@ -88,7 +89,10 @@ type Daemon struct {
 
 	now             func() time.Time
 	nmDetect        func() bool
+	netmgrDetect    func() netmgr.Snapshot
 	nmDetected      bool
+	nmSnap          netmgr.Snapshot
+	nmIsolate       bool
 	nmReconcile     uint64
 	nmLastReconcile time.Time
 	nmCancel        context.CancelFunc
@@ -157,10 +161,11 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		ctMgr:            defaultConntrackManager(),
 		lastWANIP:        map[string]string{},
 	}
-	d.nmDetected = d.nmDetect()
+	d.refreshManagersLocked()
 	d.wakes[primary] = d.primaryWake
 	d.wakes[backup] = d.backupWake
 	d.rebuildIfacesLocked()
+	d.refreshManagersLocked()
 	d.initRuntime()
 	d.syncEngineSettingsLocked()
 	return d
@@ -217,7 +222,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.startedAt = d.clock()
 	d.mu.Lock()
 	d.runCtx = ctx
-	d.nmDetected = d.detectNMLocked()
+	d.refreshManagersLocked()
 	d.mu.Unlock()
 	if err := d.hist.Load(); err != nil {
 		d.log.Warn("failed to load history", "err", err)
@@ -708,6 +713,7 @@ func (d *Daemon) Status() api.Status {
 	snaps := d.snapshotsLocked(now)
 	d.rememberWANIPsLocked(snaps)
 	d.refreshVPNLocked()
+	d.refreshManagersLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
 	role := string(d.roleForLocked(active))
@@ -725,6 +731,7 @@ func (d *Daemon) Status() api.Status {
 			view.Metric = d.cfg.Routing.ActiveMetric
 		}
 		view.DNS = append([]string(nil), iface.cfg.DNS...)
+		view.Manager = d.nmSnap.Owner(iface.cfg.Name)
 		ifaceViews = append(ifaceViews, view)
 	}
 	st := api.Status{
@@ -988,6 +995,20 @@ func (d *Daemon) maintainBackup() {
 		return
 	}
 	if !autoDHCP {
+		maintainer.Stop()
+		return
+	}
+	d.mu.Lock()
+	d.refreshManagersLocked()
+	managed := d.nmSnap.Managed(live)
+	d.mu.Unlock()
+	maintainer.SetManagedByOS(func(iface string) bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.nmSnap.Managed(iface)
+	})
+	if managed {
+		// NetworkManager, systemd-networkd, or dhcpcd already owns DHCP here.
 		maintainer.Stop()
 		return
 	}

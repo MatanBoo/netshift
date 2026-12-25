@@ -197,7 +197,7 @@
   "profileCooldown": "تجاوز الأعطال",
   "profileRecovery": "الاستعادة",
   "nmHarmony": "التوافق مع NetworkManager",
-  "nmHelp": "عندما يعيد NetworkManager وصل Wi-Fi أو يجدّد DHCP، يعيد netshift تطبيق مقاييس المسار الافتراضي دون التعارض مع سطح المكتب.",
+  "nmHelp": "عندما يجدّد NetworkManager أو systemd-networkd أو dhcpcd عقد DHCP، يعيد netshift تطبيق مقاييس المسار الافتراضي دون التعارض مع مدير الشبكة.",
   "nmMode": "وضع التوافق",
   "nmAuto": "تلقائي",
   "nmEnabled": "مفعّل",
@@ -318,5 +318,12 @@
   "conntrackNone": "لم يتم اكتشاف جسور حاويات",
   "conntrackUnavailable": "أداة conntrack غير مثبتة",
   "conntrackBridges": "الجسور",
-  "conntrackLastFlush": "آخر تنظيف NAT"
+  "conntrackLastFlush": "آخر تنظيف NAT",
+  "netmgrCompat": "توافق مدير الشبكة",
+  "netmgrCompatHelp": "اكتشاف NetworkManager وsystemd-networkd وnetplan وdhcpcd. يتجاوز Auto-DHCP وصلات WAN التي يديرها أحدها، وتُستعاد مقاييس المسار بعد تجديد DHCP.",
+  "netmgrAria": "وضع توافق مدير الشبكة",
+  "netmgrNone": "لم يتم اكتشاف مدير شبكة للنظام",
+  "netmgrManagers": "المكتشف",
+  "netmgrRenderer": "محرّك netplan",
+  "netmgrOwnerNone": "غير مُدار"
 }

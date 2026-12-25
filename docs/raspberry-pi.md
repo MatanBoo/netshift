@@ -28,7 +28,7 @@ The one-line installer and the `arm64` `.deb` from [GitHub Releases](https://git
 
 1. Enable USB tethering on the phone.
 2. Plug the phone into the Pi.
-3. Leave `auto_dhcp: true` (the package default) so netshift can bring the tether up and lease IPv4 when NetworkManager is not already doing that.
+3. Leave `auto_dhcp: true` (the package default) so netshift can bring the tether up and lease IPv4 when NetworkManager, systemd-networkd, or dhcpcd is not already doing that.
 4. Set `interfaces.primary.name` to the Pi uplink (`eth0`, `wlan0`, or `end0` on some Pi OS images) and `interfaces.backup.name` to `auto` or the tether name (`usb0` / `enx…`).
 
 ```bash
@@ -36,7 +36,7 @@ ip -br addr
 sudo netshift status
 ```
 
-If NetworkManager already manages the tether, turn Auto-DHCP off with `sudo netshift auto-dhcp off` so two DHCP clients do not fight.
+If NetworkManager, systemd-networkd, or dhcpcd already manages the tether, Auto-DHCP skips that interface automatically. You can still turn Auto-DHCP off with `sudo netshift auto-dhcp off`.
 
 ## Low-footprint tips
 

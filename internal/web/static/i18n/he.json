@@ -197,7 +197,7 @@
   "profileCooldown": "מעבר",
   "profileRecovery": "התאוששות",
   "nmHarmony": "הרמוניה עם NetworkManager",
-  "nmHelp": "כש־NetworkManager מחבר מחדש Wi-Fi או מחדש DHCP, netshift מחזיר את מדדי נתיב ברירת המחדל בלי להיאבק בשולחן העבודה.",
+  "nmHelp": "כאשר NetworkManager, systemd-networkd או dhcpcd מחדשים DHCP, netshift מחזיר את מדדי נתיב ברירת המחדל בלי להיאבק במנהל הרשת של המארח.",
   "nmMode": "מצב הרמוניה",
   "nmAuto": "אוטומטי",
   "nmEnabled": "מופעל",
@@ -318,5 +318,12 @@
   "conntrackNone": "לא זוהו גשרי מכולות",
   "conntrackUnavailable": "כלי conntrack לא מותקן",
   "conntrackBridges": "גשרים",
-  "conntrackLastFlush": "ניקוי NAT אחרון"
+  "conntrackLastFlush": "ניקוי NAT אחרון",
+  "netmgrCompat": "תאימות מנהל רשת",
+  "netmgrCompatHelp": "זיהוי NetworkManager, systemd-networkd, netplan ו-dhcpcd. Auto-DHCP מדלג על קישורי WAN שכבר מנוהלים, ומדדי הנתיב משוחזרים אחרי חידוש DHCP.",
+  "netmgrAria": "מצב תאימות מנהל רשת",
+  "netmgrNone": "לא זוהה מנהל רשת של מערכת ההפעלה",
+  "netmgrManagers": "זוהו",
+  "netmgrRenderer": "מעבד netplan",
+  "netmgrOwnerNone": "לא מנוהל"
 }

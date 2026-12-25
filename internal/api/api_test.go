@@ -515,6 +515,42 @@ func TestProfileAndNetworkManagerEndpoints(t *testing.T) {
 	if resp.StatusCode != 200 || ctrl.status.NetworkManager.Mode != "enabled" {
 		t.Fatalf("nm POST=%d mode=%s", resp.StatusCode, ctrl.status.NetworkManager.Mode)
 	}
+
+	resp, err = http.Get(srv.URL + "/v1/netmgr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("netmgr GET=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/network-manager", "application/json", bytes.NewReader([]byte(`{"mode":"bogus"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid nm mode code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/network-manager", "application/json", bytes.NewReader([]byte(`{`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid nm JSON code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/network-manager", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing nm mode code=%d", resp.StatusCode)
+	}
 }
 
 func TestHistoryRejectsBadLimit(t *testing.T) {

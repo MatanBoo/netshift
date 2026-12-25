@@ -197,7 +197,7 @@
   "profileCooldown": "Conmutación",
   "profileRecovery": "Recuperación",
   "nmHarmony": "Armonía con NetworkManager",
-  "nmHelp": "Cuando NetworkManager reconecta el Wi-Fi o renueva DHCP, netshift vuelve a aplicar las métricas de la ruta predeterminada sin pelearse con el escritorio.",
+  "nmHelp": "Cuando NetworkManager, systemd-networkd o dhcpcd renueva DHCP, netshift vuelve a aplicar las métricas de la ruta predeterminada sin pelearse con el gestor del sistema.",
   "nmMode": "Modo de armonía",
   "nmAuto": "Auto",
   "nmEnabled": "Activado",
@@ -318,5 +318,12 @@
   "conntrackNone": "No se detectaron puentes de contenedores",
   "conntrackUnavailable": "herramienta conntrack no instalada",
   "conntrackBridges": "puentes",
-  "conntrackLastFlush": "última limpieza NAT"
+  "conntrackLastFlush": "última limpieza NAT",
+  "netmgrCompat": "Compatibilidad del gestor de red",
+  "netmgrCompatHelp": "Detecta NetworkManager, systemd-networkd, netplan y dhcpcd. Auto-DHCP omite los enlaces WAN que ya gestiona alguno de ellos, y las métricas de ruta se restauran tras renovar DHCP.",
+  "netmgrAria": "Modo de compatibilidad del gestor de red",
+  "netmgrNone": "No se detectó un gestor de red del sistema",
+  "netmgrManagers": "Detectados",
+  "netmgrRenderer": "renderizador de netplan",
+  "netmgrOwnerNone": "sin gestionar"
 }

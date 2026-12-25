@@ -9,6 +9,8 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/dhcp"
+	"github.com/MatanBoo/netshift/internal/netmgr"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
 )
@@ -165,6 +167,120 @@ func TestNetworkManagerDriftRestoresECMP(t *testing.T) {
 		t.Fatalf("reconciliations=%d", d.Status().NetworkManager.Reconciliations)
 	}
 }
+
+func TestSystemdNetworkdDriftReconcileAfterDHCPRenewal(t *testing.T) {
+	d, mem := harmonyDaemon(t)
+	fixed := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	d.SetClock(func() time.Time { return fixed })
+	d.SetNetmgrDetect(func() netmgr.Snapshot {
+		return netmgr.Snapshot{
+			SystemdNetworkd:  true,
+			Netplan:          true,
+			NetplanRenderer:  netmgr.RendererNetworkd,
+			DetectedManagers: []string{netmgr.ManagerSystemdNetworkd, netmgr.ManagerNetplan},
+			Interfaces: []netmgr.InterfaceOwner{
+				{Name: "eth0", Manager: netmgr.ManagerSystemdNetworkd},
+				{Name: "usb0", Manager: netmgr.ManagerNone},
+			},
+		}
+	})
+	st := d.Status()
+	if st.NetworkManager.Detected {
+		t.Fatal("NetworkManager detected flag must stay false for backward compatibility")
+	}
+	if !st.NetworkManager.Active || st.NetworkManager.Mode != "auto" {
+		t.Fatalf("nm=%+v", st.NetworkManager)
+	}
+	if len(st.NetworkManager.DetectedManagers) != 2 || st.NetworkManager.DetectedManagers[0] != "systemd-networkd" {
+		t.Fatalf("detected_managers=%v", st.NetworkManager.DetectedManagers)
+	}
+
+	if err := mem.Reconcile(
+		route.Spec{Iface: "eth0", Metric: 100},
+		route.Spec{Iface: "usb0", Metric: 500},
+	); err != nil {
+		t.Fatal(err)
+	}
+	// systemd-networkd DHCP renewal rewrote the primary default-route metric.
+	mem.Live = []route.Observed{{Iface: "eth0", Metric: 1024}, {Iface: "usb0", Metric: 500}}
+	d.mu.Lock()
+	d.primary.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.1.1")}
+	d.backup.link = probe.LinkStatus{Exists: true, LinkUp: true, HasIP: true, HasGW: true, Gateway: parseIP("192.168.42.1")}
+	d.mu.Unlock()
+	d.reconcileNMDrift(fixed)
+	if d.Status().NetworkManager.Reconciliations != 1 {
+		t.Fatalf("reconciliations=%d live=%v", d.Status().NetworkManager.Reconciliations, mem.Live)
+	}
+}
+
+func TestDHCPCDSkipAutoDHCPOnManagedBackup(t *testing.T) {
+	d, _ := harmonyDaemon(t)
+	d.SetNetmgrDetect(func() netmgr.Snapshot {
+		return netmgr.Snapshot{
+			DHCPCD:           true,
+			DetectedManagers: []string{netmgr.ManagerDHCPCD},
+			Interfaces: []netmgr.InterfaceOwner{
+				{Name: "eth0", Manager: netmgr.ManagerDHCPCD},
+				{Name: "usb0", Manager: netmgr.ManagerDHCPCD},
+			},
+		}
+	})
+	admin := &skipAdmin{view: dhcp.LinkView{Name: "usb0", Exists: true, Up: false}}
+	m := &dhcp.Maintainer{Admin: admin, Dialer: skipDialer{}}
+	d.SetMaintainer(m)
+	d.maintainBackup()
+	time.Sleep(40 * time.Millisecond)
+	m.Stop()
+	if admin.bringUps != 0 || admin.applies != 0 {
+		t.Fatalf("dhcpcd-managed backup was disturbed: bringUps=%d applies=%d", admin.bringUps, admin.applies)
+	}
+	st := d.Status()
+	if !st.NetworkManager.Active {
+		t.Fatal("auto mode should enable harmony when dhcpcd is detected")
+	}
+	if st.NetworkManager.Detected {
+		t.Fatal("detected should remain NetworkManager-specific")
+	}
+}
+
+func TestNetworkManagerConfigBackwardCompatible(t *testing.T) {
+	d, _ := harmonyDaemon(t)
+	d.SetNMDetect(func() bool { return true })
+	st := d.Status()
+	if !st.NetworkManager.Detected || !st.NetworkManager.Active || st.NetworkManager.Mode != "auto" {
+		t.Fatalf("legacy NM auto status=%+v", st.NetworkManager)
+	}
+	if err := d.SetNetworkManagerMode("disabled"); err != nil {
+		t.Fatal(err)
+	}
+	if d.Status().NetworkManager.Active {
+		t.Fatal("disabled mode must turn harmony off")
+	}
+}
+
+type skipAdmin struct {
+	view     dhcp.LinkView
+	bringUps int
+	applies  int
+}
+
+func (s *skipAdmin) Inspect(string) (dhcp.LinkView, error) { return s.view, nil }
+func (s *skipAdmin) BringUp(string) error {
+	s.bringUps++
+	s.view.Up = true
+	return nil
+}
+func (s *skipAdmin) HardwareAddr(string) ([]byte, error) {
+	return []byte{0x02, 0x00, 0x00, 0x00, 0x00, 0x01}, nil
+}
+func (s *skipAdmin) ApplyLease(string, string, dhcp.Lease, int) error {
+	s.applies++
+	return nil
+}
+
+type skipDialer struct{}
+
+func (skipDialer) Dial(string) (dhcp.Transport, error) { return nil, nil }
 
 func TestLegacyConfigStatusDefaults(t *testing.T) {
 	d, _ := harmonyDaemon(t)

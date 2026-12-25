@@ -197,7 +197,7 @@
   "profileCooldown": "Failover",
   "profileRecovery": "Recuperação",
   "nmHarmony": "Harmonia com o NetworkManager",
-  "nmHelp": "Quando o NetworkManager volta a ligar o Wi-Fi ou renova o DHCP, o netshift reaplica as métricas da rota predefinida sem entrar em conflito com o ambiente de trabalho.",
+  "nmHelp": "Quando o NetworkManager, o systemd-networkd ou o dhcpcd renova o DHCP, o netshift reaplica as métricas da rota predefinida sem entrar em conflito com o gestor do sistema.",
   "nmMode": "Modo de harmonia",
   "nmAuto": "Auto",
   "nmEnabled": "Ativado",
@@ -318,5 +318,12 @@
   "conntrackNone": "Nenhuma ponte de contentores detetada",
   "conntrackUnavailable": "ferramenta conntrack não instalada",
   "conntrackBridges": "pontes",
-  "conntrackLastFlush": "última limpeza NAT"
+  "conntrackLastFlush": "última limpeza NAT",
+  "netmgrCompat": "Compatibilidade do gestor de rede",
+  "netmgrCompatHelp": "Deteta NetworkManager, systemd-networkd, netplan e dhcpcd. O Auto-DHCP ignora ligações WAN já geridas por um deles, e as métricas de rota são restauradas após a renovação DHCP.",
+  "netmgrAria": "Modo de compatibilidade do gestor de rede",
+  "netmgrNone": "Nenhum gestor de rede do sistema detetado",
+  "netmgrManagers": "Detetados",
+  "netmgrRenderer": "renderizador netplan",
+  "netmgrOwnerNone": "não gerido"
 }

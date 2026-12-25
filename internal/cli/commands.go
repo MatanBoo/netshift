@@ -1345,19 +1345,26 @@ func cmdNetworkManager(args []string) int {
 		return 0
 	case "mode":
 		if len(positionals) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: netshift nm mode <auto|enabled|disabled>")
+			fmt.Fprintln(os.Stderr, "usage: netshift netmgr mode <auto|enabled|disabled>")
 			return 2
 		}
 		return setNMMode(sock, positionals[1], *asJSON)
 	case "auto", "enabled", "disabled":
 		return setNMMode(sock, mode, *asJSON)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: netshift nm [status|mode <auto|enabled|disabled>]")
+		fmt.Fprintln(os.Stderr, "usage: netshift netmgr [status|mode <auto|enabled|disabled>]")
 		return 2
 	}
 }
 
 func setNMMode(sock, mode string, asJSON bool) int {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "enabled", "disabled":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift netmgr mode <auto|enabled|disabled>")
+		return 2
+	}
 	var st api.Status
 	if err := apiPOST(sock, "/v1/network-manager", api.NetworkManagerRequest{Mode: mode}, &st); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
@@ -1558,6 +1565,14 @@ func printBalance(st api.LoadBalanceStatus) {
 
 func printNetworkManager(st api.NetworkManagerStatus) {
 	fmt.Printf("detected: %s\n", onOff(st.Detected))
+	if len(st.DetectedManagers) == 0 {
+		fmt.Printf("detected_managers: none\n")
+	} else {
+		fmt.Printf("detected_managers: %s\n", strings.Join(st.DetectedManagers, ", "))
+	}
+	if st.NetplanRenderer != "" {
+		fmt.Printf("netplan_renderer: %s\n", st.NetplanRenderer)
+	}
 	fmt.Printf("mode: %s\n", st.Mode)
 	fmt.Printf("active: %s\n", onOff(st.Active))
 	fmt.Printf("reconciliations: %d\n", st.Reconciliations)
@@ -1565,6 +1580,17 @@ func printNetworkManager(st api.NetworkManagerStatus) {
 		fmt.Printf("last_reconcile_at: %s\n", st.LastReconcileAt.Local().Format(time.RFC3339))
 	} else {
 		fmt.Printf("last_reconcile_at: never\n")
+	}
+	if len(st.Interfaces) == 0 {
+		fmt.Printf("interfaces: none\n")
+		return
+	}
+	for _, iface := range st.Interfaces {
+		manager := iface.Manager
+		if manager == "" {
+			manager = "none"
+		}
+		fmt.Printf("interface %s: %s\n", iface.Name, manager)
 	}
 }
 
