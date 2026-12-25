@@ -325,5 +325,16 @@
   "netmgrNone": "Nenhum gestor de rede do sistema detetado",
   "netmgrManagers": "Detetados",
   "netmgrRenderer": "renderizador netplan",
-  "netmgrOwnerNone": "não gerido"
+  "netmgrOwnerNone": "não gerido",
+  "ipv6Failover": "Failover IPv6",
+  "ipv6FailoverHelp": "Mantenha as rotas IPv6 predefinidas alinhadas com a WAN ativa. O modo Auto troca as métricas ::/0 em ligações de pilha dupla e suprime a rota IPv6 primária residual quando o backup é só IPv4 para os browsers não ficarem bloqueados.",
+  "ipv6Auto": "Auto",
+  "ipv6Off": "Desligado",
+  "ipv6Aria": "Modo de failover IPv6",
+  "ipv6Saved": "Modo de failover IPv6 guardado",
+  "ipv6Unavailable": "Não há rotas IPv6 predefinidas neste anfitrião",
+  "ipv6None": "Ainda não há estado IPv6 das WAN",
+  "ipv6Suppressed": "suprimida",
+  "ipv6Active": "ativa",
+  "ipv6Gateway": "gateway"
 }

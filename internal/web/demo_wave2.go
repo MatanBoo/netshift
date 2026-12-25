@@ -79,6 +79,16 @@ func (d *DemoController) demoInterfacesLocked() []api.InterfaceStatus {
 			st.Cellular = true
 		}
 		st.TotalBytes = st.RXBytes + st.TXBytes
+		v6 := d.ipv6StatusLocked()
+		for _, iface := range v6.Interfaces {
+			if iface.Name != name {
+				continue
+			}
+			st.IPv6Address = iface.Address
+			st.IPv6Gateway = iface.Gateway
+			st.IPv6Default = iface.DefaultActive
+			st.IPv6Suppressed = iface.Suppressed
+		}
 		out = append(out, st)
 	}
 	return out
@@ -253,6 +263,48 @@ func (d *DemoController) UpdateConntrack(req api.ConntrackRequest) error {
 		d.ctLastIP = "192.168.1.10"
 		d.ctLastCount = 0
 	}
+	return nil
+}
+
+func (d *DemoController) ipv6StatusLocked() api.IPv6Status {
+	mode := d.ipv6Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	activeHasV6 := d.active != "usb0"
+	suppress := mode == "auto" && !activeHasV6
+	ifaces := []api.IPv6InterfaceStatus{
+		{Name: "eth0", Address: "2001:db8:1::24", Gateway: "fe80::1", DefaultActive: !suppress, Suppressed: suppress, Metric: demoIPv6Metric(d, "eth0")},
+		{Name: "wlan0", Address: "2001:db8:1::88", Gateway: "fe80::1", DefaultActive: !suppress, Suppressed: suppress, Metric: demoIPv6Metric(d, "wlan0")},
+		{Name: "usb0"},
+	}
+	return api.IPv6Status{Mode: mode, Available: true, Interfaces: ifaces}
+}
+
+func demoIPv6Metric(d *DemoController, name string) int {
+	if name == d.active {
+		return 100
+	}
+	return 500
+}
+
+func (d *DemoController) IPv6() api.IPv6Status {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ipv6StatusLocked()
+}
+
+func (d *DemoController) UpdateIPv6(req api.IPv6Request) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		return fmt.Errorf("mode is required")
+	}
+	if mode != "auto" && mode != "off" {
+		return fmt.Errorf("ipv6.mode must be auto or off")
+	}
+	d.ipv6Mode = mode
 	return nil
 }
 

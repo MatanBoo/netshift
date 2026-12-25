@@ -100,6 +100,7 @@ func testConfig() config.Config {
 	cfg.Probes.StandbyProbeInterval = config.Duration(200 * time.Millisecond)
 	cfg.DNS.Mode = config.DNSModeOff
 	cfg.Conntrack.Mode = "off"
+	cfg.IPv6.Mode = "off"
 	return cfg
 }
 

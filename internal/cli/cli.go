@@ -71,6 +71,8 @@ func Run(args []string) int {
 		return cmdDNS(args[1:])
 	case "conntrack":
 		return cmdConntrack(args[1:])
+	case "ipv6":
+		return cmdIPv6(args[1:])
 	case "speedtest":
 		return cmdSpeedtest(args[1:])
 	case "integrations":
@@ -126,6 +128,7 @@ Usage:
   netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]
   netshift dns [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
   netshift conntrack [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
+  netshift ipv6 [status|mode <auto|off>] [--json] [--socket path] [--config path]
   netshift speedtest [iface] [--json] [--socket path] [--config path]
   netshift integrations [--json] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
@@ -471,6 +474,27 @@ func printStatus(st api.Status) {
 		}
 		if st.LoadBalance.OverflowReason == "vpn_protect" {
 			fmt.Printf("  vpn_protect")
+		}
+		fmt.Println()
+	}
+	if st.IPv6.Mode != "" {
+		fmt.Printf("IPv6:        mode=%s available=%s", st.IPv6.Mode, onOff(st.IPv6.Available))
+		for _, iface := range st.IPv6.Interfaces {
+			if iface.Address == "" && iface.Gateway == "" && !iface.DefaultActive && !iface.Suppressed {
+				continue
+			}
+			fmt.Printf("  %s", iface.Name)
+			if iface.Address != "" {
+				fmt.Printf("=%s", iface.Address)
+			}
+			if iface.Gateway != "" {
+				fmt.Printf(" gw=%s", iface.Gateway)
+			}
+			if iface.Suppressed {
+				fmt.Printf(" suppressed")
+			} else if iface.DefaultActive {
+				fmt.Printf(" active")
+			}
 		}
 		fmt.Println()
 	}

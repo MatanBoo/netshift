@@ -17,6 +17,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/failover"
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/ipv6"
 	"github.com/MatanBoo/netshift/internal/metrics"
 	"github.com/MatanBoo/netshift/internal/netmgr"
 	"github.com/MatanBoo/netshift/internal/notify"
@@ -105,6 +106,7 @@ type Daemon struct {
 	vpnMigrated     []vpn.EndpointRoute
 	ctMgr           *conntrack.Manager
 	lastWANIP       map[string]string
+	v6Mgr           *ipv6.Manager
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -160,6 +162,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		vpnTable:         defaultVPNTable(),
 		ctMgr:            defaultConntrackManager(),
 		lastWANIP:        map[string]string{},
+		v6Mgr:            defaultIPv6Manager(),
 	}
 	d.refreshManagersLocked()
 	d.wakes[primary] = d.primaryWake
@@ -279,6 +282,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 				d.maintainer.Stop()
 			}
 			d.restoreDNS()
+			d.restoreIPv6()
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -289,6 +293,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 				d.maintainer.Stop()
 			}
 			d.restoreDNS()
+			d.restoreIPv6()
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -589,7 +594,9 @@ func (d *Daemon) applyCurrentRoutes() error {
 	active := d.engine.Active()
 	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
-	return d.applyRoutePlan(plan)
+	err := d.applyRoutePlan(plan)
+	d.applyIPv6()
+	return err
 }
 
 func routeSpecs(active string, snaps []failover.Snapshot, chain []string, activeMetric, standbyMetric int) []route.Spec {

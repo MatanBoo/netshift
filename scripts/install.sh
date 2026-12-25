@@ -447,6 +447,10 @@ vpn:
 conntrack:
   mode: auto
 
+# Dual-stack IPv6 default-route failover: auto (default) or off.
+ipv6:
+  mode: auto
+
 # Linux DNS failover compatibility: auto (default) or off.
 dns:
   mode: auto

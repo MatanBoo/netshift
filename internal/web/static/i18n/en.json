@@ -325,5 +325,16 @@
   "netmgrNone": "No OS network manager detected",
   "netmgrManagers": "Detected",
   "netmgrRenderer": "netplan renderer",
-  "netmgrOwnerNone": "unmanaged"
+  "netmgrOwnerNone": "unmanaged",
+  "ipv6Failover": "IPv6 Failover",
+  "ipv6FailoverHelp": "Keep IPv6 default routes aligned with the active WAN. Auto swaps ::/0 metrics on dual-stack links, and suppresses a leftover primary IPv6 default when the backup is IPv4-only so browsers do not hang.",
+  "ipv6Auto": "Auto",
+  "ipv6Off": "Off",
+  "ipv6Aria": "IPv6 failover mode",
+  "ipv6Saved": "IPv6 failover mode saved",
+  "ipv6Unavailable": "No IPv6 default routes on this host",
+  "ipv6None": "No IPv6 WAN state yet",
+  "ipv6Suppressed": "suppressed",
+  "ipv6Active": "active",
+  "ipv6Gateway": "gw"
 }

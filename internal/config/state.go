@@ -30,7 +30,13 @@ type RuntimeState struct {
 	LoadBalance    *LoadBalanceState    `json:"load_balance,omitempty"`
 	VPN            *VPNState            `json:"vpn,omitempty"`
 	Conntrack      *ConntrackState      `json:"conntrack,omitempty"`
+	IPv6           *IPv6State           `json:"ipv6,omitempty"`
 	WebLanguage    *string              `json:"web_language,omitempty"`
+}
+
+// IPv6State is the persisted dual-stack failover mode.
+type IPv6State struct {
+	Mode string `json:"mode"`
 }
 
 // ConntrackState is the persisted NAT conntrack cleanup mode.
@@ -230,6 +236,10 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.Conntrack.Mode = st.Conntrack.Mode
 		cfg.NormalizeConntrack()
 	}
+	if st.IPv6 != nil {
+		cfg.IPv6.Mode = st.IPv6.Mode
+		cfg.NormalizeIPv6()
+	}
 	if st.WebLanguage != nil {
 		lang := NormalizeWebLanguage(*st.WebLanguage)
 		if lang == "" || ValidWebLanguage(lang) {
@@ -303,6 +313,7 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		LoadBalance:    loadBalanceSnapshot(cfg),
 		VPN:            vpnSnapshot(cfg),
 		Conntrack:      conntrackSnapshot(cfg),
+		IPv6:           ipv6Snapshot(cfg),
 		WebLanguage:    webLanguageSnapshot(cfg),
 	}
 }
@@ -315,6 +326,11 @@ func vpnSnapshot(cfg Config) *VPNState {
 func conntrackSnapshot(cfg Config) *ConntrackState {
 	cfg.NormalizeConntrack()
 	return &ConntrackState{Mode: cfg.Conntrack.Mode}
+}
+
+func ipv6Snapshot(cfg Config) *IPv6State {
+	cfg.NormalizeIPv6()
+	return &IPv6State{Mode: cfg.IPv6.Mode}
 }
 
 func webLanguageSnapshot(cfg Config) *string {

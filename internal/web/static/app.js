@@ -377,6 +377,7 @@ function render(snapshot) {
   renderVPN(st);
   renderDNS(st);
   renderConntrack(st);
+  renderIPv6(st);
   renderBalance(st);
   renderAuth(st);
   renderUsage(st);
@@ -1648,6 +1649,7 @@ async function boot() {
   bindVPN();
   bindDNS();
   bindConntrack();
+  bindIPv6();
   bindNetmgr();
   bindLayout();
   try {
@@ -2107,6 +2109,66 @@ function bindConntrack() {
     } catch (err) {
       if (err.message !== "auth") toast(err.message);
     }
+  });
+}
+
+function ipv6ModeLabel(mode) {
+  return mode === "off" ? t("ipv6Off") : t("ipv6Auto");
+}
+
+function ipv6MetaText(v6) {
+  const parts = [];
+  if (!v6 || v6.available === false) {
+    parts.push(t("ipv6Unavailable"));
+    return parts.join(" · ");
+  }
+  const ifaces = (v6 && v6.interfaces) || [];
+  if (!ifaces.length) {
+    parts.push(t("ipv6None"));
+    return parts.join(" · ");
+  }
+  ifaces.forEach((iface) => {
+    const bits = [iface.name];
+    if (iface.address) bits.push(iface.address);
+    if (iface.gateway) bits.push(t("ipv6Gateway") + " " + iface.gateway);
+    if (iface.suppressed) bits.push(t("ipv6Suppressed"));
+    else if (iface.default_active) bits.push(t("ipv6Active"));
+    parts.push(bits.join(" "));
+  });
+  return parts.join(" · ");
+}
+
+function renderIPv6(st) {
+  const v6 = (st && st.ipv6) || {};
+  const mode = (v6.mode || "auto").toLowerCase();
+  document.querySelectorAll("#ipv6-modes [data-ipv6-mode]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.ipv6Mode === mode);
+  });
+  const pill = document.getElementById("ipv6-pill");
+  if (pill) {
+    pill.textContent = ipv6ModeLabel(mode);
+    pill.className = "pill " + (mode === "off" ? "pill-standby" : "pill-active");
+  }
+  const meta = document.getElementById("ipv6-meta");
+  if (meta) meta.textContent = ipv6MetaText(v6);
+}
+
+function bindIPv6() {
+  document.querySelectorAll("#ipv6-modes [data-ipv6-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/v1/ipv6", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: btn.dataset.ipv6Mode }),
+        });
+        renderIPv6({ ipv6: st });
+        toast(t("ipv6Saved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
   });
 }
 

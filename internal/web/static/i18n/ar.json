@@ -325,5 +325,16 @@
   "netmgrNone": "لم يتم اكتشاف مدير شبكة للنظام",
   "netmgrManagers": "المكتشف",
   "netmgrRenderer": "محرّك netplan",
-  "netmgrOwnerNone": "غير مُدار"
+  "netmgrOwnerNone": "غير مُدار",
+  "ipv6Failover": "تجاوز فشل IPv6",
+  "ipv6FailoverHelp": "أبقِ مسارات IPv6 الافتراضية متوافقة مع واجهة WAN النشطة. الوضع التلقائي يبدّل مقاييس ::/0 على الروابط ثنائية المكدس، ويكبت مسار IPv6 الأساسي المتبقي عندما يكون الاحتياطي IPv4 فقط حتى لا تعلق المتصفحات.",
+  "ipv6Auto": "تلقائي",
+  "ipv6Off": "إيقاف",
+  "ipv6Aria": "وضع تجاوز فشل IPv6",
+  "ipv6Saved": "تم حفظ وضع تجاوز فشل IPv6",
+  "ipv6Unavailable": "لا توجد مسارات IPv6 افتراضية على هذا المضيف",
+  "ipv6None": "لا توجد حالة IPv6 لواجهات WAN بعد",
+  "ipv6Suppressed": "مكبوت",
+  "ipv6Active": "نشط",
+  "ipv6Gateway": "البوابة"
 }

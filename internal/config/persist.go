@@ -109,6 +109,36 @@ func UpdateConntrack(path string, ct ConntrackConfig) error {
 	return writeConfigDoc(path, doc)
 }
 
+// UpdateIPv6 writes ipv6.mode into an existing config file while preserving
+// unrelated keys, comments, ownership, and 0600-style permissions.
+func UpdateIPv6(path string, v6 IPv6Config) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("config path is empty")
+	}
+	cfg := Config{IPv6: v6}
+	cfg.NormalizeIPv6()
+	if !validIPv6Mode(cfg.IPv6.Mode) {
+		return fmt.Errorf("ipv6.mode must be auto or off")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read config %s: %w", path, err)
+	}
+	doc, root, err := parseConfigDoc(path, data)
+	if err != nil {
+		return err
+	}
+
+	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	node.Content = append(node.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "mode"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.IPv6.Mode},
+	)
+	setMapNode(root, "ipv6", node)
+	return writeConfigDoc(path, doc)
+}
+
 func stringSliceNode(values []string) *yaml.Node {
 	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	for _, v := range values {
