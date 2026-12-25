@@ -59,6 +59,9 @@ vpn:
 # Targeted NAT conntrack cleanup after WAN failover: auto (default) or off.
 conntrack:
   mode: auto
+# Dual-stack IPv6 default-route failover: auto (default) or off.
+ipv6:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

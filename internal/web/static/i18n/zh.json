@@ -325,5 +325,16 @@
   "netmgrNone": "未检测到系统网络管理器",
   "netmgrManagers": "已检测",
   "netmgrRenderer": "netplan 渲染器",
-  "netmgrOwnerNone": "未托管"
+  "netmgrOwnerNone": "未托管",
+  "ipv6Failover": "IPv6 故障切换",
+  "ipv6FailoverHelp": "让 IPv6 默认路由与当前活动 WAN 保持一致。自动模式会在双栈链路上切换 ::/0 度量值；当备用链路仅支持 IPv4 时，会抑制残留的主链路 IPv6 默认路由，避免浏览器卡住。",
+  "ipv6Auto": "自动",
+  "ipv6Off": "关闭",
+  "ipv6Aria": "IPv6 故障切换模式",
+  "ipv6Saved": "已保存 IPv6 故障切换模式",
+  "ipv6Unavailable": "此主机没有 IPv6 默认路由",
+  "ipv6None": "尚无 IPv6 WAN 状态",
+  "ipv6Suppressed": "已抑制",
+  "ipv6Active": "活动",
+  "ipv6Gateway": "网关"
 }

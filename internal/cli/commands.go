@@ -1983,6 +1983,88 @@ func printConntrack(st api.ConntrackStatus) {
 	}
 }
 
+func cmdIPv6(args []string) int {
+	fs := flag.NewFlagSet("ipv6", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	cmd := ""
+	if len(positionals) > 0 {
+		cmd = strings.ToLower(positionals[0])
+	}
+	switch cmd {
+	case "", "status":
+		var st api.IPv6Status
+		if err := apiGET(sock, "/v1/ipv6", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printIPv6(st)
+		return 0
+	case "mode":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift ipv6 mode <auto|off>")
+			return 2
+		}
+		return setIPv6Mode(sock, positionals[1], *asJSON)
+	case "auto", "off":
+		return setIPv6Mode(sock, cmd, *asJSON)
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift ipv6 [status|mode <auto|off>]")
+		return 2
+	}
+}
+
+func setIPv6Mode(sock, mode string, asJSON bool) int {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "off":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift ipv6 mode <auto|off>")
+		return 2
+	}
+	var st api.IPv6Status
+	if err := apiPOST(sock, "/v1/ipv6", api.IPv6Request{Mode: mode}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(st)
+	}
+	printIPv6(st)
+	return 0
+}
+
+func printIPv6(st api.IPv6Status) {
+	mode := st.Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	fmt.Printf("mode: %s\n", mode)
+	fmt.Printf("available: %s\n", onOff(st.Available))
+	if len(st.Interfaces) == 0 {
+		fmt.Println("interfaces: none")
+		return
+	}
+	for _, iface := range st.Interfaces {
+		state := "none"
+		if iface.Suppressed {
+			state = "suppressed"
+		} else if iface.DefaultActive {
+			state = "active"
+		}
+		fmt.Printf("interface: %s  addr=%s  gw=%s  default=%s\n",
+			iface.Name, emptyDash(iface.Address), emptyDash(iface.Gateway), state)
+	}
+}
+
 func cmdSpeedtest(args []string) int {
 	fs := flag.NewFlagSet("speedtest", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")

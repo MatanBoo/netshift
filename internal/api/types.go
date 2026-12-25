@@ -32,6 +32,10 @@ type InterfaceStatus struct {
 	Metric           int           `json:"metric,omitempty"`
 	DNS              []string      `json:"dns,omitempty"`
 	Manager          string        `json:"manager,omitempty"`
+	IPv6Address      string        `json:"ipv6_address,omitempty"`
+	IPv6Gateway      string        `json:"ipv6_gateway,omitempty"`
+	IPv6Default      bool          `json:"ipv6_default,omitempty"`
+	IPv6Suppressed   bool          `json:"ipv6_suppressed,omitempty"`
 }
 
 type LastSwitch struct {
@@ -71,7 +75,30 @@ type Status struct {
 	LoadBalance         LoadBalanceStatus    `json:"load_balance"`
 	VPN                 VPNStatus            `json:"vpn"`
 	Conntrack           ConntrackStatus      `json:"conntrack"`
+	IPv6                IPv6Status           `json:"ipv6"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+}
+
+// IPv6InterfaceStatus is per-WAN IPv6 default-route state.
+type IPv6InterfaceStatus struct {
+	Name          string `json:"name"`
+	Address       string `json:"address,omitempty"`
+	Gateway       string `json:"gateway,omitempty"`
+	DefaultActive bool   `json:"default_active"`
+	Suppressed    bool   `json:"suppressed"`
+	Metric        int    `json:"metric,omitempty"`
+}
+
+// IPv6Status is live dual-stack failover state.
+type IPv6Status struct {
+	Mode       string                `json:"mode"`
+	Available  bool                  `json:"available"`
+	Interfaces []IPv6InterfaceStatus `json:"interfaces"`
+}
+
+// IPv6Request updates ipv6.mode.
+type IPv6Request struct {
+	Mode string `json:"mode"`
 }
 
 // ConntrackStatus is live Docker / NAT conntrack compatibility state.
@@ -401,6 +428,8 @@ type Controller interface {
 	UpdateDNS(DNSRequest) error
 	Conntrack() ConntrackStatus
 	UpdateConntrack(ConntrackRequest) error
+	IPv6() IPv6Status
+	UpdateIPv6(IPv6Request) error
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

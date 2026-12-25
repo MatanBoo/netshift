@@ -325,5 +325,16 @@
   "netmgrNone": "No se detectó un gestor de red del sistema",
   "netmgrManagers": "Detectados",
   "netmgrRenderer": "renderizador de netplan",
-  "netmgrOwnerNone": "sin gestionar"
+  "netmgrOwnerNone": "sin gestionar",
+  "ipv6Failover": "Failover IPv6",
+  "ipv6FailoverHelp": "Mantén las rutas IPv6 predeterminadas alineadas con la WAN activa. Auto intercambia las métricas ::/0 en enlaces de doble pila y suprime la ruta IPv6 primaria residual cuando el respaldo es solo IPv4 para que los navegadores no se queden colgados.",
+  "ipv6Auto": "Auto",
+  "ipv6Off": "Apagado",
+  "ipv6Aria": "Modo de failover IPv6",
+  "ipv6Saved": "Modo de failover IPv6 guardado",
+  "ipv6Unavailable": "No hay rutas IPv6 predeterminadas en este equipo",
+  "ipv6None": "Aún no hay estado IPv6 de WAN",
+  "ipv6Suppressed": "suprimida",
+  "ipv6Active": "activa",
+  "ipv6Gateway": "puerta"
 }

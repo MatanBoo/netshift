@@ -867,6 +867,8 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	st.LoadBalance = d.loadBalanceStatusLocked()
 	st.VPN = d.vpnStatusLocked()
 	st.Conntrack = d.conntrackStatusLocked()
+	st.IPv6 = d.ipv6StatusLocked()
+	applyIPv6ToInterfaces(st.Interfaces, st.IPv6)
 	st.WebLanguage = config.NormalizeWebLanguage(d.cfg.Web.Language)
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets

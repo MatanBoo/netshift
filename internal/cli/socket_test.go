@@ -133,6 +133,13 @@ func (s *socketCtrl) UpdateDNS(req api.DNSRequest) error {
 	}
 	return nil
 }
+func (s *socketCtrl) IPv6() api.IPv6Status { return s.status.IPv6 }
+func (s *socketCtrl) UpdateIPv6(req api.IPv6Request) error {
+	if req.Mode != "" {
+		s.status.IPv6.Mode = req.Mode
+	}
+	return nil
+}
 func (s *socketCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		s.status.LoadBalance.Mode = *req.Mode
@@ -352,6 +359,22 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"conntrack", "mode", "bogus", "--socket", sock}); code != 2 {
 		t.Fatalf("invalid conntrack mode exit %d", code)
+	}
+
+	if code := Run([]string{"ipv6", "mode", "off", "--socket", sock}); code != 0 {
+		t.Fatalf("ipv6 mode exit %d", code)
+	}
+	if ctrl.status.IPv6.Mode != "off" {
+		t.Fatalf("ipv6=%+v", ctrl.status.IPv6)
+	}
+	if code := Run([]string{"ipv6", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("ipv6 status --json exit %d", code)
+	}
+	if code := Run([]string{"ipv6", "--socket", sock}); code != 0 {
+		t.Fatalf("ipv6 exit %d", code)
+	}
+	if code := Run([]string{"ipv6", "mode", "bogus", "--socket", sock}); code != 2 {
+		t.Fatalf("invalid ipv6 mode exit %d", code)
 	}
 
 	if code := Run([]string{"nm", "mode", "enabled", "--socket", sock}); code != 0 {

@@ -212,6 +212,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/conntrack", func(w http.ResponseWriter, r *http.Request) {
 		handleConntrackAPI(w, r, ctrl)
 	})
+	mux.HandleFunc("/api/v1/ipv6", func(w http.ResponseWriter, r *http.Request) {
+		handleIPv6API(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/ipv6", func(w http.ResponseWriter, r *http.Request) {
+		handleIPv6API(w, r, ctrl)
+	})
 	mux.HandleFunc("/api/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguageAPI(w, r, ctrl)
 	})
@@ -613,6 +619,38 @@ func handleConntrackAPI(w http.ResponseWriter, r *http.Request, ctrl api.Control
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.Conntrack())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleIPv6API(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.IPv6())
+	case http.MethodPost:
+		var req api.IPv6Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode == "" {
+			writeError(w, http.StatusBadRequest, "mode is required")
+			return
+		}
+		switch mode {
+		case "auto", "off":
+		default:
+			writeError(w, http.StatusBadRequest, "ipv6.mode must be auto or off")
+			return
+		}
+		req.Mode = mode
+		if err := ctrl.UpdateIPv6(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.IPv6())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

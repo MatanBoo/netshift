@@ -325,5 +325,16 @@
   "netmgrNone": "Kein System-Netzwerkmanager erkannt",
   "netmgrManagers": "Erkannt",
   "netmgrRenderer": "netplan-Renderer",
-  "netmgrOwnerNone": "nicht verwaltet"
+  "netmgrOwnerNone": "nicht verwaltet",
+  "ipv6Failover": "IPv6-Failover",
+  "ipv6FailoverHelp": "IPv6-Standardrouten bleiben am aktiven WAN ausgerichtet. Auto tauscht ::/0-Metriken auf Dual-Stack-Links und unterdrückt eine übrig gebliebene primäre IPv6-Route, wenn das Backup nur IPv4 hat, damit Browser nicht hängen.",
+  "ipv6Auto": "Auto",
+  "ipv6Off": "Aus",
+  "ipv6Aria": "IPv6-Failover-Modus",
+  "ipv6Saved": "IPv6-Failover-Modus gespeichert",
+  "ipv6Unavailable": "Keine IPv6-Standardrouten auf diesem Host",
+  "ipv6None": "Noch kein IPv6-WAN-Status",
+  "ipv6Suppressed": "unterdrückt",
+  "ipv6Active": "aktiv",
+  "ipv6Gateway": "Gateway"
 }

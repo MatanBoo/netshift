@@ -174,9 +174,10 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	plan := d.buildRoutePlanLocked(active, snaps)
+	v6Drift := d.ipv6DriftedLocked()
 	d.mu.Unlock()
 
-	if !route.PlanDrifted(d.routes, plan) {
+	if !route.PlanDrifted(d.routes, plan) && !v6Drift {
 		return
 	}
 	// Re-read the live engine state before writing routes so a concurrent

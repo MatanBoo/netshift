@@ -101,6 +101,13 @@ func (f *fakeCtrl) UpdateDNS(req api.DNSRequest) error {
 	}
 	return nil
 }
+func (f *fakeCtrl) IPv6() api.IPv6Status { return f.status.IPv6 }
+func (f *fakeCtrl) UpdateIPv6(req api.IPv6Request) error {
+	if req.Mode != "" {
+		f.status.IPv6.Mode = req.Mode
+	}
+	return nil
+}
 func (f *fakeCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -429,6 +436,27 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated conntrack POST=%d", resp.StatusCode)
+	}
+
+	reqV6, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/ipv6", nil)
+	resp, err = http.DefaultClient.Do(reqV6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated ipv6=%d", resp.StatusCode)
+	}
+
+	reqV6Post, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/ipv6", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	reqV6Post.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqV6Post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated ipv6 POST=%d", resp.StatusCode)
 	}
 
 	reqNM, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/network-manager", nil)

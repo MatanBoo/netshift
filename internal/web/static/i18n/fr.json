@@ -325,5 +325,16 @@
   "netmgrNone": "Aucun gestionnaire réseau système détecté",
   "netmgrManagers": "Détectés",
   "netmgrRenderer": "moteur netplan",
-  "netmgrOwnerNone": "non géré"
+  "netmgrOwnerNone": "non géré",
+  "ipv6Failover": "Basculement IPv6",
+  "ipv6FailoverHelp": "Gardez les routes IPv6 par défaut alignées sur le WAN actif. Auto échange les métriques ::/0 sur les liens double pile et supprime la route IPv6 primaire restante lorsque le secours est uniquement IPv4 afin que les navigateurs ne restent pas bloqués.",
+  "ipv6Auto": "Auto",
+  "ipv6Off": "Désactivé",
+  "ipv6Aria": "Mode de basculement IPv6",
+  "ipv6Saved": "Mode de basculement IPv6 enregistré",
+  "ipv6Unavailable": "Aucune route IPv6 par défaut sur cet hôte",
+  "ipv6None": "Pas encore d'état IPv6 WAN",
+  "ipv6Suppressed": "supprimée",
+  "ipv6Active": "active",
+  "ipv6Gateway": "passerelle"
 }

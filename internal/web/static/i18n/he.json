@@ -325,5 +325,16 @@
   "netmgrNone": "לא זוהה מנהל רשת של מערכת ההפעלה",
   "netmgrManagers": "זוהו",
   "netmgrRenderer": "מעבד netplan",
-  "netmgrOwnerNone": "לא מנוהל"
+  "netmgrOwnerNone": "לא מנוהל",
+  "ipv6Failover": "מעבר גיבוי IPv6",
+  "ipv6FailoverHelp": "שמירה על נתיבי ברירת המחדל של IPv6 מיושרים עם קישור ה-WAN הפעיל. מצב אוטומטי מחליף מדדי ::/0 בקישורים דו-מחסניים, ומדכא נתיב IPv6 ראשי שנשאר כשהגיבוי הוא IPv4 בלבד כדי שהדפדפנים לא ייתקעו.",
+  "ipv6Auto": "אוטומטי",
+  "ipv6Off": "כבוי",
+  "ipv6Aria": "מצב מעבר גיבוי IPv6",
+  "ipv6Saved": "מצב מעבר גיבוי IPv6 נשמר",
+  "ipv6Unavailable": "אין נתיבי ברירת מחדל של IPv6 במארח זה",
+  "ipv6None": "עדיין אין מצב IPv6 לקישורי WAN",
+  "ipv6Suppressed": "מדוכא",
+  "ipv6Active": "פעיל",
+  "ipv6Gateway": "שער"
 }

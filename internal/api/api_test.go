@@ -110,6 +110,13 @@ func (f *fakeCtrl) UpdateDNS(req DNSRequest) error {
 	}
 	return f.err
 }
+func (f *fakeCtrl) IPv6() IPv6Status { return f.status.IPv6 }
+func (f *fakeCtrl) UpdateIPv6(req IPv6Request) error {
+	if req.Mode != "" {
+		f.status.IPv6.Mode = req.Mode
+	}
+	return f.err
+}
 func (f *fakeCtrl) UpdateLoadBalance(req LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -331,6 +338,48 @@ func TestConntrackModeEndpoint(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid conntrack action code=%d", resp.StatusCode)
+	}
+}
+
+func TestIPv6ModeEndpoint(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{IPv6: IPv6Status{Mode: "auto", Available: true, Interfaces: []IPv6InterfaceStatus{{Name: "eth0", Address: "2001:db8::10", Gateway: "fe80::1", DefaultActive: true}}}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/ipv6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET ipv6=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/ipv6", "application/json", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.IPv6.Mode != "off" {
+		t.Fatalf("POST ipv6 code=%d mode=%s", resp.StatusCode, ctrl.status.IPv6.Mode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/ipv6", "application/json", bytes.NewReader([]byte(`{"mode":"protect"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid ipv6 mode code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/ipv6", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing ipv6 mode code=%d", resp.StatusCode)
 	}
 }
 

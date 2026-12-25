@@ -212,6 +212,20 @@
                 <button class="btn" id="conntrack-flush" type="button" data-i18n="conntrackFlush">Flush stale NAT</button>
               </div>
             </section>
+            <section class="vpn-card" id="ipv6-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="ipv6Failover">IPv6 Failover</strong>
+                  <p class="muted" data-i18n="ipv6FailoverHelp">Keep IPv6 default routes aligned with the active WAN. Auto swaps ::/0 metrics on dual-stack links, and suppresses a leftover primary IPv6 default when the backup is IPv4-only so browsers do not hang.</p>
+                </div>
+                <span id="ipv6-pill" class="pill pill-standby">Auto</span>
+              </div>
+              <div class="seg" id="ipv6-modes" role="group" aria-label="IPv6 failover mode" data-i18n-aria="ipv6Aria">
+                <button class="tab is-active" type="button" data-ipv6-mode="auto" data-i18n="ipv6Auto">Auto</button>
+                <button class="tab" type="button" data-ipv6-mode="off" data-i18n="ipv6Off">Off</button>
+              </div>
+              <p class="muted" id="ipv6-meta"></p>
+            </section>
             <section class="chain-card" id="chain-card">
               <div class="section-head">
                 <div>

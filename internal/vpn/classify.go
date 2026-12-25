@@ -135,6 +135,23 @@ func IsSplitDefaultCIDR(cidr string) bool {
 	return IsSplitDefault(dst)
 }
 
+// IsSplitDefault6 reports the IPv6 WireGuard/OpenVPN def1 pair ::/1 and
+// 8000::/1. Those prefixes must never be rewritten by IPv6 failover.
+func IsSplitDefault6(dst *net.IPNet) bool {
+	if dst == nil || dst.IP == nil {
+		return false
+	}
+	ones, bits := dst.Mask.Size()
+	if bits != 128 || ones != 1 {
+		return false
+	}
+	ip := dst.IP.To16()
+	if ip == nil || ip.To4() != nil {
+		return false
+	}
+	return ip.Equal(net.IPv6zero) || ip.Equal(net.ParseIP("8000::"))
+}
+
 // IsHostRoute reports an IPv4 /32 destination.
 func IsHostRoute(dst *net.IPNet) bool {
 	if dst == nil {

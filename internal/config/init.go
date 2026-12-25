@@ -83,6 +83,11 @@ vpn:
 # a blanket conntrack flush and never touches LAN, SSH, or VPN sessions.
 conntrack:
   mode: auto
+# Dual-stack IPv6 default-route failover: auto (default) or off.
+# Auto keeps ::/0 metrics aligned with IPv4. If the backup WAN is IPv4-only,
+# a leftover primary IPv6 default is suppressed so clients do not hang.
+ipv6:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

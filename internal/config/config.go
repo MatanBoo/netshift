@@ -51,6 +51,12 @@ type Config struct {
 	LoadBalance    LoadBalanceConfig   `yaml:"load_balance"`
 	VPN            VPNConfig           `yaml:"vpn"`
 	Conntrack      ConntrackConfig     `yaml:"conntrack"`
+	IPv6           IPv6Config          `yaml:"ipv6"`
+}
+
+// IPv6Config controls dual-stack default-route failover.
+type IPv6Config struct {
+	Mode string `yaml:"mode" json:"mode"`
 }
 
 // ConntrackConfig controls targeted NAT conntrack cleanup after WAN failover.
@@ -416,6 +422,9 @@ func Defaults() Config {
 		Conntrack: ConntrackConfig{
 			Mode: "auto",
 		},
+		IPv6: IPv6Config{
+			Mode: "auto",
+		},
 		DNS: DNSConfig{
 			Mode:            DNSModeAuto,
 			FallbackServers: append([]string(nil), DefaultDNSFallbackServers...),
@@ -430,6 +439,7 @@ func Defaults() Config {
 	cfg.NormalizeLoadBalance()
 	cfg.NormalizeVPN()
 	cfg.NormalizeConntrack()
+	cfg.NormalizeIPv6()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	return cfg
@@ -474,6 +484,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeLoadBalance()
 	cfg.NormalizeVPN()
 	cfg.NormalizeConntrack()
+	cfg.NormalizeIPv6()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
@@ -656,6 +667,9 @@ func (c Config) Validate() error {
 	}
 	if !validConntrackMode(c.Conntrack.Mode) {
 		errs = append(errs, "conntrack.mode must be auto or off")
+	}
+	if !validIPv6Mode(c.IPv6.Mode) {
+		errs = append(errs, "ipv6.mode must be auto or off")
 	}
 	errs = append(errs, validateDNS(c.DNS)...)
 
@@ -1112,6 +1126,33 @@ func validConntrackMode(mode string) bool {
 // ConntrackAuto reports whether targeted NAT cleanup runs after WAN failover.
 func (c Config) ConntrackAuto() bool {
 	return strings.EqualFold(strings.TrimSpace(c.Conntrack.Mode), "auto")
+}
+
+// NormalizeIPv6 fills the default dual-stack failover mode.
+func (c *Config) NormalizeIPv6() {
+	mode := strings.ToLower(strings.TrimSpace(c.IPv6.Mode))
+	switch mode {
+	case "", "auto", "on", "true", "enabled":
+		c.IPv6.Mode = "auto"
+	case "off", "false", "disabled":
+		c.IPv6.Mode = "off"
+	default:
+		c.IPv6.Mode = mode
+	}
+}
+
+func validIPv6Mode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "auto", "off":
+		return true
+	default:
+		return false
+	}
+}
+
+// IPv6Auto reports whether IPv6 default-route failover is enabled.
+func (c Config) IPv6Auto() bool {
+	return strings.EqualFold(strings.TrimSpace(c.IPv6.Mode), "auto")
 }
 
 // NormalizeDNS fills omitted DNS compatibility defaults and maps the legacy

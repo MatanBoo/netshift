@@ -37,13 +37,16 @@ func WatchDefaultRoutes(ctx context.Context, notify chan<- struct{}) error {
 			if !ok {
 				return nil
 			}
-			if !isDefault(upd.Route) {
+			if !isDefault(upd.Route) && !isDefault6(upd.Route) {
+				continue
+			}
+			if IsIPv6LinkLocalRoute(upd.Dst) {
 				continue
 			}
 			if upd.Table != 0 && upd.Table != unix.RT_TABLE_MAIN {
 				continue
 			}
-			if vpn.IsSplitDefault(upd.Dst) {
+			if vpn.IsSplitDefault(upd.Dst) || vpn.IsSplitDefault6(upd.Dst) {
 				continue
 			}
 			if upd.LinkIndex > 0 {
@@ -62,6 +65,13 @@ func WatchDefaultRoutes(ctx context.Context, notify chan<- struct{}) error {
 			}
 		}
 	}
+}
+
+func isDefault6(r netlink.Route) bool {
+	if r.Dst == nil {
+		return r.Family == netlink.FAMILY_V6 || (r.Gw != nil && r.Gw.To4() == nil && r.Gw.To16() != nil)
+	}
+	return IsIPv6Default(r.Dst)
 }
 
 // Observe lists current IPv4 default-route metrics.
