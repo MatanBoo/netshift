@@ -294,6 +294,62 @@ func (d *DemoController) IPv6() api.IPv6Status {
 	return d.ipv6StatusLocked()
 }
 
+func (d *DemoController) rpfilterStatusLocked() api.RPFilterStatus {
+	mode := d.rpMode
+	if mode == "" {
+		mode = "auto"
+	}
+	return api.RPFilterStatus{
+		Mode:    mode,
+		All:     2,
+		Healthy: true,
+		Interfaces: []api.RPFilterInterface{
+			{Name: "eth0", Value: 2, Effective: 2, Adjusted: true},
+			{Name: "wlan0", Value: 2, Effective: 2, Adjusted: true},
+			{Name: "usb0", Value: 2, Effective: 2},
+		},
+	}
+}
+
+func (d *DemoController) RPFilter() api.RPFilterStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rpfilterStatusLocked()
+}
+
+func (d *DemoController) UpdateRPFilter(req api.RPFilterRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		return fmt.Errorf("mode is required")
+	}
+	if mode != "auto" && mode != "off" {
+		return fmt.Errorf("rp_filter.mode must be auto or off")
+	}
+	d.rpMode = mode
+	return nil
+}
+
+func (d *DemoController) Doctor() api.DoctorReport {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return api.DoctorReport{
+		OK: true, Passed: 8, Warned: 1,
+		Checks: []api.DoctorCheck{
+			{ID: "daemon", Name: "Daemon, socket, and config", Status: "PASS", Detail: "demo daemon is reachable"},
+			{ID: "wan", Name: "Managed WAN interfaces", Status: "PASS", Detail: "demo WANs are healthy"},
+			{ID: "rp_filter", Name: "Reverse path filtering", Status: "PASS", Detail: "effective rp_filter is loose (2)"},
+			{ID: "firewall", Name: "Firewall", Status: "WARN", Detail: "demo ufw is active", Hint: "Allow the Web UI port if the dashboard is exposed."},
+			{ID: "vpn", Name: "VPN compatibility", Status: "PASS", Detail: "no VPN tunnels detected"},
+			{ID: "dns", Name: "DNS failover", Status: "PASS", Detail: "dns.mode is auto"},
+			{ID: "netmgr", Name: "Network manager coexistence", Status: "PASS", Detail: "NetworkManager detected"},
+			{ID: "conntrack", Name: "Docker / VM and conntrack", Status: "PASS", Detail: "no container bridges detected"},
+			{ID: "ipv6", Name: "IPv6 failover", Status: "PASS", Detail: "dual-stack demo routes"},
+		},
+	}
+}
+
 func (d *DemoController) UpdateIPv6(req api.IPv6Request) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

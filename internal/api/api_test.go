@@ -117,6 +117,16 @@ func (f *fakeCtrl) UpdateIPv6(req IPv6Request) error {
 	}
 	return f.err
 }
+func (f *fakeCtrl) RPFilter() RPFilterStatus { return f.status.RPFilter }
+func (f *fakeCtrl) UpdateRPFilter(req RPFilterRequest) error {
+	if req.Mode != "" {
+		f.status.RPFilter.Mode = req.Mode
+	}
+	return f.err
+}
+func (f *fakeCtrl) Doctor() DoctorReport {
+	return DoctorReport{OK: true, Passed: 1, Checks: []DoctorCheck{{ID: "daemon", Name: "Daemon", Status: "PASS", Detail: "ok"}}}
+}
 func (f *fakeCtrl) UpdateLoadBalance(req LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -338,6 +348,66 @@ func TestConntrackModeEndpoint(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid conntrack action code=%d", resp.StatusCode)
+	}
+}
+
+func TestRPFilterAndDoctorEndpoints(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{RPFilter: RPFilterStatus{Mode: "auto", All: 2, Healthy: true, Interfaces: []RPFilterInterface{{Name: "eth0", Value: 2, Effective: 2}}}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/rpfilter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET rpfilter=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/rpfilter", "application/json", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.RPFilter.Mode != "off" {
+		t.Fatalf("POST rpfilter code=%d mode=%s", resp.StatusCode, ctrl.status.RPFilter.Mode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/rpfilter", "application/json", bytes.NewReader([]byte(`{"mode":"protect"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid rpfilter mode code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/rpfilter", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing rpfilter mode code=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(srv.URL + "/v1/doctor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET doctor=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/doctor", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST doctor=%d", resp.StatusCode)
 	}
 }
 

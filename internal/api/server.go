@@ -261,6 +261,12 @@ func NewMux(ctrl Controller) http.Handler {
 	mux.HandleFunc("/v1/ipv6", func(w http.ResponseWriter, r *http.Request) {
 		handleIPv6(w, r, ctrl)
 	})
+	mux.HandleFunc("/v1/rpfilter", func(w http.ResponseWriter, r *http.Request) {
+		handleRPFilter(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/doctor", func(w http.ResponseWriter, r *http.Request) {
+		handleDoctor(w, r, ctrl)
+	})
 	mux.HandleFunc("/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguage(w, r, ctrl)
 	})
@@ -662,6 +668,46 @@ func handleConntrack(w http.ResponseWriter, r *http.Request, ctrl Controller) {
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.Conntrack())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleDoctor(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Doctor())
+}
+
+func handleRPFilter(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.RPFilter())
+	case http.MethodPost:
+		var req RPFilterRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode == "" {
+			writeError(w, http.StatusBadRequest, "mode is required")
+			return
+		}
+		switch mode {
+		case "auto", "off":
+		default:
+			writeError(w, http.StatusBadRequest, "rp_filter.mode must be auto or off")
+			return
+		}
+		req.Mode = mode
+		if err := ctrl.UpdateRPFilter(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.RPFilter())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

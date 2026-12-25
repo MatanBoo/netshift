@@ -88,6 +88,11 @@ conntrack:
 # a leftover primary IPv6 default is suppressed so clients do not hang.
 ipv6:
   mode: auto
+# Reverse path filtering: auto (default) loosens strict rp_filter=1 to 2
+# on managed WAN interfaces so dual-WAN return packets are not dropped.
+# Never disables filtering (never writes 0). off leaves host sysctls untouched.
+rp_filter:
+  mode: auto
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

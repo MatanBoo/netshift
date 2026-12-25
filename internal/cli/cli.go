@@ -73,6 +73,10 @@ func Run(args []string) int {
 		return cmdConntrack(args[1:])
 	case "ipv6":
 		return cmdIPv6(args[1:])
+	case "rpfilter", "rp-filter", "rp_filter":
+		return cmdRPFilter(args[1:])
+	case "doctor":
+		return cmdDoctor(args[1:])
 	case "speedtest":
 		return cmdSpeedtest(args[1:])
 	case "integrations":
@@ -129,6 +133,8 @@ Usage:
   netshift dns [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
   netshift conntrack [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
   netshift ipv6 [status|mode <auto|off>] [--json] [--socket path] [--config path]
+  netshift rpfilter [status|mode <auto|off>] [--json] [--socket path] [--config path]
+  netshift doctor [--json] [--socket path] [--config path]
   netshift speedtest [iface] [--json] [--socket path] [--config path]
   netshift integrations [--json] [--socket path] [--config path]
   netshift history [--limit N] [--json] [--socket path] [--config path]
@@ -474,6 +480,23 @@ func printStatus(st api.Status) {
 		}
 		if st.LoadBalance.OverflowReason == "vpn_protect" {
 			fmt.Printf("  vpn_protect")
+		}
+		fmt.Println()
+	}
+	if rpFilterNeedsStatus(st.RPFilter) {
+		rp := st.RPFilter
+		fmt.Printf("rp_filter:   mode=%s all=%d healthy=%s", emptyDash(rp.Mode), rp.All, onOff(rp.Healthy))
+		for _, iface := range rp.Interfaces {
+			if !iface.Adjusted && iface.Effective != 1 {
+				continue
+			}
+			fmt.Printf("  %s=%d/eff=%d", iface.Name, iface.Value, iface.Effective)
+			if iface.Adjusted {
+				fmt.Printf(" adjusted")
+			}
+		}
+		if rp.LastError != "" {
+			fmt.Printf("  warning=%s", rp.LastError)
 		}
 		fmt.Println()
 	}

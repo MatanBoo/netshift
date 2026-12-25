@@ -44,6 +44,10 @@ The Compose file adds only `NET_ADMIN` and `NET_RAW`. Docker already grants `NET
 | `/etc/netshift` | `config.yaml` |
 | `/var/lib/netshift` | `state.json`, history, metrics, usage |
 
+## Reverse path filtering
+
+Dual-WAN failover and ECMP need loose reverse-path filtering. With `rp_filter.mode: auto`, netshift writes `2` on managed WAN interfaces when the effective value is strict `1`. It never disables filtering. If the container cannot write `/proc/sys`, doctor reports the problem and the daemon keeps running. Prefer host networking so those sysctls are the host values.
+
 ## Host containers and conntrack
 
 When netshift itself runs on a Docker, Podman, LXC, or libvirt host, container and VM bridges such as `docker0`, `br-*`, `virbr*`, and `podman*` are never selected as WAN links. After a WAN failover, `conntrack.mode: auto` deletes only NAT entries pinned to the previous WAN IP. Install `conntrack` on the host if you want that cleanup; a missing binary is reported as unavailable and does not block failover.

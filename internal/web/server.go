@@ -218,6 +218,18 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 	mux.HandleFunc("/v1/ipv6", func(w http.ResponseWriter, r *http.Request) {
 		handleIPv6API(w, r, ctrl)
 	})
+	mux.HandleFunc("/api/v1/rpfilter", func(w http.ResponseWriter, r *http.Request) {
+		handleRPFilterAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/rpfilter", func(w http.ResponseWriter, r *http.Request) {
+		handleRPFilterAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/api/v1/doctor", func(w http.ResponseWriter, r *http.Request) {
+		handleDoctorAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/doctor", func(w http.ResponseWriter, r *http.Request) {
+		handleDoctorAPI(w, r, ctrl)
+	})
 	mux.HandleFunc("/api/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguageAPI(w, r, ctrl)
 	})
@@ -619,6 +631,46 @@ func handleConntrackAPI(w http.ResponseWriter, r *http.Request, ctrl api.Control
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.Conntrack())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleDoctorAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, ctrl.Doctor())
+}
+
+func handleRPFilterAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.RPFilter())
+	case http.MethodPost:
+		var req api.RPFilterRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode == "" {
+			writeError(w, http.StatusBadRequest, "mode is required")
+			return
+		}
+		switch mode {
+		case "auto", "off":
+		default:
+			writeError(w, http.StatusBadRequest, "rp_filter.mode must be auto or off")
+			return
+		}
+		req.Mode = mode
+		if err := ctrl.UpdateRPFilter(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.RPFilter())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

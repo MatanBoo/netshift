@@ -108,6 +108,16 @@ func (f *fakeCtrl) UpdateIPv6(req api.IPv6Request) error {
 	}
 	return nil
 }
+func (f *fakeCtrl) RPFilter() api.RPFilterStatus { return f.status.RPFilter }
+func (f *fakeCtrl) UpdateRPFilter(req api.RPFilterRequest) error {
+	if req.Mode != "" {
+		f.status.RPFilter.Mode = req.Mode
+	}
+	return nil
+}
+func (f *fakeCtrl) Doctor() api.DoctorReport {
+	return api.DoctorReport{OK: true, Passed: 1, Checks: []api.DoctorCheck{{ID: "daemon", Name: "Daemon", Status: "PASS", Detail: "ok"}}}
+}
 func (f *fakeCtrl) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	if req.Mode != nil {
 		f.status.LoadBalance.Mode = *req.Mode
@@ -457,6 +467,37 @@ func TestAuthMiddleware(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated ipv6 POST=%d", resp.StatusCode)
+	}
+
+	reqRP, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/rpfilter", nil)
+	resp, err = http.DefaultClient.Do(reqRP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated rpfilter=%d", resp.StatusCode)
+	}
+
+	reqRPPost, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/rpfilter", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	reqRPPost.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(reqRPPost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated rpfilter POST=%d", resp.StatusCode)
+	}
+
+	reqDoc, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/doctor", nil)
+	resp, err = http.DefaultClient.Do(reqDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated doctor=%d", resp.StatusCode)
 	}
 
 	reqNM, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/network-manager", nil)
@@ -843,5 +884,70 @@ func TestWave2DemoAPIAndMetrics(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("homeassistant status=%d", resp.StatusCode)
+	}
+}
+
+func TestRPFilterAndDoctorRequireAuthAndValidate(t *testing.T) {
+	cfg := config.WebConfig{Password: "secret", Token: "tok_abc"}
+	h, ctrl := testHandler(cfg)
+	ctrl.status.RPFilter = api.RPFilterStatus{Mode: "auto", All: 2, Healthy: true}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/rpfilter", nil)
+	req.Header.Set("Authorization", "Bearer tok_abc")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("bearer rpfilter=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/v1/rpfilter", bytes.NewReader([]byte(`{"mode":"off"}`)))
+	req.Header.Set("Authorization", "Bearer tok_abc")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.RPFilter.Mode != "off" {
+		t.Fatalf("POST rpfilter code=%d mode=%s", resp.StatusCode, ctrl.status.RPFilter.Mode)
+	}
+
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/v1/rpfilter", bytes.NewReader([]byte(`{"mode":"protect"}`)))
+	req.SetBasicAuth("netshift", "secret")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid rpfilter mode=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/api/v1/doctor", nil)
+	req.SetBasicAuth("netshift", "secret")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("basic doctor=%d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/v1/doctor", nil)
+	req.Header.Set("Authorization", "Bearer tok_abc")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("alias doctor=%d", resp.StatusCode)
 	}
 }

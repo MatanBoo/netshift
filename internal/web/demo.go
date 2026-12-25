@@ -64,6 +64,7 @@ type DemoController struct {
 	ctLastIP       string
 	ctLastCount    int
 	ipv6Mode       string
+	rpMode         string
 }
 
 func NewDemoController() *DemoController {
@@ -104,6 +105,7 @@ func NewDemoController() *DemoController {
 		vpnMode:      "auto",
 		ctMode:       "auto",
 		ipv6Mode:     "auto",
+		rpMode:       "auto",
 		balance: api.LoadBalanceStatus{
 			Mode: "off", OverflowMbps: 40, OverflowLatencyMs: 80, CooldownSec: 30,
 			Weights:  map[string]int{"eth0": 1, "wlan0": 1, "usb0": 1},
@@ -237,6 +239,7 @@ func (d *DemoController) Status() api.Status {
 		VPN:                 d.vpnStatusLocked(),
 		Conntrack:           d.conntrackStatusLocked(),
 		IPv6:                d.ipv6StatusLocked(),
+		RPFilter:            d.rpfilterStatusLocked(),
 		WebLanguage:         d.webLanguage,
 	}
 	st.Thresholds.Profile = st.Profile.Current

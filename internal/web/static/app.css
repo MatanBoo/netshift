@@ -718,6 +718,12 @@ html[dir="rtl"] .saver-row { text-align: start; }
 }
 .auth-box { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 .profile-block, .nm-panel, .vpn-card { display: grid; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.doctor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.doctor-item { display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--btn); }
+.doctor-item strong { font-size: 0.92rem; }
+.doctor-pass { color: var(--ok); }
+.doctor-warn { color: var(--warn); }
+.doctor-fail { color: var(--bad); }
 .profile-grid { display: grid; gap: 10px; }
 .profile-card {
   display: grid;

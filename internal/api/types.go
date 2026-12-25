@@ -76,7 +76,48 @@ type Status struct {
 	VPN                 VPNStatus            `json:"vpn"`
 	Conntrack           ConntrackStatus      `json:"conntrack"`
 	IPv6                IPv6Status           `json:"ipv6"`
+	RPFilter            RPFilterStatus       `json:"rp_filter"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+}
+
+// RPFilterInterface is one managed WAN reverse-path filter value.
+type RPFilterInterface struct {
+	Name      string `json:"name"`
+	Value     int    `json:"value"`
+	Effective int    `json:"effective"`
+	Adjusted  bool   `json:"adjusted"`
+}
+
+// RPFilterStatus is live Linux reverse-path filtering state.
+type RPFilterStatus struct {
+	Mode       string              `json:"mode"`
+	All        int                 `json:"all"`
+	Interfaces []RPFilterInterface `json:"interfaces"`
+	Healthy    bool                `json:"healthy"`
+	LastError  string              `json:"last_error,omitempty"`
+}
+
+// RPFilterRequest updates rp_filter.mode.
+type RPFilterRequest struct {
+	Mode string `json:"mode"`
+}
+
+// DoctorCheck is one diagnostic result.
+type DoctorCheck struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+	Hint   string `json:"hint,omitempty"`
+}
+
+// DoctorReport is the structured netshift doctor output.
+type DoctorReport struct {
+	OK     bool          `json:"ok"`
+	Passed int           `json:"passed"`
+	Warned int           `json:"warned"`
+	Failed int           `json:"failed"`
+	Checks []DoctorCheck `json:"checks"`
 }
 
 // IPv6InterfaceStatus is per-WAN IPv6 default-route state.
@@ -430,6 +471,9 @@ type Controller interface {
 	UpdateConntrack(ConntrackRequest) error
 	IPv6() IPv6Status
 	UpdateIPv6(IPv6Request) error
+	RPFilter() RPFilterStatus
+	UpdateRPFilter(RPFilterRequest) error
+	Doctor() DoctorReport
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

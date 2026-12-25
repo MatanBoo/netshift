@@ -23,6 +23,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/rpfilter"
 	"github.com/MatanBoo/netshift/internal/speedtest"
 	"github.com/MatanBoo/netshift/internal/tether"
 	"github.com/MatanBoo/netshift/internal/usage"
@@ -107,6 +108,7 @@ type Daemon struct {
 	ctMgr           *conntrack.Manager
 	lastWANIP       map[string]string
 	v6Mgr           *ipv6.Manager
+	rpMgr           *rpfilter.Manager
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -163,6 +165,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		ctMgr:            defaultConntrackManager(),
 		lastWANIP:        map[string]string{},
 		v6Mgr:            defaultIPv6Manager(),
+		rpMgr:            defaultRPFilterManager(),
 	}
 	d.refreshManagersLocked()
 	d.wakes[primary] = d.primaryWake
@@ -263,6 +266,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.maintainBackup()
 	d.sampleUsageAndCap()
+	d.applyRPFilter()
 	d.evaluate(time.Now())
 	d.mu.Lock()
 	startupActive := d.engine.Active()
@@ -596,6 +600,7 @@ func (d *Daemon) applyCurrentRoutes() error {
 	d.mu.Unlock()
 	err := d.applyRoutePlan(plan)
 	d.applyIPv6()
+	d.applyRPFilter()
 	return err
 }
 

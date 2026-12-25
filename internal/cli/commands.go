@@ -11,7 +11,9 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/doctor"
 	"github.com/MatanBoo/netshift/internal/notify"
+	"github.com/MatanBoo/netshift/internal/rpfilter"
 	"github.com/MatanBoo/netshift/internal/usage"
 )
 
@@ -2247,4 +2249,162 @@ func onOff(v bool) string {
 		return "on"
 	}
 	return "off"
+}
+
+func rpFilterNeedsStatus(rp api.RPFilterStatus) bool {
+	if rp.LastError != "" || (!rp.Healthy && rp.Mode != "") {
+		return true
+	}
+	for _, iface := range rp.Interfaces {
+		if iface.Adjusted || iface.Effective == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func cmdRPFilter(args []string) int {
+	fs := flag.NewFlagSet("rpfilter", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	cmd := ""
+	if len(positionals) > 0 {
+		cmd = strings.ToLower(positionals[0])
+	}
+	switch cmd {
+	case "", "status":
+		var st api.RPFilterStatus
+		if err := apiGET(sock, "/v1/rpfilter", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printRPFilter(st)
+		return 0
+	case "mode":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift rpfilter mode <auto|off>")
+			return 2
+		}
+		return setRPFilterMode(sock, positionals[1], *asJSON)
+	case "auto", "off":
+		return setRPFilterMode(sock, cmd, *asJSON)
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift rpfilter [status|mode <auto|off>]")
+		return 2
+	}
+}
+
+func setRPFilterMode(sock, mode string, asJSON bool) int {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "auto", "off":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift rpfilter mode <auto|off>")
+		return 2
+	}
+	var st api.RPFilterStatus
+	if err := apiPOST(sock, "/v1/rpfilter", api.RPFilterRequest{Mode: mode}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(st)
+	}
+	printRPFilter(st)
+	return 0
+}
+
+func printRPFilter(st api.RPFilterStatus) {
+	mode := st.Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	fmt.Printf("mode: %s\n", mode)
+	fmt.Printf("all: %d\n", st.All)
+	fmt.Printf("healthy: %s\n", onOff(st.Healthy))
+	if len(st.Interfaces) == 0 {
+		fmt.Println("interfaces: none")
+	}
+	for _, iface := range st.Interfaces {
+		adj := ""
+		if iface.Adjusted {
+			adj = " adjusted"
+		}
+		fmt.Printf("interface: %s  value=%d  effective=%d%s\n", iface.Name, iface.Value, iface.Effective, adj)
+	}
+	if st.LastError != "" {
+		fmt.Printf("last_error: %s\n", st.LastError)
+	}
+}
+
+func cmdDoctor(args []string) int {
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	var rep api.DoctorReport
+	if err := apiGET(sock, "/v1/doctor", &rep); err != nil {
+		rep = localDoctor(*cfgPath, sock, err)
+	}
+	if *asJSON {
+		if code := printJSON(rep); code != 0 {
+			return code
+		}
+	} else {
+		printDoctor(rep)
+	}
+	if !rep.OK || rep.Failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func localDoctor(cfgPath, sock string, daemonErr error) api.DoctorReport {
+	cfg, loadErr := config.Load(cfgPath)
+	wans := []string{}
+	listen := ""
+	if loadErr == nil {
+		wans = cfg.ChainNames()
+		listen = cfg.Web.Listen
+		if sock == "" {
+			sock = cfg.API.Socket
+		}
+	}
+	rp := rpfilter.New().Status(wans)
+	st := api.Status{WebListen: listen}
+	rep := doctor.Run(doctor.Input{
+		ConfigPath:      cfgPath,
+		SocketPath:      sock,
+		DaemonReachable: false,
+		DaemonError:     daemonErr.Error(),
+		Status:          st,
+		RPFilter:        rp,
+		Firewall:        doctor.DetectFirewall(doctor.Runner{}),
+	})
+	out := api.DoctorReport{OK: rep.OK, Passed: rep.Passed, Warned: rep.Warned, Failed: rep.Failed}
+	for _, c := range rep.Checks {
+		out.Checks = append(out.Checks, api.DoctorCheck{ID: c.ID, Name: c.Name, Status: c.Status, Detail: c.Detail, Hint: c.Hint})
+	}
+	return out
+}
+
+func printDoctor(rep api.DoctorReport) {
+	for _, c := range rep.Checks {
+		fmt.Printf("%s  %s  %s\n", c.Status, c.Name, c.Detail)
+		if c.Hint != "" && c.Status != "PASS" {
+			fmt.Printf("      hint: %s\n", c.Hint)
+		}
+	}
+	fmt.Printf("summary: %d passed, %d warned, %d failed\n", rep.Passed, rep.Warned, rep.Failed)
 }

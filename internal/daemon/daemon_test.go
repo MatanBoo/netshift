@@ -19,6 +19,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
+	"github.com/MatanBoo/netshift/internal/rpfilter"
 	"github.com/MatanBoo/netshift/internal/tether"
 	"github.com/MatanBoo/netshift/internal/vpn"
 )
@@ -26,6 +27,16 @@ import (
 func isolateVPN(d *Daemon) {
 	d.SetVPNScanner(vpn.EmptyScanner{})
 	d.SetVPNTable(&vpn.MemoryTable{})
+	isolateRPFilter(d)
+}
+
+func isolateRPFilter(d *Daemon) {
+	root := "/mock/rpfilter"
+	d.SetRPFilterManager(rpfilter.NewWithFS(&memRPFS{files: map[string]string{
+		filepath.Join(root, "all", "rp_filter"):  "2\n",
+		filepath.Join(root, "eth0", "rp_filter"): "2\n",
+		filepath.Join(root, "usb0", "rp_filter"): "2\n",
+	}}, root))
 }
 
 type fakeChecker struct {
@@ -101,6 +112,7 @@ func testConfig() config.Config {
 	cfg.DNS.Mode = config.DNSModeOff
 	cfg.Conntrack.Mode = "off"
 	cfg.IPv6.Mode = "off"
+	cfg.RPFilter.Mode = "off"
 	return cfg
 }
 

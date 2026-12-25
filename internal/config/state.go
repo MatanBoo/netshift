@@ -31,7 +31,13 @@ type RuntimeState struct {
 	VPN            *VPNState            `json:"vpn,omitempty"`
 	Conntrack      *ConntrackState      `json:"conntrack,omitempty"`
 	IPv6           *IPv6State           `json:"ipv6,omitempty"`
+	RPFilter       *RPFilterState       `json:"rp_filter,omitempty"`
 	WebLanguage    *string              `json:"web_language,omitempty"`
+}
+
+// RPFilterState is the persisted reverse-path filtering mode.
+type RPFilterState struct {
+	Mode string `json:"mode"`
 }
 
 // IPv6State is the persisted dual-stack failover mode.
@@ -240,6 +246,10 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.IPv6.Mode = st.IPv6.Mode
 		cfg.NormalizeIPv6()
 	}
+	if st.RPFilter != nil {
+		cfg.RPFilter.Mode = st.RPFilter.Mode
+		cfg.NormalizeRPFilter()
+	}
 	if st.WebLanguage != nil {
 		lang := NormalizeWebLanguage(*st.WebLanguage)
 		if lang == "" || ValidWebLanguage(lang) {
@@ -314,6 +324,7 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		VPN:            vpnSnapshot(cfg),
 		Conntrack:      conntrackSnapshot(cfg),
 		IPv6:           ipv6Snapshot(cfg),
+		RPFilter:       rpFilterSnapshot(cfg),
 		WebLanguage:    webLanguageSnapshot(cfg),
 	}
 }
@@ -331,6 +342,11 @@ func conntrackSnapshot(cfg Config) *ConntrackState {
 func ipv6Snapshot(cfg Config) *IPv6State {
 	cfg.NormalizeIPv6()
 	return &IPv6State{Mode: cfg.IPv6.Mode}
+}
+
+func rpFilterSnapshot(cfg Config) *RPFilterState {
+	cfg.NormalizeRPFilter()
+	return &RPFilterState{Mode: cfg.RPFilter.Mode}
 }
 
 func webLanguageSnapshot(cfg Config) *string {

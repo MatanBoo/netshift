@@ -49,6 +49,9 @@ func TestDefaultsValidate(t *testing.T) {
 	if cfg.IPv6.Mode != "auto" {
 		t.Fatalf("ipv6.mode=%s", cfg.IPv6.Mode)
 	}
+	if cfg.RPFilter.Mode != "auto" {
+		t.Fatalf("rp_filter.mode=%s", cfg.RPFilter.Mode)
+	}
 	if len(cfg.DNS.FallbackServers) != 3 || cfg.DNS.FallbackServers[0] != "1.1.1.1" {
 		t.Fatalf("dns.fallback_servers=%v", cfg.DNS.FallbackServers)
 	}
@@ -709,5 +712,66 @@ func TestUpdateIPv6PreservesPermissions(t *testing.T) {
 	}
 	if cfg.IPv6.Mode != "off" {
 		t.Fatalf("ipv6=%+v", cfg.IPv6)
+	}
+}
+
+func TestLoadRPFilterDefaultsAndOmitted(t *testing.T) {
+	dir := t.TempDir()
+	omitted := filepath.Join(dir, "omitted.yaml")
+	if err := os.WriteFile(omitted, []byte("interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(omitted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RPFilter.Mode != "auto" {
+		t.Fatalf("omitted rp_filter.mode=%s", cfg.RPFilter.Mode)
+	}
+
+	off := filepath.Join(dir, "off.yaml")
+	if err := os.WriteFile(off, []byte("interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\nrp_filter:\n  mode: off\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RPFilter.Mode != "off" {
+		t.Fatalf("rp_filter.mode=%s", cfg.RPFilter.Mode)
+	}
+
+	bad := filepath.Join(dir, "bad.yaml")
+	if err := os.WriteFile(bad, []byte("interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\nrp_filter:\n  mode: protect\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(bad); err == nil {
+		t.Fatal("expected invalid rp_filter.mode to fail")
+	}
+}
+
+func TestUpdateRPFilterPreservesPermissions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := RenderStarter(DetectedLink{Name: "eth0", Gateway: "192.168.1.1"}, DetectedLink{Name: "usb0", Gateway: "192.168.42.129"})
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateRPFilter(path, RPFilterConfig{Mode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("config permissions=%o", info.Mode().Perm())
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RPFilter.Mode != "off" {
+		t.Fatalf("rp_filter=%+v", cfg.RPFilter)
 	}
 }
