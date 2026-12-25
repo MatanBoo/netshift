@@ -18,6 +18,10 @@ if [ "$full_remove" -eq 1 ]; then
 		systemctl daemon-reload >/dev/null 2>&1 || true
 		systemctl reset-failed netshift.service >/dev/null 2>&1 || true
 	fi
+	if command -v setfacl >/dev/null 2>&1 && [ -e /etc/resolv.conf ]; then
+		setfacl -x u:netshift /etc/resolv.conf || true
+	fi
+	rm -f /etc/sysctl.d/90-netshift.conf
 	echo "netshift: left /etc/netshift/config.yaml and /var/lib/netshift in place."
 	echo "netshift: remove them with: rm -rf /etc/netshift /var/lib/netshift"
 fi

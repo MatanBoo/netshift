@@ -1,7 +1,6 @@
 package dns
 
 import (
-	"fmt"
 	"os"
 	"strings"
 )
@@ -92,13 +91,8 @@ func (m *Manager) writeFallbackResolvLocked(servers []string) error {
 		b.WriteString(s)
 		b.WriteByte('\n')
 	}
-	tmp := m.host.ResolvPath + ".netshift.tmp"
-	if err := m.host.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
-		return fmt.Errorf("write temp resolv.conf: %w", err)
-	}
-	if err := m.host.Rename(tmp, m.host.ResolvPath); err != nil {
-		_ = m.host.Remove(tmp)
-		return fmt.Errorf("replace resolv.conf: %w", err)
+	if err := m.host.WriteFile(m.host.ResolvPath, []byte(b.String()), 0o644); err != nil {
+		return err
 	}
 	return nil
 }
@@ -108,9 +102,10 @@ func (m *Manager) restoreResolvConfLocked() error {
 		return nil
 	}
 	if m.originalLink != "" {
-		_ = m.host.Remove(m.host.ResolvPath)
-		if err := os.Symlink(m.originalLink, m.host.ResolvPath); err != nil {
-			return err
+		if m.original != nil {
+			if err := m.host.WriteFile(m.host.ResolvPath, m.original, 0o644); err != nil {
+				return err
+			}
 		}
 		m.originalLink = ""
 		m.original = nil
@@ -121,12 +116,7 @@ func (m *Manager) restoreResolvConfLocked() error {
 		m.hadOriginal = false
 		return nil
 	}
-	tmp := m.host.ResolvPath + ".netshift.tmp"
-	if err := m.host.WriteFile(tmp, m.original, 0o644); err != nil {
-		return err
-	}
-	if err := m.host.Rename(tmp, m.host.ResolvPath); err != nil {
-		_ = m.host.Remove(tmp)
+	if err := m.host.WriteFile(m.host.ResolvPath, m.original, 0o644); err != nil {
 		return err
 	}
 	m.original = nil

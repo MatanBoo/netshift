@@ -150,6 +150,8 @@ func checkWANs(in Input) Check {
 	}
 	var bad, weak []string
 	active := in.Status.Active
+	missingStandby := false
+	probeHint := ""
 	for _, iface := range ifaces {
 		label := iface.Name
 		if !iface.LinkUp || !iface.HasIP || !iface.HasGateway {
@@ -158,16 +160,18 @@ func checkWANs(in Input) Check {
 				bad = append(bad, item)
 			} else {
 				weak = append(weak, item)
+				missingStandby = true
 			}
 			continue
 		}
 		state := strings.ToLower(iface.State)
-		if state == "down" || state == "unhealthy" {
+		if state == "down" || state == "degraded" {
 			item := label + " state=" + iface.State
 			if iface.Name == active {
 				bad = append(bad, item)
 			} else {
 				weak = append(weak, item)
+				probeHint = fmt.Sprintf("%s is up with IP and gateway but upstream probes are failing (loss_pct=%.0f)", label, iface.LossPct)
 			}
 		}
 	}
@@ -180,7 +184,11 @@ func checkWANs(in Input) Check {
 	if len(weak) > 0 {
 		c.Status = Warn
 		c.Detail = "standby WAN needs attention: " + strings.Join(weak, ", ")
-		c.Hint = "Bring the backup link up and confirm it has an IPv4 address and gateway."
+		if missingStandby {
+			c.Hint = "Bring the backup link up and confirm it has an IPv4 address and gateway."
+		} else {
+			c.Hint = probeHint
+		}
 		return c
 	}
 	c.Status = Pass

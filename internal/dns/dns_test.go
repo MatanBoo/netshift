@@ -2,6 +2,7 @@ package dns
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +279,46 @@ func TestResolvConfPreservesLocalResolver(t *testing.T) {
 	}
 	if string(got) != string(original) {
 		t.Fatalf("resolv.conf changed: %s", got)
+	}
+}
+
+func TestProbeDNSLoopbackDoesNotBindWANInterface(t *testing.T) {
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:53")
+	if err != nil {
+		t.Skipf("cannot listen on loopback DNS port: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+
+	done := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 512)
+		n, addr, err := conn.ReadFrom(buf)
+		if err != nil {
+			done <- err
+			return
+		}
+		if n < 2 {
+			done <- fmt.Errorf("short DNS query")
+			return
+		}
+		response := make([]byte, 12)
+		copy(response, buf[:2])
+		_, err = conn.WriteTo(response, addr)
+		done <- err
+	}()
+
+	// A non-existent WAN interface makes the old binding fail; loopback must clear it.
+	if !probeDNS("wan0", "127.0.0.1", time.Second) {
+		t.Fatal("loopback DNS probe failed")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("DNS responder did not finish")
 	}
 }
 

@@ -288,7 +288,7 @@ func (d Detector) dhcpcdOwns(snap Snapshot, iface string) bool {
 	if snap.SystemdNetworkd && d.networkdOwns(iface) {
 		return false
 	}
-	return !snap.NetworkManager && !snap.SystemdNetworkd
+	return true
 }
 
 func (d Detector) dhcpcdPIDPaths(iface string) []string {

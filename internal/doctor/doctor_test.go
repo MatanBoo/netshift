@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/MatanBoo/netshift/internal/api"
@@ -207,6 +208,63 @@ func TestWANStandbyWarns(t *testing.T) {
 		if c.ID == "wan" && c.Status != Warn {
 			t.Fatalf("standby down should WARN, got %+v", c)
 		}
+	}
+}
+
+func TestWANStandbyDownWithProbeFailureWarns(t *testing.T) {
+	c := checkWANs(Input{
+		DaemonReachable: true,
+		Status: api.Status{
+			Active: "eth0",
+			Interfaces: []api.InterfaceStatus{
+				{Name: "eth0", LinkUp: true, HasIP: true, HasGateway: true, State: "up"},
+				{Name: "usb0", LinkUp: true, HasIP: true, HasGateway: true, State: "down", LossPct: 100},
+			},
+		},
+	})
+	if c.Status != Warn {
+		t.Fatalf("standby down with link/IP/gateway should WARN, got %+v", c)
+	}
+	if !strings.Contains(c.Hint, "upstream probes are failing") || !strings.Contains(c.Hint, "loss_pct=100") {
+		t.Fatalf("standby probe failure hint should mention probes and loss, got %+v", c)
+	}
+}
+
+func TestWANStandbyDegradedWarns(t *testing.T) {
+	c := checkWANs(Input{
+		DaemonReachable: true,
+		Status: api.Status{
+			Active: "eth0",
+			Interfaces: []api.InterfaceStatus{
+				{Name: "eth0", LinkUp: true, HasIP: true, HasGateway: true, State: "up"},
+				{Name: "usb0", LinkUp: true, HasIP: true, HasGateway: true, State: "degraded", LossPct: 50},
+			},
+		},
+	})
+	if c.Status != Warn {
+		t.Fatalf("standby degraded should WARN, got %+v", c)
+	}
+	if !strings.Contains(c.Hint, "upstream probes are failing") {
+		t.Fatalf("standby degraded hint should mention upstream probes, got %+v", c)
+	}
+}
+
+func TestWANStandbyMissingIPOrGatewayWarns(t *testing.T) {
+	c := checkWANs(Input{
+		DaemonReachable: true,
+		Status: api.Status{
+			Active: "eth0",
+			Interfaces: []api.InterfaceStatus{
+				{Name: "eth0", LinkUp: true, HasIP: true, HasGateway: true, State: "up"},
+				{Name: "usb0", LinkUp: true, HasIP: false, HasGateway: false, State: "up"},
+			},
+		},
+	})
+	if c.Status != Warn {
+		t.Fatalf("standby missing IP/gateway should WARN, got %+v", c)
+	}
+	if c.Hint != "Bring the backup link up and confirm it has an IPv4 address and gateway." {
+		t.Fatalf("standby missing IP/gateway should use link/IP hint, got %+v", c)
 	}
 }
 

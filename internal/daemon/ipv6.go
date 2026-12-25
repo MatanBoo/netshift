@@ -76,14 +76,6 @@ func (d *Daemon) ipv6DriftedLocked() bool {
 
 func (d *Daemon) ipv6StatusLocked() api.IPv6Status {
 	mgr := d.ipv6ManagerLocked()
-	active := ""
-	if d.engine != nil {
-		active = d.engine.Active()
-	}
-	now := d.clock()
-	snaps := d.snapshotsLocked(now)
-	plan := d.buildRoutePlanLocked(active, snaps)
-	_ = mgr.Apply(ipv6RequestFromPlan(d.cfg.IPv6.Mode, active, plan))
 	st := mgr.Status()
 	out := api.IPv6Status{
 		Mode:       st.Mode,
