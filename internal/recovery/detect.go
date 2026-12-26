@@ -300,6 +300,3 @@ func (d Detector) softFlag(path string) bool {
 	}
 	return readTrim(d.ReadFile, path) == "1"
 }
-
-// Inspect implements Host when Detector is used as the inspect half of a live host.
-func (d Detector) InspectLink(iface string) LinkInfo { return d.Inspect(iface) }

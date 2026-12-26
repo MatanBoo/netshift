@@ -7,7 +7,7 @@ _netshift() {
 	cmd="${COMP_WORDS[1]}"
 
 	if [[ ${COMP_CWORD} -eq 1 ]]; then
-		COMPREPLY=( $(compgen -W "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter doctor speedtest integrations history init validate completion version help" -- "${cur}") )
+		COMPREPLY=( $(compgen -W "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate completion version help" -- "${cur}") )
 		return 0
 	fi
 
@@ -26,6 +26,10 @@ _netshift() {
 			;;
 		--allow-metered)
 			COMPREPLY=( $(compgen -W "on off" -- "${cur}") )
+			return 0
+			;;
+		--scope)
+			COMPREPLY=( $(compgen -W "usb all" -- "${cur}") )
 			return 0
 			;;
 		--failover|--failback|--manual|--link-down|--link-up)
@@ -58,6 +62,9 @@ _netshift() {
 			;;
 		dns|conntrack|ipv6|rpfilter|rp-filter|rp_filter)
 			COMPREPLY=( $(compgen -W "status mode auto off flush --json --socket --config" -- "${cur}") )
+			;;
+		recovery)
+			COMPREPLY=( $(compgen -W "status enable disable on off set trigger --after --cooldown --scope --max-attempts --hook --json --socket --config" -- "${cur}") )
 			;;
 		notify)
 			COMPREPLY=( $(compgen -W "list on off test events discord telegram ntfy webhook slack email pushover gotify teams set --json --socket --config --webhook-url --bot-token --chat-id --server-url --topic --token --priority --url --header --host --port --username --password --from --to --api-token --user-key --app-token --clear --failover --failback --manual --link-down --link-up" -- "${cur}") )
