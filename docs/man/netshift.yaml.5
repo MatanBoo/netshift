@@ -1,0 +1,399 @@
+.TH NETSHIFT.YAML 5 "December 2026" "netshift 0.5.0-beta" "File Formats"
+.SH NAME
+netshift.yaml \- netshift configuration file
+.SH SYNOPSIS
+.I /etc/netshift/config.yaml
+.SH DESCRIPTION
+.B netshift
+reads a YAML configuration file at startup.
+Unknown fields are rejected.
+Durations must include units, such as
+.B 30s
+or
+.BR 150ms .
+Runtime Web UI and CLI overrides live in
+.I /var/lib/netshift/state.json
+and overlay this file after it is loaded.
+.PP
+Generate a commented starter file with
+.BR "netshift init" .
+Validate a file with
+.BR "netshift validate" .
+.SH INTERFACES
+.TP
+.B interfaces.primary.name
+Highest-priority WAN when
+.B interfaces.chain
+is omitted.
+Default:
+.BR eth0 .
+Cannot be
+.BR auto .
+.TP
+.B interfaces.backup.name
+Lowest-priority WAN, or
+.B auto
+to detect a USB tether.
+Default:
+.BR usb0 .
+.TP
+.B interfaces.chain
+Optional ordered list of two or more WANs.
+When omitted, primary then backup is used.
+.TP
+.B interfaces.*.gateway
+Optional static IPv4 gateway.
+Empty means auto-detect.
+.TP
+.B interfaces.*.dns
+Optional per-WAN DNS servers advertised in status.
+.SH GLOBAL KEYS
+.TP
+.B auto_dhcp
+Bring backup / USB tethering links up and lease IPv4.
+Default:
+.BR true .
+Skipped when NetworkManager, systemd-networkd, or dhcpcd already manages the
+link.
+.TP
+.B auto_detect_usb
+If backup is missing or down, detect
+.B rndis_host
+/
+.B cdc_*
+USB NICs.
+Default:
+.BR true .
+.TP
+.B eco_standby
+Cellular Saver master switch.
+Default:
+.BR true .
+.TP
+.B cellular_saver.enabled
+Enable Cellular Saver.
+When omitted, follows
+.BR eco_standby .
+.TP
+.B cellular_saver.interfaces
+Standby interfaces Cellular Saver may slow down.
+Empty means the backup WAN.
+.TP
+.B cellular_saver.interval_seconds
+Slow probe cadence in seconds, 5 to 300.
+Default:
+.BR 30 .
+.TP
+.B state_file
+Runtime override path.
+Default:
+.IR /var/lib/netshift/state.json .
+.TP
+.B profile
+Failover preset:
+.BR balanced ,
+.BR gaming ,
+or
+.BR server .
+Default:
+.BR balanced .
+.TP
+.B network_manager
+.BR auto ,
+.BR enabled ,
+or
+.BR disabled .
+Default:
+.BR auto .
+.SH LOAD BALANCE
+.TP
+.B load_balance.mode
+.BR off ,
+.BR auto ,
+or
+.BR on .
+Default:
+.BR off .
+.TP
+.B load_balance.allow_metered
+Allow Cellular Saver, metered, or data-capped links into Auto and On.
+Default:
+.BR false .
+.TP
+.B load_balance.overflow_mbps
+Auto mode throughput trigger on the primary WAN.
+Default:
+.BR 40 .
+.TP
+.B load_balance.overflow_latency_ms
+Auto mode latency-under-load trigger.
+Default:
+.BR 80 .
+.TP
+.B load_balance.cooldown_sec
+Calm window before Auto returns to single-primary.
+Default:
+.BR 30 .
+.TP
+.B load_balance.weights
+Optional per-interface ECMP weights, each at least 1.
+.SH COMPATIBILITY
+.TP
+.B vpn.mode
+.BR auto ,
+.BR protect ,
+or
+.BR off .
+Default:
+.BR auto .
+.TP
+.B conntrack.mode
+.B auto
+deletes NAT conntrack entries pinned to the old WAN IP after failover.
+.B off
+leaves conntrack untouched.
+Default:
+.BR auto .
+.TP
+.B ipv6.mode
+.B auto
+keeps IPv6 default-route metrics aligned with IPv4.
+Default:
+.BR auto .
+.TP
+.B rp_filter.mode
+.B auto
+loosens strict
+.B rp_filter=1
+to
+.B 2
+on managed WANs and never writes
+.BR 0 .
+Default:
+.BR auto .
+.TP
+.B dns.mode
+.B auto
+re-syncs DNS after failover.
+.B off
+leaves the host resolver untouched.
+Default:
+.BR auto .
+.TP
+.B dns.fallback_servers
+Public resolvers used when the active WAN DNS is missing or unreachable.
+Default:
+.BR 1.1.1.1 ,
+.BR 8.8.8.8 ,
+.BR 9.9.9.9 .
+.SH PROBES
+.TP
+.B probes.targets
+Probe IP addresses.
+Hostnames are rejected.
+Default:
+.BR 1.1.1.1 ,
+.BR 8.8.8.8 ,
+.BR 9.9.9.9 .
+.TP
+.B probes.interval
+Time between probe rounds.
+Default:
+.BR 2s .
+.TP
+.B probes.timeout
+Per-round timeout.
+Must be less than or equal to
+.BR probes.interval .
+Default:
+.BR 1s .
+.TP
+.B probes.methods
+.B tcp
+and/or
+.BR icmp .
+Default:
+.BR [tcp,\ icmp] .
+.TP
+.B probes.tcp_ports
+TCP ports tried in order.
+Default:
+.BR [443,\ 53] .
+.TP
+.B probes.window
+Rolling health window.
+Must be at least
+.BR probes.interval .
+Default:
+.BR 30s .
+.TP
+.B probes.standby_probe_interval
+Backup probe cadence while Cellular Saver is on and primary is healthy.
+Default:
+.BR 30s .
+.SH FAILOVER
+.TP
+.B failover.packet_loss_threshold
+Percent loss that marks a WAN unstable.
+Default:
+.BR 20 .
+.TP
+.B failover.latency_threshold
+Average latency that marks a WAN unstable.
+Default:
+.BR 150ms .
+.TP
+.B failover.min_samples
+Rounds required before loss/latency decisions.
+Default:
+.BR 5 .
+.TP
+.B failover.cooldown
+Hold time after any switch.
+Default:
+.BR 30s .
+.TP
+.B failover.recovery_window
+Continuous primary health required before failback.
+Default:
+.BR 60s .
+.SH ROUTING
+.TP
+.B routing.active_metric
+Default-route metric for the active WAN.
+Must be lower than
+.BR routing.standby_metric .
+Default:
+.BR 100 .
+.TP
+.B routing.standby_metric
+Default-route metric for the standby WAN.
+Default:
+.BR 500 .
+.TP
+.B routing.reconcile_every
+How often default-route metrics are re-applied.
+Default:
+.BR 5s .
+.SH API AND WEB
+.TP
+.B api.socket
+CLI / API socket.
+Default:
+.IR /run/netshift/netshift.sock .
+.TP
+.B api.tcp_listen
+Optional loopback
+.I host:port
+for the raw JSON API.
+Empty disables the TCP bind.
+.TP
+.B web.enabled
+Serve the embedded dashboard and PWA.
+Default:
+.BR true .
+.TP
+.B web.listen
+Web UI bind address.
+Source
+.B netshift init
+uses
+.BR 127.0.0.1:8080 .
+Packaged installs use
+.BR 0.0.0.0:8085 .
+.TP
+.B web.password
+Optional password for HTTP Basic, Bearer, or the in-app login.
+.TP
+.B web.token
+Optional separate bearer token.
+If empty, the password is also accepted as a bearer token.
+.TP
+.B web.language
+Default dashboard language:
+.BR en ,
+.BR he ,
+.BR ar ,
+.BR ru ,
+.BR es ,
+.BR pt ,
+.BR fr ,
+.BR de ,
+or
+.BR zh .
+Empty or
+.B auto
+follows the browser language, then English.
+.TP
+.B prometheus.enabled
+Serve Prometheus text at
+.IR /metrics .
+Default:
+.BR true .
+.SH HISTORY, HOOKS, AND LOGGING
+.TP
+.B history.size
+In-memory event history size.
+Default:
+.BR 100 .
+.TP
+.B history.path
+Optional JSONL event log.
+Default:
+.IR /var/lib/netshift/history.jsonl .
+.TP
+.B hooks.enabled
+Enable failover hooks.
+Default:
+.BR true .
+.TP
+.B hooks.timeout
+Hook timeout.
+Default:
+.BR 15s .
+.TP
+.B hooks.on_failover ", " hooks.on_failback ", " hooks.on_degraded
+Optional executables run asynchronously after the matching event.
+.TP
+.B hooks.on_switch
+Legacy executable used when
+.B on_failover
+/
+.B on_failback
+are empty.
+.TP
+.B hooks.on_switch_timeout
+Legacy hook timeout.
+Default:
+.BR 10s .
+.TP
+.B log.level
+.BR debug ,
+.BR info ,
+.BR warn ,
+or
+.BR error .
+Default:
+.BR info .
+.SH NOTIFICATIONS
+.TP
+.B notifications.enabled
+Master switch.
+Default:
+.BR false .
+.TP
+.B notifications.events.failover ", " failback ", " manual ", " link_down ", " link_up
+Per-event toggles.
+Default:
+.BR true .
+.TP
+.B notifications.discord ", " telegram ", " ntfy ", " webhook ", " slack ", " email ", " pushover ", " gotify ", " teams
+Per-channel enable flags and credentials.
+See the packaged
+.I /etc/netshift/config.yaml
+comments for channel-specific keys.
+.SH SEE ALSO
+.BR netshift (1),
+.BR netshiftd (8)
+.SH AUTHOR
+Matan Agai / MatanBoo

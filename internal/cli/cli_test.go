@@ -2,6 +2,7 @@ package cli
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,6 +67,35 @@ func TestCLIParsers(t *testing.T) {
 	dur, err := parseFlexibleDuration("15s")
 	if err != nil || dur != 15*time.Second {
 		t.Fatalf("duration=%s err=%v", dur, err)
+	}
+}
+
+func TestCompletionScriptsCoverCurrentCLI(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		script, ok := completionScript(shell)
+		if !ok {
+			t.Fatalf("missing %s completion", shell)
+		}
+		needles := []string{"daemon", "status", "switch", "doctor", "rpfilter", "completion"}
+		if shell == "fish" {
+			needles = append(needles, "-l config", "-l json")
+		} else {
+			needles = append(needles, "--config", "--json")
+		}
+		for _, needle := range needles {
+			if !strings.Contains(script, needle) {
+				t.Fatalf("%s completion missing %q", shell, needle)
+			}
+		}
+	}
+	if _, ok := completionScript("powershell"); ok {
+		t.Fatal("unexpected completion for unknown shell")
+	}
+	if code := Run([]string{"completion"}); code != 2 {
+		t.Fatalf("completion without shell exit=%d", code)
+	}
+	if code := Run([]string{"completion", "bash"}); code != 0 {
+		t.Fatalf("completion bash exit=%d", code)
 	}
 }
 

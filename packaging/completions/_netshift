@@ -1,0 +1,123 @@
+#compdef netshift
+# zsh completion for netshift
+
+_netshift() {
+	local -a commands
+	commands=(
+		'daemon:run the monitoring and failover service'
+		'status:show active interface, mode, and per-WAN health'
+		'switch:force traffic onto one WAN and enter manual mode'
+		'auto:return to automatic failover'
+		'auto-dhcp:show or toggle built-in backup DHCP'
+		'cellular-saver:show or update Cellular Saver'
+		'usage:show or reset per-interface usage counters'
+		'data-cap:show or update the cellular data cap'
+		'test-failover:run the timed backup self-test'
+		'thresholds:show or update live failover thresholds'
+		'profile:show or apply a failover profile'
+		'nm:show or change network-manager coexistence'
+		'network-manager:alias for nm'
+		'netmgr:alias for nm'
+		'balance:show or update local load balancing'
+		'vpn:show or change VPN coexistence'
+		'metrics:show historical latency and packet-loss buckets'
+		'notify:list, mute, configure, or test notifications'
+		'web-auth:show, set, or recover Web UI password protection'
+		'web:Web UI language commands'
+		'web-lang:show, list, or set the default Web UI language'
+		'interfaces:list WANs or persist a new priority order'
+		'hooks:show, edit, or dry-run failover hooks'
+		'dns:show, set, or flush DNS failover compatibility'
+		'conntrack:show, set, or flush targeted NAT conntrack cleanup'
+		'ipv6:show or set IPv6 dual-WAN failover'
+		'rpfilter:show or set automatic reverse-path filtering'
+		'doctor:run read-only diagnostics'
+		'speedtest:run or show a per-interface speedtest'
+		'integrations:print Prometheus and Home Assistant endpoints'
+		'history:show recent failover events'
+		'init:write a commented starter config'
+		'validate:strictly validate a config file'
+		'completion:print a shell completion script'
+		'version:print version and build info'
+		'help:show command usage'
+	)
+
+	_arguments -C \
+		'1:command:->command' \
+		'*::arg:->args'
+
+	case $state in
+		command)
+			_describe -t commands 'netshift command' commands
+			;;
+		args)
+			case $words[1] in
+				switch)
+					_arguments '1:target:(primary backup)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				auto-dhcp|cellular-saver|data-cap|hooks)
+					_arguments '1:mode:(on off reset)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files' '--interval[standby probe interval]:interval:' '--interfaces[comma-separated interfaces]:interfaces:' '--limit[data cap]:limit:' '--action[cap action]:action:(alert pause)' '--override' '--on-failover[command]:command:' '--on-failback[command]:command:' '--on-degraded[command]:command:' '--test[hook event]:event:(failover failback degraded)' '--timeout[hook timeout]:timeout:'
+					;;
+				usage)
+					_arguments '1:action:(reset)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				profile)
+					_arguments '1:action:(set status balanced gaming server)' '2:profile:(balanced gaming server)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				nm|network-manager|netmgr)
+					_arguments '1:action:(status mode auto enabled disabled)' '2:mode:(auto enabled disabled)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				balance)
+					_arguments '1:action:(status set off auto on)' '2:mode:(off auto on)' '--allow-metered[allow metered links]:mode:(on off)' '--weight[interface weight]:weight:' '--weights[comma-separated weights]:weights:' '--overflow-mbps[overflow throughput]:mbps:' '--overflow-latency-ms[overflow latency]:ms:' '--cooldown[cooldown seconds]:seconds:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				vpn)
+					_arguments '1:action:(status mode auto protect off)' '2:mode:(auto protect off)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				dns|conntrack)
+					_arguments '1:action:(status mode auto off flush)' '2:mode:(auto off)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				ipv6|rpfilter|rp-filter|rp_filter)
+					_arguments '1:action:(status mode auto off)' '2:mode:(auto off)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				notify)
+					_arguments '1:target:(list on off test events discord telegram ntfy webhook slack email pushover gotify teams)' '2:action:(on off set test)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files' '--webhook-url[webhook URL]:url:' '--bot-token[Telegram bot token]:token:' '--chat-id[Telegram chat ID]:id:' '--server-url[server URL]:url:' '--topic[ntfy topic]:topic:' '--token[access token]:token:' '--priority[priority]:priority:' '--url[webhook URL]:url:' '--header[webhook header]:header:' '--host[SMTP host]:host:' '--port[SMTP port]:port:' '--username[SMTP username]:user:' '--password[SMTP password]:password:' '--from[SMTP from]:addr:' '--to[SMTP recipients]:addr:' '--api-token[Pushover API token]:token:' '--user-key[Pushover user key]:key:' '--app-token[Gotify application token]:token:' '--clear' '--failover[failover events]:mode:(on off)' '--failback[failback events]:mode:(on off)' '--manual[manual-switch events]:mode:(on off)' '--link-down[link-down events]:mode:(on off)' '--link-up[link-up events]:mode:(on off)'
+					;;
+				web-auth)
+					_arguments '1:action:(status set disable)' '--password-stdin' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				web|web-lang)
+					_arguments '1:action:(lang language list auto status en he ar ru es pt fr de zh)' '2:language:(list auto en he ar ru es pt fr de zh)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				interfaces)
+					_arguments '1:action:(reorder)' '2:interfaces:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				metrics)
+					_arguments '--range[history range]:range:(24h 7d)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				history)
+					_arguments '--limit[maximum events]:count:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				thresholds)
+					_arguments '--latency[latency threshold]:latency:' '--loss[packet loss percent]:percent:' '--interval[probe interval]:interval:' '--cooldown[failover cooldown]:cooldown:' '--recovery[recovery window]:window:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				test-failover)
+					_arguments '--duration[test duration]:duration:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				init)
+					_arguments '--output[output path]:file:_files'
+					;;
+				validate|daemon)
+					_arguments '--config[config file]:file:_files'
+					;;
+				completion)
+					_arguments '1:shell:(bash zsh fish)'
+					;;
+				*)
+					_arguments '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+			esac
+			;;
+	esac
+}
+
+_netshift "$@"

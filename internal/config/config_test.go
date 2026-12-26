@@ -346,6 +346,9 @@ func TestUpdateAutoDHCPAtomic(t *testing.T) {
 }
 
 func TestUpdateAutoDHCPReadOnly(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write a mode 0444 file")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(path, []byte("auto_dhcp: true\n"), 0o444); err != nil {

@@ -1,0 +1,40 @@
+Source: netshift
+Section: net
+Priority: optional
+Maintainer: Matan Agai / MatanBoo <agaimatan@pm.me>
+Build-Depends: debhelper-compat (= 13),
+               dh-sequence-golang,
+               golang-any,
+               golang-github-vishvananda-netlink-dev,
+               golang-github-vishvananda-netns-dev,
+               golang-golang-x-crypto-dev,
+               golang-golang-x-net-dev,
+               golang-golang-x-sys-dev,
+               golang-gopkg-yaml.v3-dev
+Standards-Version: 4.7.2
+Homepage: https://github.com/MatanBoo/netshift
+Vcs-Browser: https://github.com/MatanBoo/netshift
+Vcs-Git: https://github.com/MatanBoo/netshift.git
+Rules-Requires-Root: no
+XS-Go-Import-Path: github.com/MatanBoo/netshift
+
+Package: netshift
+Architecture: any
+Built-Using: ${misc:Built-Using}
+Depends: adduser,
+         systemd,
+         ${misc:Depends},
+         ${shlibs:Depends}
+Recommends: iproute2,
+            conntrack,
+            acl
+Suggests: network-manager,
+          bash-completion
+Description: Linux multi-WAN failover daemon, CLI, and embedded Web UI
+ netshift keeps two or more WAN uplinks online at the same time, probes each
+ one independently, and moves the default route along an ordered priority
+ chain when the active WAN disconnects or stays unstable.
+ .
+ It is a good fit for a home server or small office that pairs Ethernet or
+ Wi-Fi with Android or iPhone USB tethering. One binary serves the daemon,
+ the SSH-friendly CLI, and the dashboard.

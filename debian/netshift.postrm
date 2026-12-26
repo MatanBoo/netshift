@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+	if command -v setfacl >/dev/null 2>&1 && [ -e /etc/resolv.conf ]; then
+		setfacl -x u:netshift /etc/resolv.conf >/dev/null 2>&1 || true
+	fi
+fi
+
+if [ "$1" = "purge" ]; then
+	rm -rf /etc/netshift /var/lib/netshift
+fi
+
+#DEBHELPER#
+
+exit 0

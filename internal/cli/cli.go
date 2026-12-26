@@ -87,6 +87,8 @@ func Run(args []string) int {
 		return cmdInit(args[1:])
 	case "validate":
 		return cmdValidate(args[1:])
+	case "completion":
+		return cmdCompletion(args[1:])
 	case "version":
 		fmt.Println(version.String())
 		return 0
@@ -140,6 +142,7 @@ Usage:
   netshift history [--limit N] [--json] [--socket path] [--config path]
   netshift init [--output path]
   netshift validate [--config path]
+  netshift completion <bash|zsh|fish>
   netshift version
 `)
 }

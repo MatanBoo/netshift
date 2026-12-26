@@ -1,0 +1,4 @@
+# The default config may store the Web UI password and notification secrets.
+netshift: non-standard-file-perm 0600 != 0644 [etc/netshift/config.yaml]
+# First upload to the Debian archive; no WNPP bug number is assigned yet.
+netshift: initial-upload-closes-no-bugs

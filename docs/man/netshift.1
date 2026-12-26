@@ -1,0 +1,188 @@
+.TH NETSHIFT 1 "December 2026" "netshift 0.5.0-beta" "User Commands"
+.SH NAME
+netshift \- Linux multi-WAN failover daemon and CLI
+.SH SYNOPSIS
+.B netshift
+.I command
+.RI [ options ]
+.SH DESCRIPTION
+.B netshift
+keeps two or more WAN uplinks online, probes each one independently, and moves
+the default route along an ordered priority chain when the active WAN
+disconnects or stays unstable.
+The same binary provides the daemon, the SSH-friendly CLI, and an embedded
+Web UI.
+.PP
+Client commands talk to the daemon over
+.I /run/netshift/netshift.sock
+by default.
+Override the socket with
+.B \-\-socket
+or point
+.B \-\-config
+at a file that sets
+.BR api.socket .
+After a packaged install, run client commands with
+.B sudo
+or add the user to the
+.B netshift
+group.
+.SH COMMANDS
+.TP
+.B daemon " [" \-\-config " path]"
+Run the monitoring and failover service.
+See
+.BR netshiftd (8).
+.TP
+.B status " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Print the active interface, mode, per-WAN health, uptime, and last switch.
+.TP
+.B switch " <primary|backup|interface> [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Force traffic onto one WAN and enter manual mode.
+Health changes do not move traffic until
+.BR "netshift auto" .
+.TP
+.B auto " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Return to automatic failover.
+.TP
+.B auto-dhcp " [on|off] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show or toggle built-in backup DHCP and USB bring-up.
+.TP
+.B cellular-saver " [on|off] [" \-\-interval " 30s] [" \-\-interfaces " usb0,usb1] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show or update Cellular Saver.
+While the active WAN is healthy, selected standby links are probed more slowly.
+.TP
+.B usage " [reset] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show per-interface RX/TX/total usage, or reset the counters.
+.TP
+.B data-cap " [on|off] [" \-\-limit " 5GB|500MB] [" \-\-action " alert|pause] [" \-\-interfaces " usb0] [" \-\-override "] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show or update the cellular data cap.
+.B \-\-override
+allows automatic failover after the cap is reached.
+.TP
+.B test-failover " [" \-\-duration " 15s] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Switch to backup for 1s to 60s and wait for primary to return.
+.TP
+.B thresholds " [" \-\-latency " 150ms] [" \-\-loss " 20] [" \-\-interval " 2s] [" \-\-cooldown " 30s] [" \-\-recovery " 60s] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show or update live failover and probe thresholds.
+.TP
+.B profile " [set <balanced|gaming|server>] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show the current profile and presets, or apply one live.
+.TP
+.B nm " [status|mode <auto|enabled|disabled>] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show detected network managers or change coexistence mode.
+.BR netmgr " and " network-manager
+are aliases.
+.TP
+.B balance " [status|set <off|auto|on>|off|auto|on] [" \-\-allow\-metered " on|off] [" \-\-weight " iface=N] [" \-\-overflow\-mbps " N] [" \-\-overflow\-latency\-ms " N] [" \-\-cooldown " N] [" \-\-json "]"
+Show or update local load balancing.
+.TP
+.B vpn " [status|mode <auto|protect|off>] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show detected VPN tunnels or change VPN coexistence mode.
+.TP
+.B metrics " [" \-\-range " 24h|7d] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Print historical latency and packet-loss buckets.
+.TP
+.B notify " [list|on|off|test [channel]] [" \-\-json "]"
+List channels, master mute, or send a test alert.
+.B "netshift notify <channel> [on|off|set|test]"
+enables, configures, or tests Discord, Telegram, ntfy, webhook, Slack, email,
+Pushover, Gotify, or Teams.
+.B "netshift notify events"
+toggles failover, failback, manual, link-down, and link-up events.
+Secrets are never printed.
+.TP
+.B web-auth " [status|set|disable] [" \-\-password\-stdin "] [" \-\-socket " path] [" \-\-config " path]"
+Show, set, or recover Web UI password protection.
+.B set
+prompts without echoing the password unless
+.B \-\-password\-stdin
+is used.
+.TP
+.B web lang " [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [" \-\-json "]"
+Show, list, or set the default Web UI language.
+.B web-lang
+is an alias.
+.TP
+.B interfaces " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+List every WAN with priority, role, state, metric, latency, and loss.
+.TP
+.B interfaces reorder " <iface1,iface2,...>"
+Persist a new priority order.
+.TP
+.B hooks " [on|off] [" \-\-on\-failover " cmd] [" \-\-on\-failback " cmd] [" \-\-on\-degraded " cmd] [" \-\-test " event] [" \-\-timeout " 15s] [" \-\-json "]"
+Show, edit, or dry-run failover hooks.
+.TP
+.B dns " [status|mode <auto|off>|flush] [" \-\-json "]"
+Show, set, or flush Linux DNS failover compatibility.
+.TP
+.B conntrack " [status|mode <auto|off>|flush] [" \-\-json "]"
+Show, set, or flush targeted NAT conntrack cleanup.
+.TP
+.B ipv6 " [status|mode <auto|off>] [" \-\-json "]"
+Show or set IPv6 dual-WAN default-route failover.
+.TP
+.B rpfilter " [status|mode <auto|off>] [" \-\-json "]"
+Show or set automatic Linux reverse-path filtering.
+.BR rp-filter " and " rp_filter
+are aliases.
+.TP
+.B doctor " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Run read-only daemon, WAN, rp_filter, firewall, VPN, DNS, network-manager,
+conntrack, and IPv6 checks.
+The exit code is 0 unless a check is FAIL.
+.TP
+.B speedtest " [iface] [" \-\-json "]"
+Run or show a per-interface speedtest.
+.TP
+.B integrations " [" \-\-json "]"
+Print Prometheus and Home Assistant endpoints plus sample YAML.
+.TP
+.B history " [" \-\-limit " N] [" \-\-json "]"
+Show recent failover and failback events.
+.TP
+.B init " [" \-\-output " path]"
+Write a commented starter config.
+The default is stdout.
+An existing file is never overwritten.
+.TP
+.B validate " [" \-\-config " path]"
+Strictly validate a config file.
+.TP
+.B completion " <bash|zsh|fish>"
+Print a shell completion script for the named shell.
+.TP
+.B version
+Print version and build information.
+.TP
+.B help
+Show command usage.
+.SH OPTIONS
+.TP
+.B \-\-json
+Print machine-readable JSON instead of the default text summary.
+.TP
+.B \-\-socket " path"
+Daemon Unix socket.
+.TP
+.B \-\-config " path"
+Config file used to discover the socket, or the daemon/validate config path.
+Default:
+.IR /etc/netshift/config.yaml .
+.SH FILES
+.TP
+.I /etc/netshift/config.yaml
+Default configuration file.
+See
+.BR netshift.yaml (5).
+.TP
+.I /run/netshift/netshift.sock
+Default CLI and API socket.
+.TP
+.I /var/lib/netshift/state.json
+Runtime overrides written by the Web UI and CLI.
+.SH SEE ALSO
+.BR netshiftd (8),
+.BR netshift.yaml (5)
+.SH AUTHOR
+Matan Agai / MatanBoo

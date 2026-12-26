@@ -1,0 +1,121 @@
+.TH NETSHIFTD 8 "December 2026" "netshift 0.5.0-beta" "System Administration"
+.SH NAME
+netshiftd \- netshift multi-WAN failover daemon
+.SH SYNOPSIS
+.B netshift daemon
+.RB [ \-\-config
+.IR path ]
+.br
+.B netshiftd
+.RB [ \-\-config
+.IR path ]
+.SH DESCRIPTION
+The netshift daemon probes each configured WAN, tracks packet loss and latency,
+and rewrites default-route metrics so traffic stays on the highest-priority
+healthy uplink.
+The primary WAN is never taken down.
+When
+.B auto_dhcp
+is true, the daemon may bring a USB tethering or backup link up and request an
+IPv4 lease with the built-in DHCPv4 client.
+.PP
+The packaged systemd unit runs the daemon as the unprivileged
+.B netshift
+user with
+.BR CAP_NET_ADMIN ,
+.BR CAP_NET_RAW ,
+and
+.BR CAP_NET_BIND_SERVICE .
+.SH OPTIONS
+.TP
+.B \-\-config " path"
+Configuration file.
+Default:
+.IR /etc/netshift/config.yaml .
+See
+.BR netshift.yaml (5).
+.SH SYSTEMD
+The Debian package installs
+.IR /lib/systemd/system/netshift.service
+or
+.IR /usr/lib/systemd/system/netshift.service .
+Enable and inspect it with:
+.PP
+.nf
+systemctl enable --now netshift.service
+systemctl status netshift.service
+journalctl -u netshift -f
+.fi
+.PP
+The unit uses
+.BR RuntimeDirectory=netshift ,
+.BR StateDirectory=netshift ,
+and
+.BR ConfigurationDirectory=netshift .
+.B ProtectKernelTunables
+is false so automatic
+.B rp_filter
+mode can loosen strict filtering from 1 to 2.
+.SH SIGNALS
+.TP
+.B SIGTERM ", " SIGINT
+Stop probing, restore original default-route metrics when possible, and exit.
+systemd sends
+.B SIGTERM
+on
+.BR "systemctl stop netshift" .
+.SH OPERATION
+Each WAN is probed on its own sockets so checks cannot leak onto another
+uplink.
+Failover triggers on link, address, or gateway loss, or on sustained packet
+loss and latency.
+After a switch,
+.B failover.cooldown
+holds the new path.
+Failback waits until a higher-priority WAN stays healthy for
+.BR failover.recovery_window .
+.PP
+.B netshift switch
+enters manual mode.
+.B netshift auto
+returns to automatic failover.
+Runtime Web UI and CLI changes persist in
+.IR /var/lib/netshift/state.json
+and overlay
+.I config.yaml
+on the next start.
+.SH FILES
+.TP
+.I /etc/netshift/config.yaml
+Daemon configuration.
+.TP
+.I /var/lib/netshift/state.json
+Persistent runtime overrides.
+.TP
+.I /var/lib/netshift/history.jsonl
+Optional JSONL failover history.
+.TP
+.I /var/lib/netshift/metrics.json
+Compact 24h / 7d latency and packet-loss buckets.
+.TP
+.I /run/netshift/netshift.sock
+Local JSON API socket used by the CLI.
+.TP
+.I /usr/lib/sysctl.d/90-netshift.conf
+Packaged loose reverse-path filtering drop-in.
+.TP
+.I /etc/resolv.conf
+May be updated when
+.B dns.mode
+is
+.BR auto .
+The daemon needs write access, typically through an ACL for the
+.B netshift
+user.
+.SH SEE ALSO
+.BR netshift (1),
+.BR netshift.yaml (5),
+.BR systemd.service (5),
+.BR sysctl.d (5)
+.SH AUTHOR
+Matan Agai / MatanBoo

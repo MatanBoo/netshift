@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+
+export DH_GOLANG_INSTALL_EXTRA := internal/web/static
+export DH_GOLANG_EXCLUDES := internal/web/preview
+export CGO_ENABLED := 0
+
+%:
+	dh $@ --builddirectory=_build --buildsystem=golang --with installsysusers
+
+override_dh_auto_install:
+	dh_auto_install -- --no-source
+	install -d debian/netshift/usr/share/bash-completion/completions
+	install -d debian/netshift/usr/share/zsh/vendor-completions
+	install -d debian/netshift/usr/share/fish/vendor_completions.d
+	debian/netshift/usr/bin/netshift completion bash > debian/netshift/usr/share/bash-completion/completions/netshift
+	debian/netshift/usr/bin/netshift completion zsh > debian/netshift/usr/share/zsh/vendor-completions/_netshift
+	debian/netshift/usr/bin/netshift completion fish > debian/netshift/usr/share/fish/vendor_completions.d/netshift.fish
+	chmod 0644 debian/netshift/usr/share/bash-completion/completions/netshift \
+		debian/netshift/usr/share/zsh/vendor-completions/_netshift \
+		debian/netshift/usr/share/fish/vendor_completions.d/netshift.fish
+
+override_dh_fixperms:
+	dh_fixperms
+	if [ -f debian/netshift/etc/netshift/config.yaml ]; then \
+		chmod 0600 debian/netshift/etc/netshift/config.yaml; \
+	fi
+
+override_dh_installsystemd:
+	dh_installsystemd --name=netshift
