@@ -31,6 +31,7 @@ _netshift() {
 		'conntrack:show, set, or flush targeted NAT conntrack cleanup'
 		'ipv6:show or set IPv6 dual-WAN failover'
 		'rpfilter:show or set automatic reverse-path filtering'
+		'recovery:show, toggle, tune, or run USB / modem auto-recovery'
 		'doctor:run read-only diagnostics'
 		'speedtest:run or show a per-interface speedtest'
 		'integrations:print Prometheus and Home Assistant endpoints'
@@ -78,6 +79,9 @@ _netshift() {
 					;;
 				ipv6|rpfilter|rp-filter|rp_filter)
 					_arguments '1:action:(status mode auto off)' '2:mode:(auto off)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				recovery)
+					_arguments '1:action:(status enable disable on off set trigger)' '2:interface:' '--after[stall threshold]:duration:' '--cooldown[recovery cooldown]:duration:' '--scope[recovery scope]:scope:(usb all)' '--max-attempts[max consecutive attempts]:count:' '--hook[recovery hook command]:command:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
 					;;
 				notify)
 					_arguments '1:target:(list on off test events discord telegram ntfy webhook slack email pushover gotify teams)' '2:action:(on off set test)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files' '--webhook-url[webhook URL]:url:' '--bot-token[Telegram bot token]:token:' '--chat-id[Telegram chat ID]:id:' '--server-url[server URL]:url:' '--topic[ntfy topic]:topic:' '--token[access token]:token:' '--priority[priority]:priority:' '--url[webhook URL]:url:' '--header[webhook header]:header:' '--host[SMTP host]:host:' '--port[SMTP port]:port:' '--username[SMTP username]:user:' '--password[SMTP password]:password:' '--from[SMTP from]:addr:' '--to[SMTP recipients]:addr:' '--api-token[Pushover API token]:token:' '--user-key[Pushover user key]:key:' '--app-token[Gotify application token]:token:' '--clear' '--failover[failover events]:mode:(on off)' '--failback[failback events]:mode:(on off)' '--manual[manual-switch events]:mode:(on off)' '--link-down[link-down events]:mode:(on off)' '--link-up[link-up events]:mode:(on off)'

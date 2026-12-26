@@ -127,6 +127,46 @@ Show or set automatic Linux reverse-path filtering.
 .BR rp-filter " and " rp_filter
 are aliases.
 .TP
+.B recovery " [status|enable|disable|set|trigger <iface>] [" \-\-after " 30s] [" \-\-cooldown " 120s] [" \-\-scope " usb|all] [" \-\-max\-attempts " N] [" \-\-hook " cmd] [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
+Show, toggle, tune, or manually run USB / cellular modem auto-recovery.
+With no action, or with
+.BR status ,
+print the live policy, per-interface state, and recent events.
+.B enable
+and
+.B disable
+turn the policy on or off.
+.B on
+and
+.B off
+are aliases.
+.B set
+updates one or more of
+.BR \-\-after ,
+.BR \-\-cooldown ,
+.BR \-\-scope ,
+.BR \-\-max\-attempts ,
+and
+.BR \-\-hook ,
+and requires at least one of those flags.
+.B trigger
+runs one recovery attempt on the named interface.
+.B \-\-after
+is the stall threshold before a recovery attempt.
+.B \-\-cooldown
+is the wait between consecutive attempts.
+.B \-\-scope
+is
+.B usb
+or
+.BR all .
+.B \-\-max\-attempts
+is the consecutive attempt limit.
+.B \-\-hook
+sets the optional recovery hook command.
+.B \-\-json
+prints the recovery status as JSON.
+.TP
 .B doctor " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
 Run read-only daemon, WAN, rp_filter, firewall, VPN, DNS, network-manager,
 conntrack, and IPv6 checks.

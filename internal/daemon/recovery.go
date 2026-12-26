@@ -91,7 +91,6 @@ func (d *Daemon) recoveryObservationsLocked(now time.Time, eng *recovery.Engine)
 		out = append(out, recovery.Observation{
 			Name:          snap.Name,
 			Healthy:       !unhealthy,
-			LossPct:       snap.LossPct,
 			Active:        snap.Name == active,
 			ActiveHealthy: snap.Name == active && activeHealthy,
 			ManualMode:    mode == failover.ModeManual,

@@ -121,6 +121,30 @@ func TestSkipAdminDownUnpluggedRFKillAndManualMode(t *testing.T) {
 			want: ReasonNMDisconnected,
 		},
 		{
+			name: "nm-unmanaged",
+			ob: Observation{
+				Name: "usb0",
+				Link: LinkInfo{Exists: true, AdminUp: true, USB: true, USBAttached: true, Carrier: true, OperUp: true, Tethered: true, NMState: "unmanaged"},
+			},
+			want: "",
+		},
+		{
+			name: "tethered-no-carrier-down",
+			ob: Observation{
+				Name: "usb0",
+				Link: LinkInfo{Exists: true, AdminUp: true, USB: true, USBAttached: true, Carrier: false, OperUp: false, Tethered: true},
+			},
+			want: ReasonNoCarrier,
+		},
+		{
+			name: "tethered-no-carrier-unknown",
+			ob: Observation{
+				Name: "usb0",
+				Link: LinkInfo{Exists: true, AdminUp: true, USB: true, USBAttached: true, Carrier: false, OperUp: true, Tethered: true},
+			},
+			want: "",
+		},
+		{
 			name: "manual-mode",
 			ob: Observation{
 				Name:       "usb0",
@@ -161,6 +185,12 @@ func TestSkipAdminDownUnpluggedRFKillAndManualMode(t *testing.T) {
 				return
 			}
 			ev := eng.Recover(now, tc.ob, true)
+			if tc.want == "" {
+				if ev.Result != "ok" {
+					t.Fatalf("recover=%+v want recovery to proceed", ev)
+				}
+				return
+			}
 			if ev.Result != "skipped" || ev.Reason != tc.want {
 				t.Fatalf("recover=%+v want skip %s", ev, tc.want)
 			}
@@ -179,7 +209,7 @@ func TestStallThresholdCooldownBackoffAndResetOnHealthy(t *testing.T) {
 	eng.SetSettings(settings)
 
 	now := time.Unix(1_700_000_000, 0)
-	ob := Observation{Name: "usb0", LossPct: 100, Link: usbUp()}
+	ob := Observation{Name: "usb0", Link: usbUp()}
 
 	if due := eng.Tick(now, []Observation{ob}); len(due) != 0 {
 		t.Fatalf("should wait for stall threshold, due=%v", due)

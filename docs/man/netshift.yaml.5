@@ -171,6 +171,71 @@ on managed WANs and never writes
 .BR 0 .
 Default:
 .BR auto .
+.SH USB AND MODEM RECOVERY
+.TP
+.B recovery.enabled
+Enable automatic USB / cellular modem recovery.
+Omitted means on.
+Default:
+.BR true .
+.TP
+.B recovery.after
+Stall duration before a recovery attempt.
+Must be greater than 0.
+Default:
+.BR 30s .
+.TP
+.B recovery.cooldown
+Wait between consecutive recovery attempts.
+Must be greater than 0.
+Default:
+.BR 120s .
+.TP
+.B recovery.max_attempts
+Maximum consecutive recovery attempts per interface, 1 to 50.
+Default:
+.BR 5 .
+.TP
+.B recovery.scope
+.B usb
+limits recovery to USB and tethered links.
+.B all
+includes every managed WAN.
+Default:
+.BR usb .
+.TP
+.B recovery.interfaces
+Optional allow-list of interface names.
+When set, only these interfaces are eligible.
+.TP
+.B recovery.hook_command
+Optional command run as a later recovery step.
+Empty disables the hook.
+The command receives
+.BR NETSHIFT_IFACE ,
+.BR NETSHIFT_ATTEMPT ,
+and
+.B NETSHIFT_REASON
+in the environment.
+.TP
+.B recovery.hook_timeout
+Timeout for
+.BR recovery.hook_command .
+Must be greater than 0.
+Default:
+.BR 15s .
+.TP
+.B recovery.backoff_cap
+Upper bound for exponential cooldown backoff.
+Must be greater than 0.
+Default:
+.BR 15m .
+.TP
+.B recovery.intent_window
+Window after a recovery during which an administrative down is treated as an intentional disconnect.
+Must be greater than 0.
+Default:
+.BR 60s .
 .TP
 .B dns.mode
 .B auto

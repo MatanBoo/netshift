@@ -96,8 +96,7 @@ func (h *LiveHost) RenewDHCP(iface string) error {
 		if _, err := h.lookPath(bin); err != nil {
 			return false
 		}
-		_ = h.run(ctx, bin, args...)
-		return true
+		return h.run(ctx, bin, args...) == nil
 	}
 
 	switch manager {
