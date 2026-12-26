@@ -144,7 +144,6 @@ type LinkInfo struct {
 type Observation struct {
 	Name          string
 	Healthy       bool
-	LossPct       float64
 	Active        bool
 	ActiveHealthy bool
 	ManualMode    bool
@@ -239,24 +238,6 @@ func New(host Host) *Engine {
 		now:      time.Now,
 		pause:    DefaultBouncePause,
 	}
-}
-
-// SetHost replaces the recovery host. Used by tests.
-func (e *Engine) SetHost(host Host) {
-	e.mu.Lock()
-	e.host = host
-	e.mu.Unlock()
-}
-
-// SetNow overrides the clock. Used by tests.
-func (e *Engine) SetNow(now func() time.Time) {
-	e.mu.Lock()
-	if now == nil {
-		e.now = time.Now
-	} else {
-		e.now = now
-	}
-	e.mu.Unlock()
 }
 
 // SetBouncePause overrides the down/up pause. Used by tests.
@@ -422,10 +403,8 @@ func (e *Engine) skipReasonLocked(settings Settings, ob Observation, st *ifaceSt
 	switch strings.ToLower(strings.TrimSpace(link.NMState)) {
 	case "disconnected":
 		return ReasonNMDisconnected
-	case "unmanaged":
-		return ReasonNMUnmanaged
 	}
-	if !link.Carrier && !link.OperUp && !link.Tethered {
+	if !link.Carrier && !link.OperUp {
 		return ReasonNoCarrier
 	}
 	if ob.ManualMode {
