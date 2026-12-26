@@ -101,7 +101,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates git \
-            debhelper dh-sequence-golang golang-go lintian devscripts fakeroot \
+            debhelper dh-sequence-golang golang-go golang-any lintian devscripts fakeroot \
             dpkg-dev build-essential \
             golang-github-vishvananda-netlink-dev \
             golang-github-vishvananda-netns-dev \

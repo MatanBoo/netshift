@@ -12,7 +12,7 @@ On Debian 13 or newer:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y debhelper dh-sequence-golang golang-go lintian devscripts \
+sudo apt-get install -y debhelper dh-sequence-golang golang-go golang-any lintian devscripts \
   golang-github-vishvananda-netlink-dev \
   golang-github-vishvananda-netns-dev \
   golang-golang-x-crypto-dev \
