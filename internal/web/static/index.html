@@ -227,6 +227,44 @@
               </div>
               <p class="muted" id="ipv6-meta"></p>
             </section>
+            <section class="vpn-card" id="recovery-card">
+              <div class="saver-row">
+                <div>
+                  <strong data-i18n="autoRecovery">Auto-Recovery</strong>
+                  <p class="muted" data-i18n="autoRecoveryHelp">Recover a stalled USB tether or cellular modem that is still administratively up. Intentional disconnects, unplugged devices, and rfkill blocks are left alone.</p>
+                </div>
+                <label class="switch">
+                  <input id="recovery-enabled" type="checkbox" role="switch" aria-label="Auto-Recovery" data-i18n-aria="autoRecoveryAria">
+                  <span class="switch-ui" aria-hidden="true"></span>
+                </label>
+              </div>
+              <div class="adv-grid">
+                <label class="saver-field"><span data-i18n="recoveryAfter">Stall threshold</span>
+                  <input id="recovery-after" type="text" value="30s">
+                </label>
+                <label class="saver-field"><span data-i18n="recoveryCooldown">Cooldown</span>
+                  <input id="recovery-cooldown" type="text" value="120s">
+                </label>
+                <label class="saver-field"><span data-i18n="recoveryScope">Target scope</span>
+                  <select id="recovery-scope">
+                    <option value="usb" data-i18n="recoveryScopeUSB">USB / modem</option>
+                    <option value="all" data-i18n="recoveryScopeAll">All unhealthy WANs</option>
+                  </select>
+                </label>
+                <label class="saver-field"><span data-i18n="recoveryMaxAttempts">Max attempts</span>
+                  <input id="recovery-max" type="number" min="1" max="50" step="1" value="5">
+                </label>
+                <label class="saver-field"><span data-i18n="recoveryHook">Optional hook command</span>
+                  <input id="recovery-hook" type="text" value="" placeholder="adb shell svc data disable">
+                </label>
+              </div>
+              <div class="channel-actions">
+                <button class="btn btn-primary" id="recovery-apply" type="button" data-i18n="apply">Apply</button>
+              </div>
+              <p class="muted" id="recovery-meta"></p>
+              <div id="recovery-links" class="recovery-links"></div>
+              <ul class="doctor-list" id="recovery-events"></ul>
+            </section>
             <section class="vpn-card" id="rpfilter-card">
               <div class="saver-row">
                 <div>
@@ -245,7 +283,7 @@
               <div class="saver-row">
                 <div>
                   <strong data-i18n="doctorTitle">Diagnostics / Doctor</strong>
-                  <p class="muted" data-i18n="doctorHelp">Run a fast read-only check of the daemon, WAN links, rp_filter, firewall, VPN, DNS, network managers, conntrack, and IPv6.</p>
+                  <p class="muted" data-i18n="doctorHelp">Run a fast read-only check of the daemon, WAN links, rp_filter, firewall, VPN, DNS, network managers, conntrack, IPv6, and USB auto-recovery.</p>
                 </div>
                 <span id="doctor-pill" class="pill pill-standby">Doctor</span>
               </div>

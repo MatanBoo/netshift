@@ -22,6 +22,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/netmgr"
 	"github.com/MatanBoo/netshift/internal/notify"
 	"github.com/MatanBoo/netshift/internal/probe"
+	"github.com/MatanBoo/netshift/internal/recovery"
 	"github.com/MatanBoo/netshift/internal/route"
 	"github.com/MatanBoo/netshift/internal/rpfilter"
 	"github.com/MatanBoo/netshift/internal/speedtest"
@@ -114,6 +115,7 @@ type Daemon struct {
 	ipv6Mu          sync.Mutex
 	ipv6Stopping    bool
 	rpMgr           *rpfilter.Manager
+	recovery        *recovery.Engine
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -171,6 +173,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		lastWANIP:        map[string]string{},
 		v6Mgr:            defaultIPv6Manager(),
 		rpMgr:            defaultRPFilterManager(),
+		recovery:         defaultRecoveryEngine(),
 	}
 	d.refreshManagersLocked()
 	d.wakes[primary] = d.primaryWake
@@ -313,6 +316,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case now := <-ticker.C:
 			d.maintainBackup()
 			d.evaluate(now)
+			d.maybeRecover(now)
 		case <-usageTick.C:
 			d.sampleUsageAndCap()
 		case <-metricsTick.C:

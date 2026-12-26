@@ -32,7 +32,22 @@ type RuntimeState struct {
 	Conntrack      *ConntrackState      `json:"conntrack,omitempty"`
 	IPv6           *IPv6State           `json:"ipv6,omitempty"`
 	RPFilter       *RPFilterState       `json:"rp_filter,omitempty"`
+	Recovery       *RecoveryState       `json:"recovery,omitempty"`
 	WebLanguage    *string              `json:"web_language,omitempty"`
+}
+
+// RecoveryState is the persisted USB / modem auto-recovery policy.
+type RecoveryState struct {
+	Enabled      bool     `json:"enabled"`
+	After        string   `json:"after,omitempty"`
+	Cooldown     string   `json:"cooldown,omitempty"`
+	MaxAttempts  int      `json:"max_attempts,omitempty"`
+	Scope        string   `json:"scope,omitempty"`
+	Interfaces   []string `json:"interfaces,omitempty"`
+	HookCommand  string   `json:"hook_command,omitempty"`
+	HookTimeout  string   `json:"hook_timeout,omitempty"`
+	BackoffCap   string   `json:"backoff_cap,omitempty"`
+	IntentWindow string   `json:"intent_window,omitempty"`
 }
 
 // RPFilterState is the persisted reverse-path filtering mode.
@@ -250,6 +265,35 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 		cfg.RPFilter.Mode = st.RPFilter.Mode
 		cfg.NormalizeRPFilter()
 	}
+	if st.Recovery != nil {
+		cfg.Recovery.Enabled = BoolPtr(st.Recovery.Enabled)
+		if d, err := time.ParseDuration(st.Recovery.After); err == nil && d > 0 {
+			cfg.Recovery.After = Duration(d)
+		}
+		if d, err := time.ParseDuration(st.Recovery.Cooldown); err == nil && d > 0 {
+			cfg.Recovery.Cooldown = Duration(d)
+		}
+		if st.Recovery.MaxAttempts > 0 {
+			cfg.Recovery.MaxAttempts = st.Recovery.MaxAttempts
+		}
+		if strings.TrimSpace(st.Recovery.Scope) != "" {
+			cfg.Recovery.Scope = st.Recovery.Scope
+		}
+		if st.Recovery.Interfaces != nil {
+			cfg.Recovery.Interfaces = append([]string(nil), st.Recovery.Interfaces...)
+		}
+		cfg.Recovery.HookCommand = st.Recovery.HookCommand
+		if d, err := time.ParseDuration(st.Recovery.HookTimeout); err == nil && d > 0 {
+			cfg.Recovery.HookTimeout = Duration(d)
+		}
+		if d, err := time.ParseDuration(st.Recovery.BackoffCap); err == nil && d > 0 {
+			cfg.Recovery.BackoffCap = Duration(d)
+		}
+		if d, err := time.ParseDuration(st.Recovery.IntentWindow); err == nil && d > 0 {
+			cfg.Recovery.IntentWindow = Duration(d)
+		}
+		cfg.NormalizeRecovery()
+	}
 	if st.WebLanguage != nil {
 		lang := NormalizeWebLanguage(*st.WebLanguage)
 		if lang == "" || ValidWebLanguage(lang) {
@@ -325,6 +369,7 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		Conntrack:      conntrackSnapshot(cfg),
 		IPv6:           ipv6Snapshot(cfg),
 		RPFilter:       rpFilterSnapshot(cfg),
+		Recovery:       recoverySnapshot(cfg),
 		WebLanguage:    webLanguageSnapshot(cfg),
 	}
 }
@@ -347,6 +392,22 @@ func ipv6Snapshot(cfg Config) *IPv6State {
 func rpFilterSnapshot(cfg Config) *RPFilterState {
 	cfg.NormalizeRPFilter()
 	return &RPFilterState{Mode: cfg.RPFilter.Mode}
+}
+
+func recoverySnapshot(cfg Config) *RecoveryState {
+	cfg.NormalizeRecovery()
+	return &RecoveryState{
+		Enabled:      cfg.Recovery.IsEnabled(),
+		After:        cfg.Recovery.After.String(),
+		Cooldown:     cfg.Recovery.Cooldown.String(),
+		MaxAttempts:  cfg.Recovery.MaxAttempts,
+		Scope:        cfg.Recovery.Scope,
+		Interfaces:   append([]string(nil), cfg.Recovery.Interfaces...),
+		HookCommand:  cfg.Recovery.HookCommand,
+		HookTimeout:  cfg.Recovery.HookTimeout.String(),
+		BackoffCap:   cfg.Recovery.BackoffCap.String(),
+		IntentWindow: cfg.Recovery.IntentWindow.String(),
+	}
 }
 
 func webLanguageSnapshot(cfg Config) *string {

@@ -53,6 +53,28 @@ type Config struct {
 	Conntrack      ConntrackConfig     `yaml:"conntrack"`
 	IPv6           IPv6Config          `yaml:"ipv6"`
 	RPFilter       RPFilterConfig      `yaml:"rp_filter"`
+	Recovery       RecoveryConfig      `yaml:"recovery"`
+}
+
+// RecoveryConfig controls automatic USB / cellular modem interface recovery.
+// Enabled is a pointer so an omitted YAML key defaults to on, while an
+// explicit false stays off.
+type RecoveryConfig struct {
+	Enabled      *bool    `yaml:"enabled" json:"enabled,omitempty"`
+	After        Duration `yaml:"after" json:"after,omitempty"`
+	Cooldown     Duration `yaml:"cooldown" json:"cooldown,omitempty"`
+	MaxAttempts  int      `yaml:"max_attempts" json:"max_attempts,omitempty"`
+	Scope        string   `yaml:"scope" json:"scope,omitempty"`
+	Interfaces   []string `yaml:"interfaces,omitempty" json:"interfaces,omitempty"`
+	HookCommand  string   `yaml:"hook_command,omitempty" json:"hook_command,omitempty"`
+	HookTimeout  Duration `yaml:"hook_timeout,omitempty" json:"hook_timeout,omitempty"`
+	BackoffCap   Duration `yaml:"backoff_cap,omitempty" json:"backoff_cap,omitempty"`
+	IntentWindow Duration `yaml:"intent_window,omitempty" json:"intent_window,omitempty"`
+}
+
+// IsEnabled reports whether auto-recovery is on. Omitted means enabled.
+func (r RecoveryConfig) IsEnabled() bool {
+	return r.Enabled == nil || *r.Enabled
 }
 
 // RPFilterConfig controls automatic Linux reverse-path filtering.
@@ -434,6 +456,17 @@ func Defaults() Config {
 		RPFilter: RPFilterConfig{
 			Mode: "auto",
 		},
+		Recovery: RecoveryConfig{
+			Enabled:      BoolPtr(true),
+			After:        Duration(30 * time.Second),
+			Cooldown:     Duration(120 * time.Second),
+			MaxAttempts:  5,
+			Scope:        "usb",
+			Interfaces:   []string{},
+			HookTimeout:  Duration(15 * time.Second),
+			BackoffCap:   Duration(15 * time.Minute),
+			IntentWindow: Duration(60 * time.Second),
+		},
 		DNS: DNSConfig{
 			Mode:            DNSModeAuto,
 			FallbackServers: append([]string(nil), DefaultDNSFallbackServers...),
@@ -450,6 +483,7 @@ func Defaults() Config {
 	cfg.NormalizeConntrack()
 	cfg.NormalizeIPv6()
 	cfg.NormalizeRPFilter()
+	cfg.NormalizeRecovery()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	return cfg
@@ -473,6 +507,8 @@ func Load(path string) (Config, error) {
 	// Leave DNS unset so an omitted block defaults to auto, while a legacy
 	// dns.enabled key can still map onto mode without fighting Defaults().
 	cfg.DNS = DNSConfig{}
+	// Leave recovery.enabled unset so an omitted key defaults to on after load.
+	cfg.Recovery.Enabled = nil
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -496,6 +532,7 @@ func Load(path string) (Config, error) {
 	cfg.NormalizeConntrack()
 	cfg.NormalizeIPv6()
 	cfg.NormalizeRPFilter()
+	cfg.NormalizeRecovery()
 	cfg.NormalizeDNS()
 	cfg.NormalizeWebLanguage()
 	if err := cfg.Validate(); err != nil {
@@ -685,6 +722,7 @@ func (c Config) Validate() error {
 	if !validRPFilterMode(c.RPFilter.Mode) {
 		errs = append(errs, "rp_filter.mode must be auto or off")
 	}
+	errs = append(errs, validateRecovery(c.Recovery)...)
 	errs = append(errs, validateDNS(c.DNS)...)
 
 	errs = append(errs, validateNotifications(c.Notifications)...)
@@ -1194,6 +1232,88 @@ func validRPFilterMode(mode string) bool {
 // RPFilterAuto reports whether strict rp_filter is loosened automatically.
 func (c Config) RPFilterAuto() bool {
 	return strings.EqualFold(strings.TrimSpace(c.RPFilter.Mode), "auto")
+}
+
+// NormalizeRecovery fills omitted USB / modem auto-recovery defaults.
+func (c *Config) NormalizeRecovery() {
+	if c.Recovery.Enabled == nil {
+		c.Recovery.Enabled = BoolPtr(true)
+	}
+	if c.Recovery.After.Duration() <= 0 {
+		c.Recovery.After = Duration(30 * time.Second)
+	}
+	if c.Recovery.Cooldown.Duration() <= 0 {
+		c.Recovery.Cooldown = Duration(120 * time.Second)
+	}
+	if c.Recovery.MaxAttempts <= 0 {
+		c.Recovery.MaxAttempts = 5
+	}
+	scope := strings.ToLower(strings.TrimSpace(c.Recovery.Scope))
+	switch scope {
+	case "", "usb":
+		c.Recovery.Scope = "usb"
+	case "all":
+		c.Recovery.Scope = "all"
+	default:
+		c.Recovery.Scope = scope
+	}
+	if c.Recovery.Interfaces == nil {
+		c.Recovery.Interfaces = []string{}
+	}
+	c.Recovery.Interfaces = uniqueNonEmpty(c.Recovery.Interfaces)
+	c.Recovery.HookCommand = strings.TrimSpace(c.Recovery.HookCommand)
+	if c.Recovery.HookTimeout.Duration() <= 0 {
+		c.Recovery.HookTimeout = Duration(15 * time.Second)
+	}
+	if c.Recovery.BackoffCap.Duration() <= 0 {
+		c.Recovery.BackoffCap = Duration(15 * time.Minute)
+	}
+	if c.Recovery.IntentWindow.Duration() <= 0 {
+		c.Recovery.IntentWindow = Duration(60 * time.Second)
+	}
+}
+
+func validateRecovery(r RecoveryConfig) []string {
+	var errs []string
+	if r.After.Duration() <= 0 {
+		errs = append(errs, "recovery.after must be > 0")
+	}
+	if r.Cooldown.Duration() <= 0 {
+		errs = append(errs, "recovery.cooldown must be > 0")
+	}
+	if r.MaxAttempts < 1 || r.MaxAttempts > 50 {
+		errs = append(errs, "recovery.max_attempts must be between 1 and 50")
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Scope)) {
+	case "usb", "all":
+	default:
+		errs = append(errs, "recovery.scope must be usb or all")
+	}
+	if r.HookTimeout.Duration() <= 0 {
+		errs = append(errs, "recovery.hook_timeout must be > 0")
+	}
+	if r.BackoffCap.Duration() <= 0 {
+		errs = append(errs, "recovery.backoff_cap must be > 0")
+	}
+	if r.IntentWindow.Duration() <= 0 {
+		errs = append(errs, "recovery.intent_window must be > 0")
+	}
+	return errs
+}
+
+// RecoveryEnabled reports whether automatic interface recovery is on.
+func (c Config) RecoveryEnabled() bool {
+	return c.Recovery.IsEnabled()
+}
+
+// ValidateRecoveryOnly checks recovery fields without requiring a full WAN config.
+func (c Config) ValidateRecoveryOnly() error {
+	cfg := c
+	cfg.NormalizeRecovery()
+	if errs := validateRecovery(cfg.Recovery); len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
 }
 
 // NormalizeDNS fills omitted DNS compatibility defaults and maps the legacy

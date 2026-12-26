@@ -65,6 +65,10 @@ var cliValueFlags = map[string]bool{
 	"-weights": true, "--weights": true,
 	"-overflow-mbps": true, "--overflow-mbps": true,
 	"-overflow-latency-ms": true, "--overflow-latency-ms": true,
+	"-after": true, "--after": true,
+	"-scope": true, "--scope": true,
+	"-max-attempts": true, "--max-attempts": true,
+	"-hook": true, "--hook": true,
 }
 
 func cmdCellularSaver(args []string) int {
@@ -2342,6 +2346,125 @@ func printRPFilter(st api.RPFilterStatus) {
 	}
 	if st.LastError != "" {
 		fmt.Printf("last_error: %s\n", st.LastError)
+	}
+}
+
+func cmdRecovery(args []string) int {
+	fs := flag.NewFlagSet("recovery", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	after := fs.String("after", "", "stall threshold, such as 30s")
+	cooldown := fs.String("cooldown", "", "cooldown between attempts, such as 120s")
+	scope := fs.String("scope", "", "usb or all")
+	maxAttempts := fs.Int("max-attempts", 0, "max consecutive recovery attempts")
+	hook := fs.String("hook", "", "optional recovery hook command")
+	socket, cfgPath := clientFlags(fs)
+	flagArgs, positionals := splitFlagsAndPositionals(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	cmd := ""
+	if len(positionals) > 0 {
+		cmd = strings.ToLower(positionals[0])
+	}
+	req := api.RecoveryRequest{}
+	switch cmd {
+	case "", "status":
+		var st api.RecoveryStatus
+		if err := apiGET(sock, "/v1/recovery", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printRecovery(st)
+		return 0
+	case "enable", "on":
+		enabled := true
+		req.Enabled = &enabled
+	case "disable", "off":
+		enabled := false
+		req.Enabled = &enabled
+	case "set":
+	case "trigger":
+		if len(positionals) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: netshift recovery trigger <iface>")
+			return 2
+		}
+		req.Trigger = positionals[1]
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift recovery [status|enable|disable|set|trigger <iface>] [--after 30s] [--cooldown 120s] [--scope usb|all] [--max-attempts N] [--hook cmd]")
+		return 2
+	}
+	if flagWasSet(fs, "after") {
+		req.After = after
+	}
+	if flagWasSet(fs, "cooldown") {
+		req.Cooldown = cooldown
+	}
+	if flagWasSet(fs, "scope") {
+		req.Scope = scope
+	}
+	if flagWasSet(fs, "max-attempts") {
+		req.MaxAttempts = maxAttempts
+	}
+	if flagWasSet(fs, "hook") {
+		req.HookCommand = hook
+	}
+	if cmd == "set" && !req.HasUpdate() {
+		fmt.Fprintln(os.Stderr, "usage: netshift recovery set [--after 30s] [--cooldown 120s] [--scope usb|all] [--max-attempts N] [--hook cmd]")
+		return 2
+	}
+	var st api.RecoveryStatus
+	if err := apiPOST(sock, "/v1/recovery", req, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(st)
+	}
+	printRecovery(st)
+	return 0
+}
+
+func printRecovery(st api.RecoveryStatus) {
+	fmt.Printf("enabled: %s\n", onOff(st.Enabled))
+	fmt.Printf("after: %s\n", emptyDash(st.After))
+	fmt.Printf("cooldown: %s\n", emptyDash(st.Cooldown))
+	fmt.Printf("scope: %s\n", emptyDash(st.Scope))
+	fmt.Printf("max_attempts: %d\n", st.MaxAttempts)
+	if st.HookCommand != "" {
+		fmt.Printf("hook: %s\n", st.HookCommand)
+	}
+	if len(st.Links) == 0 {
+		fmt.Println("interfaces: none")
+	}
+	for _, link := range st.Links {
+		fmt.Printf("interface: %s  state=%s  attempts=%d", link.Name, emptyDash(link.State), link.ConsecutiveAttempts)
+		if link.LastStep != "" {
+			fmt.Printf("  last_step=%s", link.LastStep)
+		}
+		if link.LastResult != "" {
+			fmt.Printf("  last_result=%s", link.LastResult)
+		}
+		if link.Reason != "" {
+			fmt.Printf("  reason=%s", link.Reason)
+		}
+		if link.NextEligibleAt != nil {
+			fmt.Printf("  next=%s", link.NextEligibleAt.Local().Format(time.RFC3339))
+		}
+		fmt.Println()
+	}
+	for _, ev := range st.Events {
+		fmt.Printf("event: %s  %s  %s", ev.Time.Local().Format(time.RFC3339), ev.Iface, ev.Result)
+		if ev.Step != "" {
+			fmt.Printf("  step=%s", ev.Step)
+		}
+		if ev.Reason != "" {
+			fmt.Printf("  %s", ev.Reason)
+		}
+		fmt.Println()
 	}
 }
 

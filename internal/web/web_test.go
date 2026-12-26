@@ -115,6 +115,16 @@ func (f *fakeCtrl) UpdateRPFilter(req api.RPFilterRequest) error {
 	}
 	return nil
 }
+func (f *fakeCtrl) Recovery() api.RecoveryStatus { return f.status.Recovery }
+func (f *fakeCtrl) UpdateRecovery(req api.RecoveryRequest) error {
+	if req.Enabled != nil {
+		f.status.Recovery.Enabled = *req.Enabled
+	}
+	if req.Trigger != "" {
+		f.status.Recovery.Events = append(f.status.Recovery.Events, api.RecoveryEvent{Iface: req.Trigger, Result: "ok", Manual: true})
+	}
+	return nil
+}
 func (f *fakeCtrl) Doctor() api.DoctorReport {
 	return api.DoctorReport{OK: true, Passed: 1, Checks: []api.DoctorCheck{{ID: "daemon", Name: "Daemon", Status: "PASS", Detail: "ok"}}}
 }

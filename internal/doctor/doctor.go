@@ -61,6 +61,7 @@ func Run(in Input) Report {
 		checkNetmgr(in),
 		checkConntrack(in),
 		checkIPv6(in),
+		checkRecovery(in),
 	}
 	rep := Report{Checks: checks, OK: true}
 	for _, c := range checks {
@@ -402,6 +403,56 @@ func checkIPv6(in Input) Check {
 	}
 	c.Status = Pass
 	c.Detail = fmt.Sprintf("mode=%s; %d WAN IPv6 entries", mode, len(v6.Interfaces))
+	return c
+}
+
+func checkRecovery(in Input) Check {
+	c := Check{ID: "recovery", Name: "USB / modem auto-recovery"}
+	st := in.Status.Recovery
+	if !in.DaemonReachable {
+		c.Status = Warn
+		c.Detail = "daemon is down; recovery readiness cannot be confirmed"
+		c.Hint = "Start netshift, then re-run doctor to confirm bounce and USB reset permissions."
+		return c
+	}
+	notes := []string{}
+	if st.Enabled {
+		notes = append(notes, "enabled")
+	} else {
+		notes = append(notes, "disabled")
+	}
+	if st.Scope != "" {
+		notes = append(notes, "scope="+st.Scope)
+	}
+	if st.After != "" {
+		notes = append(notes, "after="+st.After)
+	}
+	usbReady := false
+	usbDenied := false
+	for _, link := range st.Links {
+		if !link.USB {
+			continue
+		}
+		usbReady = true
+		if strings.Contains(strings.ToLower(link.LastResult+" "+link.Reason), "permission") {
+			usbDenied = true
+		}
+	}
+	if usbDenied {
+		c.Status = Warn
+		notes = append(notes, "USB reset was denied")
+		c.Hint = "Soft bounce still works with CAP_NET_ADMIN. USB reset needs access to /dev/bus/usb or the sysfs authorized flag; the packaged service keeps PrivateDevices=true."
+		c.Detail = strings.Join(notes, "; ")
+		return c
+	}
+	if st.Enabled && !usbReady && len(st.Links) > 0 {
+		notes = append(notes, "no USB/modem WAN currently detected")
+	}
+	c.Status = Pass
+	c.Detail = strings.Join(notes, "; ")
+	if c.Detail == "" {
+		c.Detail = "auto-recovery status is available"
+	}
 	return c
 }
 

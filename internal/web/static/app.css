@@ -706,7 +706,7 @@ html[dir="rtl"] .saver-row { text-align: start; }
 }
 .pill-cellular { background: var(--warn-bg); color: var(--warn); }
 .cap-fields, .adv-grid { display: grid; gap: 10px; }
-.saver-field select, .saver-field input[type="text"] {
+.saver-field select, .saver-field input[type="text"], .saver-field input[type="number"] {
   min-height: 44px;
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -718,6 +718,9 @@ html[dir="rtl"] .saver-row { text-align: start; }
 }
 .auth-box { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 .profile-block, .nm-panel, .vpn-card { display: grid; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.recovery-links { display: grid; gap: 8px; }
+.recovery-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+.saver-field select { width: 100%; }
 .doctor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .doctor-item { display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--btn); }
 .doctor-item strong { font-size: 0.92rem; }

@@ -66,6 +66,16 @@ ipv6:
 # rp_filter=1 to 2 on managed WANs. It never writes 0.
 rp_filter:
   mode: auto
+# Automatic USB / cellular modem recovery. Default on. Recovers a stalled
+# USB tether or modem that is still administratively UP. Never fights an
+# intentional disconnect.
+recovery:
+  enabled: true
+  after: 30s
+  cooldown: 120s
+  max_attempts: 5
+  scope: usb
+  hook_command: ""
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

@@ -147,6 +147,31 @@ func (s *socketCtrl) UpdateRPFilter(req api.RPFilterRequest) error {
 	}
 	return nil
 }
+func (s *socketCtrl) Recovery() api.RecoveryStatus { return s.status.Recovery }
+func (s *socketCtrl) UpdateRecovery(req api.RecoveryRequest) error {
+	if req.Enabled != nil {
+		s.status.Recovery.Enabled = *req.Enabled
+	}
+	if req.After != nil {
+		s.status.Recovery.After = *req.After
+	}
+	if req.Cooldown != nil {
+		s.status.Recovery.Cooldown = *req.Cooldown
+	}
+	if req.Scope != nil {
+		s.status.Recovery.Scope = *req.Scope
+	}
+	if req.MaxAttempts != nil {
+		s.status.Recovery.MaxAttempts = *req.MaxAttempts
+	}
+	if req.HookCommand != nil {
+		s.status.Recovery.HookCommand = *req.HookCommand
+	}
+	if req.Trigger != "" {
+		s.status.Recovery.Events = append(s.status.Recovery.Events, api.RecoveryEvent{Iface: req.Trigger, Result: "ok", Manual: true, Step: "bounce"})
+	}
+	return nil
+}
 func (s *socketCtrl) Doctor() api.DoctorReport {
 	return api.DoctorReport{
 		OK: true, Passed: 2, Warned: 1,
@@ -408,6 +433,34 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"rpfilter", "mode", "bogus", "--socket", sock}); code != 2 {
 		t.Fatalf("invalid rpfilter mode exit %d", code)
+	}
+
+	if code := Run([]string{"recovery", "disable", "--socket", sock}); code != 0 {
+		t.Fatalf("recovery disable exit %d", code)
+	}
+	if ctrl.status.Recovery.Enabled {
+		t.Fatal("recovery should be disabled")
+	}
+	if code := Run([]string{"recovery", "enable", "--socket", sock}); code != 0 {
+		t.Fatalf("recovery enable exit %d", code)
+	}
+	if !ctrl.status.Recovery.Enabled {
+		t.Fatal("recovery should be enabled")
+	}
+	if code := Run([]string{"recovery", "set", "--after", "45s", "--cooldown", "90s", "--scope", "all", "--max-attempts", "3", "--hook", "logger recover", "--socket", sock}); code != 0 {
+		t.Fatalf("recovery set exit %d", code)
+	}
+	if ctrl.status.Recovery.After != "45s" || ctrl.status.Recovery.Cooldown != "90s" || ctrl.status.Recovery.Scope != "all" || ctrl.status.Recovery.MaxAttempts != 3 || ctrl.status.Recovery.HookCommand != "logger recover" {
+		t.Fatalf("recovery=%+v", ctrl.status.Recovery)
+	}
+	if code := Run([]string{"recovery", "trigger", "usb0", "--socket", sock}); code != 0 {
+		t.Fatalf("recovery trigger exit %d", code)
+	}
+	if len(ctrl.status.Recovery.Events) != 1 || ctrl.status.Recovery.Events[0].Iface != "usb0" {
+		t.Fatalf("recovery events=%v", ctrl.status.Recovery.Events)
+	}
+	if code := Run([]string{"recovery", "status", "--json", "--socket", sock}); code != 0 {
+		t.Fatalf("recovery status --json exit %d", code)
 	}
 	if code := Run([]string{"doctor", "--json", "--socket", sock}); code != 0 {
 		t.Fatalf("doctor --json exit %d", code)

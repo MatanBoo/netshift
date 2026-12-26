@@ -52,6 +52,15 @@ func TestDefaultsValidate(t *testing.T) {
 	if cfg.RPFilter.Mode != "auto" {
 		t.Fatalf("rp_filter.mode=%s", cfg.RPFilter.Mode)
 	}
+	if !cfg.RecoveryEnabled() {
+		t.Fatal("recovery.enabled should default to true")
+	}
+	if cfg.Recovery.After.Duration() != 30*time.Second || cfg.Recovery.Cooldown.Duration() != 120*time.Second {
+		t.Fatalf("recovery timings after=%s cooldown=%s", cfg.Recovery.After, cfg.Recovery.Cooldown)
+	}
+	if cfg.Recovery.Scope != "usb" || cfg.Recovery.MaxAttempts != 5 {
+		t.Fatalf("recovery scope=%s max=%d", cfg.Recovery.Scope, cfg.Recovery.MaxAttempts)
+	}
 	if len(cfg.DNS.FallbackServers) != 3 || cfg.DNS.FallbackServers[0] != "1.1.1.1" {
 		t.Fatalf("dns.fallback_servers=%v", cfg.DNS.FallbackServers)
 	}
@@ -799,5 +808,40 @@ func TestUpdateRPFilterPreservesPermissions(t *testing.T) {
 	}
 	if cfg.RPFilter.Mode != "off" {
 		t.Fatalf("rp_filter=%+v", cfg.RPFilter)
+	}
+}
+
+func TestLoadRecoveryDefaultsAndOmitted(t *testing.T) {
+	dir := t.TempDir()
+	omitted := filepath.Join(dir, "omitted.yaml")
+	if err := os.WriteFile(omitted, []byte("interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(omitted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.RecoveryEnabled() {
+		t.Fatal("omitted recovery.enabled should default to true")
+	}
+
+	off := filepath.Join(dir, "off.yaml")
+	if err := os.WriteFile(off, []byte("interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\nrecovery:\n  enabled: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RecoveryEnabled() {
+		t.Fatal("explicit recovery.enabled=false should stay off")
+	}
+
+	bad := filepath.Join(dir, "bad.yaml")
+	if err := os.WriteFile(bad, []byte("interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\nrecovery:\n  scope: wifi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(bad); err == nil {
+		t.Fatal("expected invalid recovery.scope to fail")
 	}
 }
