@@ -75,6 +75,8 @@ func Run(args []string) int {
 		return cmdIPv6(args[1:])
 	case "rpfilter", "rp-filter", "rp_filter":
 		return cmdRPFilter(args[1:])
+	case "recovery":
+		return cmdRecovery(args[1:])
 	case "doctor":
 		return cmdDoctor(args[1:])
 	case "speedtest":
@@ -134,6 +136,7 @@ Usage:
   netshift conntrack [status|mode <auto|off>|flush] [--json] [--socket path] [--config path]
   netshift ipv6 [status|mode <auto|off>] [--json] [--socket path] [--config path]
   netshift rpfilter [status|mode <auto|off>] [--json] [--socket path] [--config path]
+  netshift recovery [status|enable|disable|set|trigger <iface>] [--after 30s] [--cooldown 120s] [--scope usb|all] [--max-attempts N] [--hook cmd] [--json]
   netshift doctor [--json] [--socket path] [--config path]
   netshift speedtest [iface] [--json] [--socket path] [--config path]
   netshift integrations [--json] [--socket path] [--config path]
@@ -480,6 +483,19 @@ func printStatus(st api.Status) {
 		}
 		if st.LoadBalance.OverflowReason == "vpn_protect" {
 			fmt.Printf("  vpn_protect")
+		}
+		fmt.Println()
+	}
+	if st.Recovery.After != "" || st.Recovery.Enabled || len(st.Recovery.Links) > 0 {
+		fmt.Printf("Recovery:    %s  after=%s cooldown=%s scope=%s max=%d", onOff(st.Recovery.Enabled), emptyDash(st.Recovery.After), emptyDash(st.Recovery.Cooldown), emptyDash(st.Recovery.Scope), st.Recovery.MaxAttempts)
+		for _, link := range st.Recovery.Links {
+			if link.State == "" || link.State == "idle" {
+				continue
+			}
+			fmt.Printf("  %s=%s", link.Name, link.State)
+			if link.Reason != "" {
+				fmt.Printf("(%s)", link.Reason)
+			}
 		}
 		fmt.Println()
 	}

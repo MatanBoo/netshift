@@ -93,6 +93,17 @@ ipv6:
 # Never disables filtering (never writes 0). off leaves host sysctls untouched.
 rp_filter:
   mode: auto
+# Automatic USB / cellular modem recovery. Default on. Soft-bounces a stalled
+# tether that is still administratively UP, then tries a USB reset. Never
+# fights an intentional disconnect: admin-down, unplugged, rfkill, and
+# NetworkManager disconnected links are left alone.
+recovery:
+  enabled: true
+  after: 30s
+  cooldown: 120s
+  max_attempts: 5
+  scope: usb
+  hook_command: ""
 
 probes:
   # Probe addresses must be IPs so health checks never depend on DNS.

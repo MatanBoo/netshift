@@ -65,6 +65,7 @@ type DemoController struct {
 	ctLastCount    int
 	ipv6Mode       string
 	rpMode         string
+	recovery       api.RecoveryStatus
 }
 
 func NewDemoController() *DemoController {
@@ -106,6 +107,10 @@ func NewDemoController() *DemoController {
 		ctMode:       "auto",
 		ipv6Mode:     "auto",
 		rpMode:       "auto",
+		recovery: api.RecoveryStatus{
+			Enabled: true, After: "30s", Cooldown: "120s", MaxAttempts: 5, Scope: "usb",
+			Links: []api.RecoveryLinkStatus{{Name: "usb0", State: "idle", USB: true}},
+		},
 		balance: api.LoadBalanceStatus{
 			Mode: "off", OverflowMbps: 40, OverflowLatencyMs: 80, CooldownSec: 30,
 			Weights:  map[string]int{"eth0": 1, "wlan0": 1, "usb0": 1},
@@ -240,6 +245,7 @@ func (d *DemoController) Status() api.Status {
 		Conntrack:           d.conntrackStatusLocked(),
 		IPv6:                d.ipv6StatusLocked(),
 		RPFilter:            d.rpfilterStatusLocked(),
+		Recovery:            d.recoveryStatusLocked(),
 		WebLanguage:         d.webLanguage,
 	}
 	st.Thresholds.Profile = st.Profile.Current

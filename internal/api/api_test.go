@@ -124,6 +124,31 @@ func (f *fakeCtrl) UpdateRPFilter(req RPFilterRequest) error {
 	}
 	return f.err
 }
+func (f *fakeCtrl) Recovery() RecoveryStatus { return f.status.Recovery }
+func (f *fakeCtrl) UpdateRecovery(req RecoveryRequest) error {
+	if req.Enabled != nil {
+		f.status.Recovery.Enabled = *req.Enabled
+	}
+	if req.After != nil {
+		f.status.Recovery.After = *req.After
+	}
+	if req.Cooldown != nil {
+		f.status.Recovery.Cooldown = *req.Cooldown
+	}
+	if req.Scope != nil {
+		f.status.Recovery.Scope = *req.Scope
+	}
+	if req.MaxAttempts != nil {
+		f.status.Recovery.MaxAttempts = *req.MaxAttempts
+	}
+	if req.HookCommand != nil {
+		f.status.Recovery.HookCommand = *req.HookCommand
+	}
+	if req.Trigger != "" {
+		f.status.Recovery.Events = append(f.status.Recovery.Events, RecoveryEvent{Iface: req.Trigger, Result: "ok", Manual: true})
+	}
+	return f.err
+}
 func (f *fakeCtrl) Doctor() DoctorReport {
 	return DoctorReport{OK: true, Passed: 1, Checks: []DoctorCheck{{ID: "daemon", Name: "Daemon", Status: "PASS", Detail: "ok"}}}
 }
@@ -348,6 +373,48 @@ func TestConntrackModeEndpoint(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid conntrack action code=%d", resp.StatusCode)
+	}
+}
+
+func TestRecoveryEndpoint(t *testing.T) {
+	ctrl := &fakeCtrl{status: Status{Recovery: RecoveryStatus{Enabled: true, After: "30s", Cooldown: "120s", Scope: "usb", MaxAttempts: 5}}}
+	srv := httptest.NewServer(NewMux(ctrl))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/recovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET recovery=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/recovery", "application/json", bytes.NewReader([]byte(`{"enabled":false}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || ctrl.status.Recovery.Enabled {
+		t.Fatalf("POST recovery disable code=%d enabled=%v", resp.StatusCode, ctrl.status.Recovery.Enabled)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/recovery", "application/json", bytes.NewReader([]byte(`{"trigger":"usb0"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || len(ctrl.status.Recovery.Events) != 1 {
+		t.Fatalf("trigger recovery code=%d events=%v", resp.StatusCode, ctrl.status.Recovery.Events)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/recovery", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("empty recovery update code=%d", resp.StatusCode)
 	}
 }
 

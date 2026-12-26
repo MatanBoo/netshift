@@ -169,6 +169,56 @@ func UpdateRPFilter(path string, rp RPFilterConfig) error {
 	return writeConfigDoc(path, doc)
 }
 
+// UpdateRecovery writes the recovery block into an existing config file while
+// preserving unrelated keys, comments, ownership, and 0600-style permissions.
+func UpdateRecovery(path string, rec RecoveryConfig) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("config path is empty")
+	}
+	cfg := Config{Recovery: rec}
+	cfg.NormalizeRecovery()
+	if errs := validateRecovery(cfg.Recovery); len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read config %s: %w", path, err)
+	}
+	doc, root, err := parseConfigDoc(path, data)
+	if err != nil {
+		return err
+	}
+
+	enabled := "true"
+	if !cfg.Recovery.IsEnabled() {
+		enabled = "false"
+	}
+	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	node.Content = append(node.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "enabled"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: enabled},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "after"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.Recovery.After.String()},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "cooldown"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.Recovery.Cooldown.String()},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "max_attempts"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(cfg.Recovery.MaxAttempts)},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "scope"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.Recovery.Scope},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "hook_command"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cfg.Recovery.HookCommand},
+	)
+	if len(cfg.Recovery.Interfaces) > 0 {
+		node.Content = append(node.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "interfaces"},
+			stringSliceNode(cfg.Recovery.Interfaces),
+		)
+	}
+	setMapNode(root, "recovery", node)
+	return writeConfigDoc(path, doc)
+}
+
 func stringSliceNode(values []string) *yaml.Node {
 	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	for _, v := range values {

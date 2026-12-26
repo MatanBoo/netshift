@@ -38,6 +38,8 @@ sudo netshift status
 
 If NetworkManager, systemd-networkd, or dhcpcd already manages the tether, Auto-DHCP skips that interface automatically. You can still turn Auto-DHCP off with `sudo netshift auto-dhcp off`.
 
+USB / modem auto-recovery is on by default. If the phone stays visible as `usb0` / `enx…` but probes fail, netshift bounces that link unless you took it down yourself. Disable it with `sudo netshift recovery disable`.
+
 ## Low-footprint tips
 
 - Prefer Raspberry Pi OS Lite. The daemon is a single static binary and used about 14 MB RAM on the Debian 13 test host.

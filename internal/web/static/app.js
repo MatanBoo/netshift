@@ -380,6 +380,7 @@ function render(snapshot) {
   renderConntrack(st);
   renderIPv6(st);
   renderRPFilter(st);
+  renderRecovery(st);
   if (state.doctorReport) renderDoctor(state.doctorReport);
   renderBalance(st);
   renderAuth(st);
@@ -1654,6 +1655,7 @@ async function boot() {
   bindConntrack();
   bindIPv6();
   bindRPFilter();
+  bindRecovery();
   bindDoctor();
   bindNetmgr();
   bindLayout();
@@ -2210,6 +2212,124 @@ function renderRPFilter(st) {
   if (meta) meta.textContent = rpfilterMetaText(rp);
 }
 
+function recoveryStateLabel(state) {
+  switch (String(state || "")) {
+    case "watching": return t("recoveryWatching");
+    case "cooldown": return t("recoveryCooldownState");
+    case "paused":
+    case "manually-disconnected": return t("recoveryManualDisconnect");
+    case "recovering": return t("recoveryRecovering");
+    case "disabled": return t("recoveryDisabled");
+    case "skipped": return t("recoverySkipped");
+    default: return t("recoveryIdle");
+  }
+}
+
+function renderRecovery(st) {
+  const rec = (st && st.recovery) || {};
+  const enabled = rec.enabled !== false;
+  const toggle = document.getElementById("recovery-enabled");
+  if (toggle && document.activeElement !== toggle) toggle.checked = enabled;
+  const after = document.getElementById("recovery-after");
+  const cooldown = document.getElementById("recovery-cooldown");
+  const scope = document.getElementById("recovery-scope");
+  const max = document.getElementById("recovery-max");
+  const hook = document.getElementById("recovery-hook");
+  if (after && document.activeElement !== after) after.value = rec.after || "30s";
+  if (cooldown && document.activeElement !== cooldown) cooldown.value = rec.cooldown || "120s";
+  if (scope && document.activeElement !== scope) scope.value = rec.scope || "usb";
+  if (max && document.activeElement !== max) max.value = String(rec.max_attempts || 5);
+  if (hook && document.activeElement !== hook) hook.value = rec.hook_command || "";
+  const meta = document.getElementById("recovery-meta");
+  if (meta) {
+    meta.textContent = enabled ? t("recoveryOnMeta") : t("recoveryOffMeta");
+  }
+  const links = document.getElementById("recovery-links");
+  if (links) {
+    links.innerHTML = (rec.links || []).map((link) => {
+      const bits = [recoveryStateLabel(link.state)];
+      if (link.reason) bits.push(link.reason);
+      if (link.last_step) bits.push(link.last_step);
+      if (link.last_result) bits.push(link.last_result);
+      bits.push(t("recoveryAttempts") + " " + String(link.consecutive_attempts || 0));
+      if (link.next_eligible_at) bits.push(t("recoveryNext") + " " + new Date(link.next_eligible_at).toLocaleTimeString());
+      return `<div class="recovery-link"><div><strong>${escapeHtml(link.name || "")}</strong><div class="muted">${escapeHtml(bits.join(" · "))}</div></div><button class="btn" type="button" data-recovery-trigger="${escapeHtml(link.name || "")}">${escapeHtml(t("recoveryNow"))}</button></div>`;
+    }).join("");
+  }
+  const events = document.getElementById("recovery-events");
+  if (events) {
+    const rows = (rec.events || []).slice(-8).reverse();
+    events.innerHTML = rows.map((ev) => {
+      const when = ev.time ? new Date(ev.time).toLocaleTimeString() : "";
+      return `<li>${escapeHtml([when, ev.iface, ev.step, ev.result, ev.reason].filter(Boolean).join(" · "))}</li>`;
+    }).join("");
+  }
+}
+
+function bindRecovery() {
+  const toggle = document.getElementById("recovery-enabled");
+  if (toggle) {
+    toggle.addEventListener("change", async () => {
+      try {
+        const st = await api("/api/v1/recovery", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !!toggle.checked }),
+        });
+        renderRecovery({ recovery: st });
+        toast(t("recoverySaved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+        await refresh();
+      }
+    });
+  }
+  const apply = document.getElementById("recovery-apply");
+  if (apply) {
+    apply.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/v1/recovery", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: !!(document.getElementById("recovery-enabled") || {}).checked,
+            after: (document.getElementById("recovery-after") || {}).value,
+            cooldown: (document.getElementById("recovery-cooldown") || {}).value,
+            scope: (document.getElementById("recovery-scope") || {}).value,
+            max_attempts: Number((document.getElementById("recovery-max") || {}).value || 5),
+            hook_command: (document.getElementById("recovery-hook") || {}).value,
+          }),
+        });
+        renderRecovery({ recovery: st });
+        toast(t("recoverySaved"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  }
+  const links = document.getElementById("recovery-links");
+  if (links) {
+    links.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-recovery-trigger]");
+      if (!btn) return;
+      try {
+        const st = await api("/api/v1/recovery", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ trigger: btn.dataset.recoveryTrigger }),
+        });
+        renderRecovery({ recovery: st });
+        toast(t("recoveryTriggered"));
+        await refresh();
+      } catch (err) {
+        if (err.message !== "auth") toast(err.message);
+      }
+    });
+  }
+}
+
 function bindRPFilter() {
   document.querySelectorAll("#rpfilter-modes [data-rpfilter-mode]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -2256,6 +2376,7 @@ function doctorCheckName(check) {
     netmgr: "doctorCheckNetmgr",
     conntrack: "doctorCheckConntrack",
     ipv6: "doctorCheckIPv6",
+    recovery: "doctorCheckRecovery",
   };
   const key = keys[String(check.id || "")];
   if (key) return t(key);

@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // ProbeSample is one recent probe round exposed for live charts.
 type ProbeSample struct {
@@ -77,7 +80,67 @@ type Status struct {
 	Conntrack           ConntrackStatus      `json:"conntrack"`
 	IPv6                IPv6Status           `json:"ipv6"`
 	RPFilter            RPFilterStatus       `json:"rp_filter"`
+	Recovery            RecoveryStatus       `json:"recovery"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+}
+
+// RecoveryLinkStatus is live auto-recovery state for one interface.
+type RecoveryLinkStatus struct {
+	Name                string     `json:"name"`
+	State               string     `json:"state"`
+	Reason              string     `json:"reason,omitempty"`
+	USB                 bool       `json:"usb,omitempty"`
+	ConsecutiveAttempts int        `json:"consecutive_attempts"`
+	LastAttemptAt       *time.Time `json:"last_attempt_at,omitempty"`
+	LastStep            string     `json:"last_step,omitempty"`
+	LastResult          string     `json:"last_result,omitempty"`
+	NextEligibleAt      *time.Time `json:"next_eligible_at,omitempty"`
+	StalledSince        *time.Time `json:"stalled_since,omitempty"`
+	Paused              bool       `json:"paused"`
+}
+
+// RecoveryEvent is one recovery attempt or skip.
+type RecoveryEvent struct {
+	Time    time.Time `json:"time"`
+	Iface   string    `json:"iface"`
+	Step    string    `json:"step,omitempty"`
+	Attempt int       `json:"attempt,omitempty"`
+	Result  string    `json:"result"`
+	Reason  string    `json:"reason,omitempty"`
+	Manual  bool      `json:"manual,omitempty"`
+}
+
+// RecoveryStatus is the live USB / modem auto-recovery policy and state.
+type RecoveryStatus struct {
+	Enabled      bool                 `json:"enabled"`
+	After        string               `json:"after"`
+	Cooldown     string               `json:"cooldown"`
+	MaxAttempts  int                  `json:"max_attempts"`
+	Scope        string               `json:"scope"`
+	Interfaces   []string             `json:"interfaces,omitempty"`
+	HookCommand  string               `json:"hook_command,omitempty"`
+	HookTimeout  string               `json:"hook_timeout,omitempty"`
+	BackoffCap   string               `json:"backoff_cap,omitempty"`
+	IntentWindow string               `json:"intent_window,omitempty"`
+	Links        []RecoveryLinkStatus `json:"links"`
+	Events       []RecoveryEvent      `json:"events"`
+}
+
+// RecoveryRequest updates auto-recovery settings and optionally triggers one iface.
+type RecoveryRequest struct {
+	Enabled     *bool     `json:"enabled"`
+	After       *string   `json:"after"`
+	Cooldown    *string   `json:"cooldown"`
+	MaxAttempts *int      `json:"max_attempts"`
+	Scope       *string   `json:"scope"`
+	Interfaces  *[]string `json:"interfaces"`
+	HookCommand *string   `json:"hook_command"`
+	Trigger     string    `json:"trigger,omitempty"`
+}
+
+// HasUpdate reports whether the request changes at least one recovery field.
+func (r RecoveryRequest) HasUpdate() bool {
+	return r.Enabled != nil || r.After != nil || r.Cooldown != nil || r.MaxAttempts != nil || r.Scope != nil || r.Interfaces != nil || r.HookCommand != nil || strings.TrimSpace(r.Trigger) != ""
 }
 
 // RPFilterInterface is one managed WAN reverse-path filter value.
@@ -473,6 +536,8 @@ type Controller interface {
 	UpdateIPv6(IPv6Request) error
 	RPFilter() RPFilterStatus
 	UpdateRPFilter(RPFilterRequest) error
+	Recovery() RecoveryStatus
+	UpdateRecovery(RecoveryRequest) error
 	Doctor() DoctorReport
 }
 

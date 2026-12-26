@@ -317,6 +317,62 @@ func (d *DemoController) RPFilter() api.RPFilterStatus {
 	return d.rpfilterStatusLocked()
 }
 
+func (d *DemoController) recoveryStatusLocked() api.RecoveryStatus {
+	st := d.recovery
+	if st.After == "" {
+		st.Enabled = true
+		st.After = "30s"
+		st.Cooldown = "120s"
+		st.MaxAttempts = 5
+		st.Scope = "usb"
+	}
+	if st.Links == nil {
+		st.Links = []api.RecoveryLinkStatus{}
+	}
+	if st.Events == nil {
+		st.Events = []api.RecoveryEvent{}
+	}
+	return st
+}
+
+func (d *DemoController) Recovery() api.RecoveryStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.recoveryStatusLocked()
+}
+
+func (d *DemoController) UpdateRecovery(req api.RecoveryRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if req.Enabled != nil {
+		d.recovery.Enabled = *req.Enabled
+	}
+	if req.After != nil {
+		d.recovery.After = *req.After
+	}
+	if req.Cooldown != nil {
+		d.recovery.Cooldown = *req.Cooldown
+	}
+	if req.MaxAttempts != nil {
+		d.recovery.MaxAttempts = *req.MaxAttempts
+	}
+	if req.Scope != nil {
+		d.recovery.Scope = *req.Scope
+	}
+	if req.HookCommand != nil {
+		d.recovery.HookCommand = *req.HookCommand
+	}
+	if req.Interfaces != nil {
+		d.recovery.Interfaces = append([]string(nil), (*req.Interfaces)...)
+	}
+	if strings.TrimSpace(req.Trigger) != "" {
+		d.recovery.Events = append(d.recovery.Events, api.RecoveryEvent{
+			Time: time.Now().UTC(), Iface: req.Trigger, Step: "bounce", Result: "ok", Manual: true,
+		})
+	}
+	return nil
+}
+
 func (d *DemoController) UpdateRPFilter(req api.RPFilterRequest) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -346,6 +402,7 @@ func (d *DemoController) Doctor() api.DoctorReport {
 			{ID: "netmgr", Name: "Network manager coexistence", Status: "PASS", Detail: "NetworkManager detected"},
 			{ID: "conntrack", Name: "Docker / VM and conntrack", Status: "PASS", Detail: "no container bridges detected"},
 			{ID: "ipv6", Name: "IPv6 failover", Status: "PASS", Detail: "dual-stack demo routes"},
+			{ID: "recovery", Name: "USB / modem auto-recovery", Status: "PASS", Detail: "auto-recovery is enabled"},
 		},
 	}
 }

@@ -264,6 +264,9 @@ func NewMux(ctrl Controller) http.Handler {
 	mux.HandleFunc("/v1/rpfilter", func(w http.ResponseWriter, r *http.Request) {
 		handleRPFilter(w, r, ctrl)
 	})
+	mux.HandleFunc("/v1/recovery", func(w http.ResponseWriter, r *http.Request) {
+		handleRecovery(w, r, ctrl)
+	})
 	mux.HandleFunc("/v1/doctor", func(w http.ResponseWriter, r *http.Request) {
 		handleDoctor(w, r, ctrl)
 	})
@@ -708,6 +711,30 @@ func handleRPFilter(w http.ResponseWriter, r *http.Request, ctrl Controller) {
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.RPFilter())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleRecovery(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, ctrl.Recovery())
+	case http.MethodPost:
+		var req RecoveryRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if !req.HasUpdate() {
+			writeError(w, http.StatusBadRequest, "enabled, after, cooldown, scope, max_attempts, hook_command, or trigger is required")
+			return
+		}
+		if err := ctrl.UpdateRecovery(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ctrl.Recovery())
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
