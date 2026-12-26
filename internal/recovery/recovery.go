@@ -40,7 +40,6 @@ const (
 	ReasonUSBDetached      = "skipped: USB device is detached"
 	ReasonRFKill           = "skipped: rfkill soft-blocked"
 	ReasonNMDisconnected   = "skipped: NetworkManager reports disconnected"
-	ReasonNMUnmanaged      = "skipped: NetworkManager reports unmanaged"
 	ReasonManualMode       = "skipped: manual mode is pinning a different interface"
 	ReasonActiveHealthy    = "skipped: currently active healthy interface"
 	ReasonOutOfScope       = "skipped: interface is outside recovery scope"

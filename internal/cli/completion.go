@@ -33,7 +33,7 @@ func completionScript(shell string) (string, bool) {
 	}
 }
 
-const completionCommands = "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter doctor speedtest integrations history init validate completion version help"
+const completionCommands = "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate completion version help"
 
 const bashCompletion = `# bash completion for netshift
 _netshift() {
@@ -63,6 +63,10 @@ _netshift() {
 			;;
 		--allow-metered)
 			COMPREPLY=( $(compgen -W "on off" -- "${cur}") )
+			return 0
+			;;
+		--scope)
+			COMPREPLY=( $(compgen -W "usb all" -- "${cur}") )
 			return 0
 			;;
 		--failover|--failback|--manual|--link-down|--link-up)
@@ -95,6 +99,9 @@ _netshift() {
 			;;
 		dns|conntrack|ipv6|rpfilter|rp-filter|rp_filter)
 			COMPREPLY=( $(compgen -W "status mode auto off flush --json --socket --config" -- "${cur}") )
+			;;
+		recovery)
+			COMPREPLY=( $(compgen -W "status enable disable on off set trigger --after --cooldown --scope --max-attempts --hook --json --socket --config" -- "${cur}") )
 			;;
 		notify)
 			COMPREPLY=( $(compgen -W "list on off test events discord telegram ntfy webhook slack email pushover gotify teams set --json --socket --config --webhook-url --bot-token --chat-id --server-url --topic --token --priority --url --header --host --port --username --password --from --to --api-token --user-key --app-token --clear --failover --failback --manual --link-down --link-up" -- "${cur}") )
@@ -173,6 +180,7 @@ _netshift() {
 		'conntrack:show, set, or flush targeted NAT conntrack cleanup'
 		'ipv6:show or set IPv6 dual-WAN failover'
 		'rpfilter:show or set automatic reverse-path filtering'
+		'recovery:show, toggle, tune, or run USB / modem auto-recovery'
 		'doctor:run read-only diagnostics'
 		'speedtest:run or show a per-interface speedtest'
 		'integrations:print Prometheus and Home Assistant endpoints'
@@ -220,6 +228,9 @@ _netshift() {
 					;;
 				ipv6|rpfilter|rp-filter|rp_filter)
 					_arguments '1:action:(status mode auto off)' '2:mode:(auto off)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				recovery)
+					_arguments '1:action:(status enable disable on off set trigger)' '2:interface:' '--after[stall threshold]:duration:' '--cooldown[recovery cooldown]:duration:' '--scope[recovery scope]:scope:(usb all)' '--max-attempts[max consecutive attempts]:count:' '--hook[recovery hook command]:command:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
 					;;
 				notify)
 					_arguments '1:target:(list on off test events discord telegram ntfy webhook slack email pushover gotify teams)' '2:action:(on off set test)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files' '--webhook-url[webhook URL]:url:' '--bot-token[Telegram bot token]:token:' '--chat-id[Telegram chat ID]:id:' '--server-url[server URL]:url:' '--topic[ntfy topic]:topic:' '--token[access token]:token:' '--priority[priority]:priority:' '--url[webhook URL]:url:' '--header[webhook header]:header:' '--host[SMTP host]:host:' '--port[SMTP port]:port:' '--username[SMTP username]:user:' '--password[SMTP password]:password:' '--from[SMTP from]:addr:' '--to[SMTP recipients]:addr:' '--api-token[Pushover API token]:token:' '--user-key[Pushover user key]:key:' '--app-token[Gotify application token]:token:' '--clear' '--failover[failover events]:mode:(on off)' '--failback[failback events]:mode:(on off)' '--manual[manual-switch events]:mode:(on off)' '--link-down[link-down events]:mode:(on off)' '--link-up[link-up events]:mode:(on off)'
@@ -294,6 +305,7 @@ complete -c netshift -n '__fish_use_subcommand' -a dns -d 'Show, set, or flush D
 complete -c netshift -n '__fish_use_subcommand' -a conntrack -d 'Show, set, or flush targeted NAT conntrack cleanup'
 complete -c netshift -n '__fish_use_subcommand' -a ipv6 -d 'Show or set IPv6 dual-WAN failover'
 complete -c netshift -n '__fish_use_subcommand' -a rpfilter -d 'Show or set automatic reverse-path filtering'
+complete -c netshift -n '__fish_use_subcommand' -a recovery -d 'Show, toggle, tune, or run USB / modem auto-recovery'
 complete -c netshift -n '__fish_use_subcommand' -a doctor -d 'Run read-only diagnostics'
 complete -c netshift -n '__fish_use_subcommand' -a speedtest -d 'Run or show a per-interface speedtest'
 complete -c netshift -n '__fish_use_subcommand' -a integrations -d 'Print Prometheus and Home Assistant endpoints'
@@ -304,9 +316,9 @@ complete -c netshift -n '__fish_use_subcommand' -a completion -d 'Print a shell 
 complete -c netshift -n '__fish_use_subcommand' -a version -d 'Print version and build info'
 complete -c netshift -n '__fish_use_subcommand' -a help -d 'Show command usage'
 
-complete -c netshift -n '__fish_seen_subcommand_from status auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web web-lang interfaces hooks dns conntrack ipv6 rpfilter doctor speedtest integrations history' -l json -d 'Print JSON'
-complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter doctor speedtest integrations history validate daemon' -l socket -d 'Daemon Unix socket' -r
-complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter doctor speedtest integrations history validate daemon' -l config -d 'Config file' -r
+complete -c netshift -n '__fish_seen_subcommand_from status auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history' -l json -d 'Print JSON'
+complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history validate daemon' -l socket -d 'Daemon Unix socket' -r
+complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history validate daemon' -l config -d 'Config file' -r
 
 complete -c netshift -n '__fish_seen_subcommand_from switch' -a 'primary backup'
 complete -c netshift -n '__fish_seen_subcommand_from auto-dhcp cellular-saver data-cap hooks' -a 'on off'
@@ -317,6 +329,7 @@ complete -c netshift -n '__fish_seen_subcommand_from balance' -a 'status set off
 complete -c netshift -n '__fish_seen_subcommand_from vpn' -a 'status mode auto protect off'
 complete -c netshift -n '__fish_seen_subcommand_from dns conntrack' -a 'status mode auto off flush'
 complete -c netshift -n '__fish_seen_subcommand_from ipv6 rpfilter' -a 'status mode auto off'
+complete -c netshift -n '__fish_seen_subcommand_from recovery' -a 'status enable disable on off set trigger'
 complete -c netshift -n '__fish_seen_subcommand_from notify' -a 'list on off test events discord telegram ntfy webhook slack email pushover gotify teams set'
 complete -c netshift -n '__fish_seen_subcommand_from web-auth' -a 'status set disable'
 complete -c netshift -n '__fish_seen_subcommand_from web' -a 'lang language'
@@ -335,6 +348,11 @@ complete -c netshift -n '__fish_seen_subcommand_from thresholds' -l loss -d 'Pac
 complete -c netshift -n '__fish_seen_subcommand_from thresholds' -l interval -d 'Probe interval' -r
 complete -c netshift -n '__fish_seen_subcommand_from thresholds' -l cooldown -d 'Failover cooldown' -r
 complete -c netshift -n '__fish_seen_subcommand_from thresholds' -l recovery -d 'Recovery window' -r
+complete -c netshift -n '__fish_seen_subcommand_from recovery' -l after -d 'Stall threshold, such as 30s' -r
+complete -c netshift -n '__fish_seen_subcommand_from recovery' -l cooldown -d 'Cooldown between recovery attempts' -r
+complete -c netshift -n '__fish_seen_subcommand_from recovery' -l scope -d 'usb or all' -xa 'usb all'
+complete -c netshift -n '__fish_seen_subcommand_from recovery' -l max-attempts -d 'Max consecutive recovery attempts' -r
+complete -c netshift -n '__fish_seen_subcommand_from recovery' -l hook -d 'Optional recovery hook command' -r
 complete -c netshift -n '__fish_seen_subcommand_from metrics' -l range -d '24h or 7d' -xa '24h 7d'
 complete -c netshift -n '__fish_seen_subcommand_from history' -l limit -d 'Maximum events to show' -r
 complete -c netshift -n '__fish_seen_subcommand_from init' -l output -d 'Write starter config to this path' -r
