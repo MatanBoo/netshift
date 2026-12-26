@@ -71,6 +71,15 @@ jobs:
             file "dist/netshift-linux-${arch}" | grep -q 'stripped'
           done
 
+      - name: Generate shell completions
+        run: |
+          set -eu
+          mkdir -p packaging/completions dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/netshift-linux-amd64 ./cmd/netshift
+          dist/netshift-linux-amd64 completion bash > packaging/completions/netshift
+          dist/netshift-linux-amd64 completion zsh > packaging/completions/_netshift
+          dist/netshift-linux-amd64 completion fish > packaging/completions/netshift.fish
+
       - name: Package tarballs, .deb, and .rpm
         env:
           VERSION: ${{ steps.version.outputs.version }}

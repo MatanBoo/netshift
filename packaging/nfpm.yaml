@@ -59,6 +59,36 @@ contents:
     file_info:
       mode: 0644
 
+  - src: ./docs/man/netshift.1
+    dst: /usr/share/man/man1/netshift.1
+    file_info:
+      mode: 0644
+
+  - src: ./docs/man/netshiftd.8
+    dst: /usr/share/man/man8/netshiftd.8
+    file_info:
+      mode: 0644
+
+  - src: ./docs/man/netshift.yaml.5
+    dst: /usr/share/man/man5/netshift.yaml.5
+    file_info:
+      mode: 0644
+
+  - src: ./packaging/completions/netshift
+    dst: /usr/share/bash-completion/completions/netshift
+    file_info:
+      mode: 0644
+
+  - src: ./packaging/completions/_netshift
+    dst: /usr/share/zsh/vendor-completions/_netshift
+    file_info:
+      mode: 0644
+
+  - src: ./packaging/completions/netshift.fish
+    dst: /usr/share/fish/vendor_completions.d/netshift.fish
+    file_info:
+      mode: 0644
+
 scripts:
   postinstall: ./packaging/postinstall.sh
   preremove: ./packaging/preremove.sh

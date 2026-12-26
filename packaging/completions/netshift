@@ -1,0 +1,103 @@
+# bash completion for netshift
+_netshift() {
+	local cur prev cmd
+	COMPREPLY=()
+	cur="${COMP_WORDS[COMP_CWORD]}"
+	prev="${COMP_WORDS[COMP_CWORD-1]}"
+	cmd="${COMP_WORDS[1]}"
+
+	if [[ ${COMP_CWORD} -eq 1 ]]; then
+		COMPREPLY=( $(compgen -W "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter doctor speedtest integrations history init validate completion version help" -- "${cur}") )
+		return 0
+	fi
+
+	case "${prev}" in
+		--config|--socket|--output)
+			COMPREPLY=( $(compgen -f -- "${cur}") )
+			return 0
+			;;
+		--action)
+			COMPREPLY=( $(compgen -W "alert pause" -- "${cur}") )
+			return 0
+			;;
+		--range)
+			COMPREPLY=( $(compgen -W "24h 7d" -- "${cur}") )
+			return 0
+			;;
+		--allow-metered)
+			COMPREPLY=( $(compgen -W "on off" -- "${cur}") )
+			return 0
+			;;
+		--failover|--failback|--manual|--link-down|--link-up)
+			COMPREPLY=( $(compgen -W "on off" -- "${cur}") )
+			return 0
+			;;
+	esac
+
+	case "${cmd}" in
+		switch)
+			COMPREPLY=( $(compgen -W "primary backup --json --socket --config" -- "${cur}") )
+			;;
+		auto-dhcp|cellular-saver|data-cap|hooks)
+			COMPREPLY=( $(compgen -W "on off --json --socket --config --interval --interfaces --limit --action --override --on-failover --on-failback --on-degraded --test --timeout" -- "${cur}") )
+			;;
+		usage)
+			COMPREPLY=( $(compgen -W "reset --json --socket --config" -- "${cur}") )
+			;;
+		profile)
+			COMPREPLY=( $(compgen -W "set status balanced gaming server --json --socket --config" -- "${cur}") )
+			;;
+		nm|network-manager|netmgr)
+			COMPREPLY=( $(compgen -W "status mode auto enabled disabled --json --socket --config" -- "${cur}") )
+			;;
+		balance)
+			COMPREPLY=( $(compgen -W "status set off auto on --allow-metered --weight --weights --overflow-mbps --overflow-latency-ms --cooldown --json --socket --config" -- "${cur}") )
+			;;
+		vpn)
+			COMPREPLY=( $(compgen -W "status mode auto protect off --json --socket --config" -- "${cur}") )
+			;;
+		dns|conntrack|ipv6|rpfilter|rp-filter|rp_filter)
+			COMPREPLY=( $(compgen -W "status mode auto off flush --json --socket --config" -- "${cur}") )
+			;;
+		notify)
+			COMPREPLY=( $(compgen -W "list on off test events discord telegram ntfy webhook slack email pushover gotify teams set --json --socket --config --webhook-url --bot-token --chat-id --server-url --topic --token --priority --url --header --host --port --username --password --from --to --api-token --user-key --app-token --clear --failover --failback --manual --link-down --link-up" -- "${cur}") )
+			;;
+		web-auth)
+			COMPREPLY=( $(compgen -W "status set disable --password-stdin --socket --config" -- "${cur}") )
+			;;
+		web|web-lang)
+			COMPREPLY=( $(compgen -W "lang language list auto status en he ar ru es pt fr de zh --json --socket --config" -- "${cur}") )
+			;;
+		interfaces)
+			COMPREPLY=( $(compgen -W "reorder --json --socket --config" -- "${cur}") )
+			;;
+		metrics)
+			COMPREPLY=( $(compgen -W "--range --json --socket --config" -- "${cur}") )
+			;;
+		history)
+			COMPREPLY=( $(compgen -W "--limit --json --socket --config" -- "${cur}") )
+			;;
+		thresholds)
+			COMPREPLY=( $(compgen -W "--latency --loss --interval --cooldown --recovery --json --socket --config" -- "${cur}") )
+			;;
+		test-failover)
+			COMPREPLY=( $(compgen -W "--duration --json --socket --config" -- "${cur}") )
+			;;
+		init)
+			COMPREPLY=( $(compgen -W "--output" -- "${cur}") )
+			COMPREPLY+=( $(compgen -f -- "${cur}") )
+			;;
+		validate|daemon)
+			COMPREPLY=( $(compgen -W "--config" -- "${cur}") )
+			COMPREPLY+=( $(compgen -f -- "${cur}") )
+			;;
+		completion)
+			COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
+			;;
+		*)
+			COMPREPLY=( $(compgen -W "--json --socket --config" -- "${cur}") )
+			;;
+	esac
+	return 0
+}
+complete -F _netshift netshift

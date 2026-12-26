@@ -17,7 +17,8 @@
   <a href="https://matanboo.github.io/netshift/">Website</a> ·
   <a href="https://github.com/MatanBoo/netshift/releases">Releases</a> ·
   <a href="docs/docker.md">Docker</a> ·
-  <a href="docs/raspberry-pi.md">Raspberry Pi</a>
+  <a href="docs/raspberry-pi.md">Raspberry Pi</a> ·
+  <a href="docs/debian-packaging.md">Debian packaging</a>
 </p>
 
 Lightweight Linux multi-WAN failover daemon, CLI, and embedded Web UI / mobile PWA. `netshift` keeps two or more uplinks online at the same time, probes each one independently, and moves the IPv4 default route along an ordered priority chain when the active WAN disconnects or stays unstable.
@@ -237,6 +238,7 @@ These figures come from a live test on Matan's home server.
 | `netshift history [--limit N] [--json]` | Recent failover/failback events |
 | `netshift init [--output path]` | Write a commented starter config |
 | `netshift validate [--config path]` | Strictly validate a config file |
+| `netshift completion <bash\|zsh\|fish>` | Print a shell completion script |
 | `netshift version` | Print version and build info |
 
 Client commands talk to the daemon over `/run/netshift/netshift.sock` by default. Override with `--socket` or by pointing `--config` at a file that sets `api.socket`. After a packaged or one-line install, run client commands with `sudo` or add your user to the `netshift` group.

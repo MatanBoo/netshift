@@ -10,7 +10,7 @@ BINDIR ?= $(PREFIX)/bin
 SYSCONFDIR ?= /etc/netshift
 UNITDIR ?= /etc/systemd/system
 
-.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist packages preview
+.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist packages preview completions
 
 all: build
 
@@ -45,8 +45,14 @@ linux-arm64:
 
 dist: linux-amd64 linux-arm64
 
+completions: build
+	mkdir -p packaging/completions
+	bin/netshift completion bash > packaging/completions/netshift
+	bin/netshift completion zsh > packaging/completions/_netshift
+	bin/netshift completion fish > packaging/completions/netshift.fish
+
 # Requires nfpm on PATH. VERSION should be a semver without the leading v.
-packages: dist
+packages: dist completions
 	cp dist/netshift-linux-amd64 dist/netshift
 	GOARCH=amd64 VERSION=$(VERSION) nfpm package -f packaging/nfpm.yaml -p deb -t dist
 	GOARCH=amd64 VERSION=$(VERSION) nfpm package -f packaging/nfpm.yaml -p rpm -t dist

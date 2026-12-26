@@ -1,5 +1,14 @@
 /bin/
 /dist/
+/_build/
+/debian/.debhelper/
+/debian/netshift/
+/debian/files
+/debian/*.substvars
+/debian/*.debhelper
+/debian/*.debhelper.log
+/debian/debhelper-build-stamp
+/obj-*/
 /netshift
 /apt-dist/
 /pages-dist/

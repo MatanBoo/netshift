@@ -47,6 +47,9 @@ jobs:
           for script in packaging/*.sh; do
             sh -n "$script"
           done
+          sh -n debian/netshift.postinst
+          sh -n debian/netshift.prerm
+          sh -n debian/netshift.postrm
 
       - name: Validate workflow YAML and landing site files
         run: |
@@ -74,5 +77,53 @@ jobs:
               raise SystemExit("landing site must not recommend deprecated apt-key add")
           PY
 
+      - name: Check man pages
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y man-db groff
+          for page in docs/man/netshift.1 docs/man/netshiftd.8 docs/man/netshift.yaml.5; do
+            man --warnings=all -E UTF-8 -l "$page" >/dev/null
+            groff -man -ww -z "$page"
+          done
+
       - name: Build Docker image
         run: docker build -t netshift:ci .
+
+  debian-package:
+    name: Debian package and lintian
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install packaging tools
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git \
+            debhelper dh-sequence-golang golang-go golang-any lintian devscripts fakeroot \
+            dpkg-dev build-essential \
+            golang-github-vishvananda-netlink-dev \
+            golang-github-vishvananda-netns-dev \
+            golang-golang-x-crypto-dev \
+            golang-golang-x-net-dev \
+            golang-golang-x-sys-dev \
+            golang-gopkg-yaml.v3-dev
+
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Build Debian binary package
+        run: |
+          set -eu
+          # Permission tests such as read-only config writes are not meaningful as root.
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE" "$(dirname "$GITHUB_WORKSPACE")"
+          su builder -s /bin/bash -c 'dpkg-buildpackage -us -uc -b'
+
+      - name: Run lintian
+        run: |
+          set -eu
+          deb=$(ls ../netshift_*.deb | head -n 1)
+          lintian --fail-on error,warning "$deb"
+          lintian --info "$deb" || true

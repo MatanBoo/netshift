@@ -1,0 +1,3 @@
+#!/bin/sh
+# Convenience wrapper so the daemon can be started as netshiftd.
+exec /usr/bin/netshift daemon "$@"
