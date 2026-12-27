@@ -53,6 +53,9 @@ func redactNode(n *yaml.Node, key string) {
 			n.Value = MaskedSecret
 			n.Tag = "!!str"
 		}
+		if n.Tag == "!!str" && n.Value != MaskedSecret {
+			n.Value = RedactText(n.Value)
+		}
 	}
 }
 
@@ -88,7 +91,7 @@ func isSensitiveKey(key string) bool {
 	}
 	switch strings.ToLower(key) {
 	case "password", "passwd", "token", "bot_token", "api_token", "app_token",
-		"user_key", "webhook_url", "url", "secret", "password_hash", "authorization":
+		"user_key", "webhook_url", "url", "secret", "password_hash", "authorization", "topic":
 		return true
 	}
 	return sensitiveKey.MatchString(key)
@@ -99,10 +102,16 @@ var (
 	authHeader   = regexp.MustCompile(`(?i)(authorization[=:]\s*)([^\r\n]+)`)
 	bearerToken  = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._\-+=/]+`)
 	urlWithCreds = regexp.MustCompile(`(?i)https?://[^\s]+`)
+	jsonSecret   = regexp.MustCompile(`(?i)("[a-z_]*(?:password|passwd|password_hash|token|secret|api_key|user_key|webhook_url|topic)"\s*:\s*)"(?:[^"\\]|\\.)*"`)
+	telegramBot  = regexp.MustCompile(`(?i)(api\.telegram\.org/bot)[0-9]+:[A-Za-z0-9_\-]+`)
+	urlUserInfo  = regexp.MustCompile(`(?i)([a-z][a-z0-9+.\-]*://)[^/\s"'@]+@`)
 )
 
 // RedactText masks secrets in free-form logs and diagnostic output.
 func RedactText(s string) string {
+	s = jsonSecret.ReplaceAllString(s, `${1}"`+MaskedSecret+`"`)
+	s = telegramBot.ReplaceAllString(s, `${1}`+MaskedSecret)
+	s = urlUserInfo.ReplaceAllString(s, `${1}`+MaskedSecret+`@`)
 	s = bearerToken.ReplaceAllString(s, `${1}`+MaskedSecret)
 	s = authHeader.ReplaceAllString(s, `${1}`+MaskedSecret)
 	s = secretAssign.ReplaceAllString(s, `${1}`+MaskedSecret)

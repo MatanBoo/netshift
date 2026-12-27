@@ -118,8 +118,9 @@ type Daemon struct {
 	recovery        *recovery.Engine
 
 	pendingApply *pendingApplyRuntime
+	applyMu      sync.Mutex
 	probeCtx     context.Context
-	probeLooping map[string]bool
+	probeLooping map[*ifaceRuntime]bool
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -179,7 +180,6 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		rpMgr:            defaultRPFilterManager(),
 		recovery:         defaultRecoveryEngine(),
 	}
-	d.refreshManagersLocked()
 	d.wakes[primary] = d.primaryWake
 	d.wakes[backup] = d.backupWake
 	d.rebuildIfacesLocked()
@@ -209,6 +209,7 @@ func (d *Daemon) LoadRuntimeState() error {
 		d.notify.SetConfig(d.cfg.Notifications)
 	}
 	d.applyLoadedState(st)
+	d.syncConfiguredBackupLocked()
 	d.rebuildIfacesLocked()
 	d.syncEngineSettingsLocked()
 	return nil
@@ -344,18 +345,18 @@ func (d *Daemon) startMissingProbeLoops(ctx context.Context) {
 	d.mu.Lock()
 	ifaces := append([]*ifaceRuntime(nil), d.ifaces...)
 	if d.probeLooping == nil {
-		d.probeLooping = map[string]bool{}
+		d.probeLooping = map[*ifaceRuntime]bool{}
 	}
 	d.mu.Unlock()
 	for _, iface := range ifaces {
 		iface := iface
 		name := iface.cfg.Name
 		d.mu.Lock()
-		if d.probeLooping[name] {
+		if d.probeLooping[iface] {
 			d.mu.Unlock()
 			continue
 		}
-		d.probeLooping[name] = true
+		d.probeLooping[iface] = true
 		d.mu.Unlock()
 		wake := d.wakeChan(name)
 		go d.dynamicProbeLoop(ctx, iface, wake, func(slow bool) {
@@ -367,28 +368,6 @@ func (d *Daemon) startMissingProbeLoops(ctx context.Context) {
 			d.mu.Unlock()
 		})
 	}
-}
-
-func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
-	d.dynamicProbeLoop(ctx, iface, d.wakeChan(iface.cfg.Name), func(slow bool) {
-		d.mu.Lock()
-		if d.slowWait == nil {
-			d.slowWait = map[string]bool{}
-		}
-		d.slowWait[iface.cfg.Name] = slow
-		d.mu.Unlock()
-	})
-}
-
-func (d *Daemon) backupProbeLoop(ctx context.Context) {
-	d.dynamicProbeLoop(ctx, d.backup, d.backupWake, func(slow bool) {
-		d.mu.Lock()
-		if d.slowWait == nil {
-			d.slowWait = map[string]bool{}
-		}
-		d.slowWait[d.backup.cfg.Name] = slow
-		d.mu.Unlock()
-	})
 }
 
 func (d *Daemon) wakeChan(name string) chan struct{} {
@@ -415,11 +394,28 @@ func (d *Daemon) probeTimeout() time.Duration {
 	return timeout
 }
 
+func (d *Daemon) ifaceActiveLocked(iface *ifaceRuntime) bool {
+	for _, item := range d.ifaces {
+		if item == iface {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
 	d.probeOnce(ctx, iface, d.probeTimeout())
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
+		d.mu.Lock()
+		if !d.ifaceActiveLocked(iface) {
+			delete(d.probeLooping, iface)
+			delete(d.slowWait, iface.cfg.Name)
+			d.mu.Unlock()
+			return
+		}
+		d.mu.Unlock()
 		interval := d.probeInterval(iface)
 		fast := d.fastProbeInterval()
 		setSlow(interval > fast)
@@ -468,12 +464,13 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 		return
 	}
 	link = d.rememberGatewayLocked(iface, link)
+	targets := append([]string(nil), d.cfg.Probes.Targets...)
 	d.mu.Unlock()
 
 	sample := health.Sample{Time: now}
 	if link.Exists && link.LinkUp && link.HasIP && link.HasGW {
 		pctx, cancel := context.WithTimeout(ctx, timeout)
-		results := probe.ProbeAll(pctx, d.prober, name, link.Address, d.cfg.Probes.Targets, timeout)
+		results := probe.ProbeAll(pctx, d.prober, name, link.Address, targets, timeout)
 		cancel()
 		round := probe.AggregateRound(results)
 		sample.Success = round.Success

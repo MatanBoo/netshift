@@ -436,7 +436,3 @@ func (d *DemoController) History(limit int) any {
 	copy(out, d.history[start:])
 	return out
 }
-
-func DemoWebConfig() config.WebConfig {
-	return config.WebConfig{Enabled: true, Listen: "127.0.0.1:8080"}
-}

@@ -525,11 +525,7 @@ func (d *Daemon) TestFailover(duration time.Duration) error {
 	d.test.prevMode = d.engine.Mode()
 	d.engine.SetHold(true)
 	decision := failover.Decision{From: from, To: backup.Name, Reason: "failover test", Switch: from != backup.Name}
-	if from != backup.Name {
-		_, _ = d.engine.ForceManual(now, backup.Name)
-	} else {
-		d.engine.ForceManual(now, backup.Name)
-	}
+	_, _ = d.engine.ForceManual(now, backup.Name)
 	active := d.engine.Active()
 	d.mu.Unlock()
 
@@ -625,8 +621,8 @@ func (d *Daemon) CheckPassword(password string) bool {
 	if password == "" {
 		return false
 	}
-	if enabled && hash != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
-		return true
+	if enabled && hash != "" {
+		return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 	}
 	return secretEqual(password, cfgPass)
 }
@@ -645,16 +641,12 @@ func secretEqual(got, want string) bool {
 func (d *Daemon) CheckBearer(token string) bool {
 	d.mu.Lock()
 	cfgToken := strings.TrimSpace(d.cfg.Web.Token)
-	cfgPass := strings.TrimSpace(d.cfg.Web.Password)
 	d.mu.Unlock()
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return false
 	}
 	if secretEqual(token, cfgToken) {
-		return true
-	}
-	if secretEqual(token, cfgPass) {
 		return true
 	}
 	return d.CheckPassword(token)

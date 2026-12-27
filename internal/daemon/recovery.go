@@ -61,8 +61,9 @@ func (d *Daemon) maybeRecover(now time.Time) {
 
 	for _, name := range due {
 		ob := byName[name]
-		ev := eng.Recover(now, ob, false)
-		d.logRecovery(ev)
+		go func() {
+			d.logRecovery(eng.Recover(now, ob, false))
+		}()
 	}
 }
 

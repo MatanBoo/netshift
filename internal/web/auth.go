@@ -127,33 +127,35 @@ type combinedAuth struct {
 	cfg  staticAuth
 }
 
-func (c combinedAuth) AuthRequired() bool {
-	if c.cfg.AuthRequired() {
-		return true
-	}
+// useLive reports whether the live controller owns authentication. When it
+// does, the startup config password must not be accepted as a fallback.
+func (c combinedAuth) useLive() bool {
 	return c.live != nil && c.live.AuthRequired()
 }
+func (c combinedAuth) AuthRequired() bool {
+	return c.useLive() || c.cfg.AuthRequired()
+}
 func (c combinedAuth) CheckPassword(password string) bool {
-	if c.live != nil && c.live.CheckPassword(password) {
-		return true
+	if c.useLive() {
+		return c.live.CheckPassword(password)
 	}
 	return c.cfg.CheckPassword(password)
 }
 func (c combinedAuth) CheckBearer(token string) bool {
-	if c.live != nil && c.live.CheckBearer(token) {
-		return true
+	if c.useLive() {
+		return c.live.CheckBearer(token)
 	}
 	return c.cfg.CheckBearer(token)
 }
 func (c combinedAuth) CreateSession() (string, error) {
-	if c.live != nil && c.live.AuthRequired() {
+	if c.useLive() {
 		return c.live.CreateSession()
 	}
 	return c.cfg.CreateSession()
 }
 func (c combinedAuth) ValidSession(id string) bool {
-	if c.live != nil && c.live.ValidSession(id) {
-		return true
+	if c.useLive() {
+		return c.live.ValidSession(id)
 	}
 	return c.cfg.ValidSession(id)
 }

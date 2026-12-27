@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -89,7 +90,26 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		serveStatic(w, r, static, fileServer)
 	})
-	return securityHeaders(mux)
+	return securityHeaders(sameOriginOnly(mux))
+}
+
+// sameOriginOnly rejects state-changing requests sent by another web origin.
+// Non-browser clients send no Origin header and are allowed.
+func sameOriginOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			site := r.Header.Get("Sec-Fetch-Site")
+			origin := r.Header.Get("Origin")
+			if site != "same-origin" && site != "none" && origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || !strings.EqualFold(u.Host, r.Host) {
+					writeError(w, http.StatusForbidden, "cross-origin request blocked")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func registerAPI(mux *http.ServeMux, ctrl api.Controller) {

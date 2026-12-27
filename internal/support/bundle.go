@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -100,14 +99,6 @@ func Build(in Input) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-// WriteFile writes the bundle to path, creating parent directories as needed.
-func WriteFile(path string, payload []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && filepath.Dir(path) != "." {
-		return err
-	}
-	return os.WriteFile(path, payload, 0o600)
 }
 
 func collectNetworkState() string {

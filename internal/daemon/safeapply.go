@@ -46,14 +46,9 @@ func (d *Daemon) ValidateConfigYAML(yamlText string) error {
 }
 
 func (d *Daemon) ApplyConfig(req api.ConfigApplyRequest) (api.ConfigApplyStatus, error) {
+	d.applyMu.Lock()
+	defer d.applyMu.Unlock()
 	yamlText := req.YAML
-	if strings.TrimSpace(yamlText) == "" && strings.TrimSpace(req.Path) != "" {
-		data, err := os.ReadFile(req.Path)
-		if err != nil {
-			return api.ConfigApplyStatus{}, err
-		}
-		yamlText = string(data)
-	}
 	if strings.TrimSpace(yamlText) == "" {
 		return api.ConfigApplyStatus{}, fmt.Errorf("yaml is required")
 	}
@@ -100,6 +95,9 @@ func (d *Daemon) ApplyConfig(req api.ConfigApplyRequest) (api.ConfigApplyStatus,
 		}
 	}
 
+	if req.Confirm && prevYAML == "" {
+		return api.ConfigApplyStatus{}, fmt.Errorf("safe apply needs a readable current config to roll back to")
+	}
 	if err := d.writeAndReload([]byte(yamlText)); err != nil {
 		_ = d.writeAndReload([]byte(prevYAML))
 		return api.ConfigApplyStatus{}, err
@@ -126,7 +124,7 @@ func (d *Daemon) ApplyConfig(req api.ConfigApplyRequest) (api.ConfigApplyStatus,
 	path := d.pendingPathLocked()
 	d.mu.Unlock()
 	if err := config.SavePendingApply(path, pending); err != nil {
-		if _, rbErr := d.rollbackPending("rollback", "safe apply rolled back because pending state could not be persisted"); rbErr != nil {
+		if _, rbErr := d.rollbackPendingLocked("rollback", "safe apply rolled back because pending state could not be persisted"); rbErr != nil {
 			d.log.Warn("rollback after pending persist failure failed", "err", rbErr)
 		}
 		return api.ConfigApplyStatus{}, fmt.Errorf("persist pending safe-apply: %w", err)
@@ -137,6 +135,8 @@ func (d *Daemon) ApplyConfig(req api.ConfigApplyRequest) (api.ConfigApplyStatus,
 }
 
 func (d *Daemon) ConfirmConfig() (api.ConfigApplyStatus, error) {
+	d.applyMu.Lock()
+	defer d.applyMu.Unlock()
 	d.mu.Lock()
 	pending := d.pendingApply
 	if pending == nil || !pending.state.Pending {
@@ -223,6 +223,12 @@ func (d *Daemon) armPendingTimer(timeout time.Duration) {
 }
 
 func (d *Daemon) rollbackPending(mode, reason string) (api.ConfigApplyStatus, error) {
+	d.applyMu.Lock()
+	defer d.applyMu.Unlock()
+	return d.rollbackPendingLocked(mode, reason)
+}
+
+func (d *Daemon) rollbackPendingLocked(mode, reason string) (api.ConfigApplyStatus, error) {
 	d.mu.Lock()
 	pending := d.pendingApply
 	if pending == nil || !pending.state.Pending {
@@ -235,19 +241,28 @@ func (d *Daemon) rollbackPending(mode, reason string) (api.ConfigApplyStatus, er
 	snap := pending.state
 	path := d.pendingPathLocked()
 	statePath := d.cfg.StateFile
-	d.pendingApply = nil
 	d.mu.Unlock()
 
 	if snap.PreviousYAML != "" {
 		if err := d.writeAndReload([]byte(snap.PreviousYAML)); err != nil {
 			d.log.Warn("rollback reload failed", "err", err)
+			d.armPendingTimer(30 * time.Second)
 			return api.ConfigApplyStatus{}, err
 		}
 	}
 	if statePath != "" && snap.PreviousState != "" {
 		_ = os.WriteFile(statePath, []byte(snap.PreviousState), 0o600)
 		_ = d.LoadRuntimeState()
+		d.mu.Lock()
+		probeCtx := d.probeCtx
+		d.mu.Unlock()
+		if probeCtx != nil {
+			d.startMissingProbeLoops(probeCtx)
+		}
 	}
+	d.mu.Lock()
+	d.pendingApply = nil
+	d.mu.Unlock()
 	_ = config.ClearPendingApply(path)
 	d.ensureDefaultRoute("config-rollback")
 	d.recordConfigEvent(mode, reason)
@@ -270,15 +285,16 @@ func (d *Daemon) writeAndReload(yamlBytes []byte) error {
 			return err
 		}
 	}
-	if overlaid, overlayErr := config.OverlayStateFile(cfg); overlayErr == nil {
-		cfg = overlaid
+	if err := d.reloadConfig(cfg); err != nil {
+		return err
 	}
-	return d.reloadConfig(cfg)
+	return d.persistRuntimeState()
 }
 
 func (d *Daemon) reloadConfig(cfg config.Config) error {
 	d.mu.Lock()
 	d.cfg = cfg
+	d.configuredBackup = cfg.Interfaces.Backup.Name
 	d.autoDHCP = cfg.AutoDHCP
 	d.ecoStandby = cfg.EcoStandby
 	d.cfg.EcoStandby = d.ecoStandby
