@@ -183,7 +183,15 @@ func (d *Daemon) buildRoutePlanLocked(active string, snaps []failover.Snapshot) 
 func (d *Daemon) applyRoutePlan(plan route.Plan) error {
 	d.routeMu.Lock()
 	defer d.routeMu.Unlock()
-	return route.ReconcilePlan(d.routes, plan)
+	err := route.ReconcilePlan(d.routes, plan)
+	if err != nil {
+		if guardErr := route.GuardPlan(d.routes, plan.Specs...); guardErr != nil {
+			d.log.Warn("route reconcile failed and default-route fail-safe could not recover", "err", err, "guard", guardErr)
+		} else {
+			d.log.Warn("route reconcile failed; default-route fail-safe kept a working default", "err", err)
+		}
+	}
+	return err
 }
 
 func (d *Daemon) loadBalanceStatusLocked() api.LoadBalanceStatus {

@@ -21,6 +21,17 @@
 <body>
   <div class="bg" aria-hidden="true"></div>
 
+  <div id="safe-apply-banner" class="safe-apply-banner" hidden>
+    <div class="safe-apply-copy">
+      <strong data-i18n="safeApplyBannerTitle">Safe apply pending</strong>
+      <span id="safe-apply-countdown" data-i18n="safeApplyCountdown">Confirm within 60s or the previous config is restored.</span>
+    </div>
+    <div class="safe-apply-actions">
+      <button class="btn btn-primary" id="safe-apply-confirm" type="button" data-i18n="safeApplyConfirm">Confirm</button>
+      <button class="btn" id="safe-apply-rollback" type="button" data-i18n="safeApplyRollback">Rollback Now</button>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand">
       <img class="brand-mark" src="/icons/icon.svg" alt="">
@@ -289,6 +300,7 @@
               </div>
               <div class="channel-actions">
                 <button class="btn" id="doctor-run" type="button" data-i18n="doctorRun">Run diagnostics</button>
+                <button class="btn" id="support-bundle" type="button" data-i18n="supportBundle">Download Support Bundle</button>
               </div>
               <p class="muted" id="doctor-summary"></p>
               <ul class="doctor-list" id="doctor-list"></ul>
@@ -844,6 +856,7 @@
           <div class="subtabs" role="tablist">
             <button class="tab is-active" type="button" data-sub="system" data-panel="password" data-i18n="webUiPassword">Web UI Password</button>
             <button class="tab" type="button" data-sub="system" data-panel="nm" data-i18n="nmHarmony">NetworkManager harmony</button>
+            <button class="tab" type="button" data-sub="system" data-panel="config" data-i18n="configEditor">Configuration</button>
             <button class="tab" type="button" data-sub="system" data-panel="integrations" data-i18n="integrations">Integrations</button>
           </div>
 
@@ -869,6 +882,27 @@
               </div>
               <p id="auth-status" class="channel-status" hidden></p>
             </div>
+          </div>
+
+          <div class="subpanel" data-subpanel="system" data-panel="config">
+            <div class="saver-row">
+              <div>
+                <strong data-i18n="configEditor">Configuration</strong>
+                <p class="muted" data-i18n="configEditorHelp">Edit the live YAML, validate it, then save. Safe Apply starts a 60s rollback window so a bad change cannot lock you out in the field.</p>
+              </div>
+            </div>
+            <label class="saver-field"><span data-i18n="configYaml">config.yaml</span>
+              <textarea id="config-yaml" class="config-yaml" rows="12" spellcheck="false"></textarea>
+            </label>
+            <label class="saver-toggle">
+              <input id="safe-apply-toggle" type="checkbox" checked>
+              <span data-i18n="safeApplyToggle">Safe Apply (60s auto-rollback)</span>
+            </label>
+            <div class="channel-actions">
+              <button class="btn" id="config-validate" type="button" data-i18n="configValidate">Validate</button>
+              <button class="btn btn-primary" id="config-save" type="button" data-i18n="save">Save</button>
+            </div>
+            <p id="config-status" class="channel-status" hidden></p>
           </div>
 
           <div class="subpanel" data-subpanel="system" data-panel="nm">

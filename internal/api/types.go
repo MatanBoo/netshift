@@ -82,6 +82,7 @@ type Status struct {
 	RPFilter            RPFilterStatus       `json:"rp_filter"`
 	Recovery            RecoveryStatus       `json:"recovery"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+	ConfigApply         ConfigApplyStatus    `json:"config_apply"`
 }
 
 // RecoveryLinkStatus is live auto-recovery state for one interface.
@@ -539,6 +540,41 @@ type Controller interface {
 	Recovery() RecoveryStatus
 	UpdateRecovery(RecoveryRequest) error
 	Doctor() DoctorReport
+}
+
+// ReliabilityController is implemented by the daemon and demo UI for safe
+// config apply, rollback, and redacted support bundles.
+type ReliabilityController interface {
+	ConfigDocument() (ConfigDocument, error)
+	ValidateConfigYAML(yamlText string) error
+	ApplyConfig(req ConfigApplyRequest) (ConfigApplyStatus, error)
+	ConfirmConfig() (ConfigApplyStatus, error)
+	RollbackConfig() (ConfigApplyStatus, error)
+	ConfigApplyStatus() ConfigApplyStatus
+	SupportBundle() (filename string, payload []byte, err error)
+}
+
+// ConfigDocument is the live on-disk configuration.
+type ConfigDocument struct {
+	Path string `json:"path"`
+	YAML string `json:"yaml"`
+}
+
+// ConfigApplyRequest starts a safe or immediate config apply.
+type ConfigApplyRequest struct {
+	YAML    string `json:"yaml"`
+	Path    string `json:"path,omitempty"`
+	Confirm bool   `json:"confirm"`
+	Timeout string `json:"timeout,omitempty"`
+}
+
+// ConfigApplyStatus reports whether a rollback window is active.
+type ConfigApplyStatus struct {
+	Pending          bool    `json:"pending"`
+	RemainingSeconds float64 `json:"remaining_seconds"`
+	TimeoutSeconds   int     `json:"timeout_seconds,omitempty"`
+	Deadline         string  `json:"deadline,omitempty"`
+	ConfigPath       string  `json:"config_path,omitempty"`
 }
 
 // Wave2Controller is implemented by the daemon and demo UI for v0.3 features.

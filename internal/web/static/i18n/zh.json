@@ -388,5 +388,21 @@
   "recoveryNow": "立即恢复",
   "recoverySaved": "已保存自动恢复设置",
   "recoveryTriggered": "已开始恢复",
-  "doctorCheckRecovery": "USB / 调制解调器自动恢复"
+  "doctorCheckRecovery": "USB / 调制解调器自动恢复",
+  "safeApplyBannerTitle": "安全应用待确认",
+  "safeApplyCountdown": "请在 {seconds} 秒内确认，否则将恢复先前配置。",
+  "safeApplyConfirm": "确认",
+  "safeApplyRollback": "立即回滚",
+  "safeApplyToggle": "安全应用（60 秒自动回滚）",
+  "safeApplyStarted": "已开始安全应用。请在计时结束前确认。",
+  "safeApplyConfirmed": "配置已确认",
+  "safeApplyRolledBack": "已恢复先前配置",
+  "configEditor": "配置",
+  "configEditorHelp": "编辑当前 YAML，先校验再保存。安全应用会开启 60 秒回滚窗口，避免错误更改在现场把你锁在外面。",
+  "configYaml": "config.yaml",
+  "configValidate": "校验",
+  "configValid": "配置有效",
+  "configSaved": "配置已保存",
+  "supportBundle": "下载支持包",
+  "supportBundleReady": "支持包已下载"
 }

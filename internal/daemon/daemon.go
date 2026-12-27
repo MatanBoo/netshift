@@ -116,6 +116,10 @@ type Daemon struct {
 	ipv6Stopping    bool
 	rpMgr           *rpfilter.Manager
 	recovery        *recovery.Engine
+
+	pendingApply *pendingApplyRuntime
+	probeCtx     context.Context
+	probeLooping map[string]bool
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
@@ -252,8 +256,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	probeCtx, cancelProbes := context.WithCancel(ctx)
 	defer cancelProbes()
+	d.mu.Lock()
+	d.probeCtx = probeCtx
+	d.mu.Unlock()
 	d.startProbeLoops(probeCtx)
 	d.startNMHarmony(probeCtx)
+	d.ensureDefaultRoute("startup")
+	d.resumePendingApply()
 
 	apiErr := make(chan error, 2)
 	go func() {
@@ -295,6 +304,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
+			d.ensureDefaultRoute("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -306,6 +316,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
+			d.ensureDefaultRoute("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -326,12 +337,27 @@ func (d *Daemon) Run(ctx context.Context) error {
 }
 
 func (d *Daemon) startProbeLoops(ctx context.Context) {
+	d.startMissingProbeLoops(ctx)
+}
+
+func (d *Daemon) startMissingProbeLoops(ctx context.Context) {
 	d.mu.Lock()
 	ifaces := append([]*ifaceRuntime(nil), d.ifaces...)
+	if d.probeLooping == nil {
+		d.probeLooping = map[string]bool{}
+	}
 	d.mu.Unlock()
 	for _, iface := range ifaces {
 		iface := iface
-		wake := d.wakeChan(iface.cfg.Name)
+		name := iface.cfg.Name
+		d.mu.Lock()
+		if d.probeLooping[name] {
+			d.mu.Unlock()
+			continue
+		}
+		d.probeLooping[name] = true
+		d.mu.Unlock()
+		wake := d.wakeChan(name)
 		go d.dynamicProbeLoop(ctx, iface, wake, func(slow bool) {
 			d.mu.Lock()
 			if d.slowWait == nil {

@@ -516,12 +516,16 @@ html[dir="rtl"] .saver-expand[aria-expanded="true"] .chevron { transform: scaleX
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
   background: var(--ink);
   color: var(--bg);
   padding: 10px 16px;
-  border-radius: 999px;
+  border-radius: 16px;
   box-shadow: var(--shadow);
-  z-index: 20;
+  z-index: 40;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
 }
 
 .login {
@@ -845,6 +849,44 @@ bdi, .ltr {
   box-shadow: var(--shadow);
 }
 
+.safe-apply-banner {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--warn) 22%, var(--bg));
+  color: var(--ink);
+  border-bottom: 2px solid var(--warn);
+  box-shadow: var(--shadow);
+}
+.safe-apply-banner[hidden] { display: none; }
+.safe-apply-copy { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.safe-apply-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.safe-apply-actions .btn { min-height: 42px; }
+.config-yaml {
+  width: 100%;
+  min-height: 180px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--btn);
+  color: var(--ink);
+  resize: vertical;
+}
+.saver-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+
 @media (max-width: 759px) {
   .hero { padding: 16px; gap: 14px; }
   .hero h1 { font-size: 1.7rem; }
@@ -860,7 +902,11 @@ bdi, .ltr {
   .btn { min-height: 42px; }
   .notify { padding: 14px; }
   .notify-head { align-items: flex-start; }
-  .channel-actions .btn { flex: 1 1 120px; }
+  .channel-actions .btn { flex: 1 1 160px; white-space: normal; line-height: 1.25; }
+  .shell { padding-bottom: 88px; }
+  .safe-apply-banner { padding: 12px 14px; }
+  .safe-apply-actions { width: 100%; }
+  .safe-apply-actions .btn { flex: 1 1 140px; }
   .usage-card, .chart-card { padding: 14px; }
   #history-chart { height: 200px; }
   .topbar { align-items: center; gap: 8px; flex-wrap: wrap; }

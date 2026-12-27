@@ -371,6 +371,7 @@ func NewMux(ctrl Controller) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	registerWave2(mux, ctrl, "/v1")
+	RegisterReliability(mux, ctrl, "")
 	return mux
 }
 

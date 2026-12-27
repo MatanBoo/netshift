@@ -266,6 +266,7 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	registerWave2API(mux, ctrl)
+	api.RegisterReliability(mux, ctrl, "/api", "")
 }
 
 func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {

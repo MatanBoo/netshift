@@ -189,6 +189,50 @@ An existing file is never overwritten.
 .B validate " [" \-\-config " path]"
 Strictly validate a config file.
 .TP
+.B config show " [" \-\-json "]"
+Print the live configuration document from the daemon.
+.TP
+.B config validate " [path]"
+Validate a config file without applying it.
+If
+.I path
+is omitted, the default
+.I /etc/netshift/config.yaml
+is used.
+.TP
+.B config apply " <path> [" \-\-confirm "] [" \-\-timeout " 60s] [" \-\-json "]"
+Apply
+.IR path .
+With
+.BR \-\-confirm ,
+snapshot the current known-good config, apply the new file, and start an
+automatic rollback timer.
+If
+.B "netshift config confirm"
+is not run before the timer expires, the previous config is restored and
+routes are reapplied.
+Without
+.BR \-\-confirm ,
+the new file is applied immediately.
+.TP
+.B config confirm " [" \-\-json "]"
+Confirm a pending safe apply and cancel the rollback timer.
+.TP
+.B config rollback " [" \-\-json "]"
+Immediately roll back a pending safe apply.
+.TP
+.B config status " [" \-\-json "]"
+Show whether a rollback timer is active and how many seconds remain.
+.TP
+.B support\-bundle " [" \-o " path.tar.gz]"
+Write a redacted support archive with version, config, status, doctor,
+network state, history, and recent daemon logs.
+Secrets such as passwords, tokens, webhook URLs, and password hashes are
+replaced with
+.BR ******** .
+The default filename is
+.IR netshift\-support\-YYYYMMDD\-HHMMSS.tar.gz .
+.TP
 .B completion " <bash|zsh|fish>"
 Print a shell completion script for the named shell.
 .TP

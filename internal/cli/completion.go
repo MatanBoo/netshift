@@ -33,7 +33,7 @@ func completionScript(shell string) (string, bool) {
 	}
 }
 
-const completionCommands = "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate completion version help"
+const completionCommands = "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate config support-bundle completion version help"
 
 const bashCompletion = `# bash completion for netshift
 _netshift() {
@@ -135,6 +135,14 @@ _netshift() {
 			COMPREPLY=( $(compgen -W "--config" -- "${cur}") )
 			COMPREPLY+=( $(compgen -f -- "${cur}") )
 			;;
+		config)
+			COMPREPLY=( $(compgen -W "show validate apply confirm rollback status --confirm --timeout --json --socket --config" -- "${cur}") )
+			COMPREPLY+=( $(compgen -f -- "${cur}") )
+			;;
+		support-bundle)
+			COMPREPLY=( $(compgen -W "-o --output --socket --config" -- "${cur}") )
+			COMPREPLY+=( $(compgen -f -- "${cur}") )
+			;;
 		completion)
 			COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
 			;;
@@ -187,6 +195,8 @@ _netshift() {
 		'history:show recent failover events'
 		'init:write a commented starter config'
 		'validate:strictly validate a config file'
+		'config:validate, safely apply, confirm, or roll back configuration'
+		'support-bundle:write a redacted diagnostic support archive'
 		'completion:print a shell completion script'
 		'version:print version and build info'
 		'help:show command usage'
@@ -262,6 +272,12 @@ _netshift() {
 				validate|daemon)
 					_arguments '--config[config file]:file:_files'
 					;;
+				config)
+					_arguments '1:action:(show validate apply confirm rollback status)' '2:path:_files' '--confirm' '--timeout[rollback window]:timeout:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				support-bundle)
+					_arguments '-o[output archive]:file:_files' '--output[output archive]:file:_files' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
 				completion)
 					_arguments '1:shell:(bash zsh fish)'
 					;;
@@ -312,13 +328,15 @@ complete -c netshift -n '__fish_use_subcommand' -a integrations -d 'Print Promet
 complete -c netshift -n '__fish_use_subcommand' -a history -d 'Show recent failover events'
 complete -c netshift -n '__fish_use_subcommand' -a init -d 'Write a commented starter config'
 complete -c netshift -n '__fish_use_subcommand' -a validate -d 'Strictly validate a config file'
+complete -c netshift -n '__fish_use_subcommand' -a config -d 'Validate, safely apply, confirm, or roll back configuration'
+complete -c netshift -n '__fish_use_subcommand' -a support-bundle -d 'Write a redacted diagnostic support archive'
 complete -c netshift -n '__fish_use_subcommand' -a completion -d 'Print a shell completion script'
 complete -c netshift -n '__fish_use_subcommand' -a version -d 'Print version and build info'
 complete -c netshift -n '__fish_use_subcommand' -a help -d 'Show command usage'
 
-complete -c netshift -n '__fish_seen_subcommand_from status auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history' -l json -d 'Print JSON'
-complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history validate daemon' -l socket -d 'Daemon Unix socket' -r
-complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history validate daemon' -l config -d 'Config file' -r
+complete -c netshift -n '__fish_seen_subcommand_from status auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history config' -l json -d 'Print JSON'
+complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history validate daemon config support-bundle' -l socket -d 'Daemon Unix socket' -r
+complete -c netshift -n '__fish_seen_subcommand_from status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter recovery doctor speedtest integrations history validate daemon config support-bundle' -l config -d 'Config file' -r
 
 complete -c netshift -n '__fish_seen_subcommand_from switch' -a 'primary backup'
 complete -c netshift -n '__fish_seen_subcommand_from auto-dhcp cellular-saver data-cap hooks' -a 'on off'
@@ -336,6 +354,10 @@ complete -c netshift -n '__fish_seen_subcommand_from web' -a 'lang language'
 complete -c netshift -n '__fish_seen_subcommand_from web-lang' -a 'list auto status en he ar ru es pt fr de zh'
 complete -c netshift -n '__fish_seen_subcommand_from interfaces' -a reorder
 complete -c netshift -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
+complete -c netshift -n '__fish_seen_subcommand_from config' -a 'show validate apply confirm rollback status'
+complete -c netshift -n '__fish_seen_subcommand_from config' -l confirm -d 'Start a safe apply with automatic rollback'
+complete -c netshift -n '__fish_seen_subcommand_from config' -l timeout -d 'Rollback window, default 60s' -r
+complete -c netshift -n '__fish_seen_subcommand_from support-bundle' -s o -l output -d 'Output .tar.gz path' -r
 
 complete -c netshift -n '__fish_seen_subcommand_from cellular-saver' -l interval -d 'Standby probe interval' -r
 complete -c netshift -n '__fish_seen_subcommand_from cellular-saver data-cap' -l interfaces -d 'Comma-separated interfaces' -r

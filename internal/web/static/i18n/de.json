@@ -388,5 +388,21 @@
   "recoveryNow": "Jetzt wiederherstellen",
   "recoverySaved": "Einstellungen der Auto-Wiederherstellung gespeichert",
   "recoveryTriggered": "Wiederherstellung gestartet",
-  "doctorCheckRecovery": "USB-/Modem-Auto-Wiederherstellung"
+  "doctorCheckRecovery": "USB-/Modem-Auto-Wiederherstellung",
+  "safeApplyBannerTitle": "Sicheres Apply ausstehend",
+  "safeApplyCountdown": "Innerhalb von {seconds}s bestätigen, sonst wird die vorherige Konfiguration wiederhergestellt.",
+  "safeApplyConfirm": "Bestätigen",
+  "safeApplyRollback": "Jetzt zurücksetzen",
+  "safeApplyToggle": "Sicheres Apply (Auto-Rollback nach 60s)",
+  "safeApplyStarted": "Sicheres Apply gestartet. Vor Ablauf des Timers bestätigen.",
+  "safeApplyConfirmed": "Konfiguration bestätigt",
+  "safeApplyRolledBack": "Vorherige Konfiguration wiederhergestellt",
+  "configEditor": "Konfiguration",
+  "configEditorHelp": "Live-YAML bearbeiten, prüfen und speichern. Sicheres Apply startet ein 60s-Rollback-Fenster, damit eine schlechte Änderung Sie im Feld nicht aussperrt.",
+  "configYaml": "config.yaml",
+  "configValidate": "Prüfen",
+  "configValid": "Konfiguration ist gültig",
+  "configSaved": "Konfiguration gespeichert",
+  "supportBundle": "Support-Paket herunterladen",
+  "supportBundleReady": "Support-Paket heruntergeladen"
 }

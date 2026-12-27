@@ -77,15 +77,22 @@ func ensureDefault(spec Spec) error {
 	for _, r := range defaults {
 		if r.Priority == spec.Metric && gwEqual(r.Gw, gw) {
 			haveDesired = true
+			break
+		}
+	}
+	// Install the desired default before deleting stale ones so a failed
+	// replace cannot leave the host without a working default route.
+	if !haveDesired {
+		if err := netlink.RouteReplace(&desired); err != nil {
+			return fmt.Errorf("install default route on %s metric %d: %w", spec.Iface, spec.Metric, err)
+		}
+	}
+	for _, r := range defaults {
+		if r.Priority == spec.Metric && gwEqual(r.Gw, gw) {
 			continue
 		}
 		if err := netlink.RouteDel(&r); err != nil {
 			return fmt.Errorf("delete stale default route on %s metric %d: %w", spec.Iface, r.Priority, err)
-		}
-	}
-	if !haveDesired {
-		if err := netlink.RouteReplace(&desired); err != nil {
-			return fmt.Errorf("install default route on %s metric %d: %w", spec.Iface, spec.Metric, err)
 		}
 	}
 	return nil

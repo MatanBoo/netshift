@@ -874,6 +874,7 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	st.WebLanguage = config.NormalizeWebLanguage(d.cfg.Web.Language)
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets
+	st.ConfigApply = d.configApplyStatusLocked()
 }
 
 func (d *Daemon) isCellularLocked(name, role string) bool {

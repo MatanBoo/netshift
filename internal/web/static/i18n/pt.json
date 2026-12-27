@@ -388,5 +388,21 @@
   "recoveryNow": "Recuperar agora",
   "recoverySaved": "Configurações de autorrecuperação salvas",
   "recoveryTriggered": "Recuperação iniciada",
-  "doctorCheckRecovery": "Autorrecuperação USB / modem"
+  "doctorCheckRecovery": "Autorrecuperação USB / modem",
+  "safeApplyBannerTitle": "Aplicação segura pendente",
+  "safeApplyCountdown": "Confirme em {seconds}s ou a configuração anterior será restaurada.",
+  "safeApplyConfirm": "Confirmar",
+  "safeApplyRollback": "Reverter agora",
+  "safeApplyToggle": "Aplicação segura (reversão automática em 60s)",
+  "safeApplyStarted": "Aplicação segura iniciada. Confirme antes do temporizador terminar.",
+  "safeApplyConfirmed": "Configuração confirmada",
+  "safeApplyRolledBack": "Configuração anterior restaurada",
+  "configEditor": "Configuração",
+  "configEditorHelp": "Edite o YAML ativo, valide e salve. A aplicação segura abre uma janela de 60s para que uma alteração ruim não o deixe sem acesso em campo.",
+  "configYaml": "config.yaml",
+  "configValidate": "Validar",
+  "configValid": "A configuração é válida",
+  "configSaved": "Configuração salva",
+  "supportBundle": "Baixar pacote de suporte",
+  "supportBundleReady": "Pacote de suporte baixado"
 }
