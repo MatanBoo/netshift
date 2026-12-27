@@ -25,6 +25,7 @@
     </a>
     <nav class="nav" aria-label="Primary">
       <a href="#install">Install</a>
+      <a href="#demo">Demo</a>
       <a href="#features">Features</a>
       <a href="#footprint">Footprint</a>
       <a href="https://github.com/MatanBoo/netshift">GitHub</a>
@@ -40,6 +41,7 @@
       <p class="lede">netshift watches every WAN on its own sockets and moves the IPv4 default route when a link dies or stays unstable. Use it on a homelab server, a Raspberry Pi, or a Linux laptop that has to survive flaky Wi-Fi with Ethernet or phone tethering as backup.</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#install">Install netshift</a>
+        <a class="btn" href="#demo">Watch Load Balancing demo</a>
         <a class="btn" href="https://github.com/MatanBoo/netshift/releases">Download releases</a>
         <a class="btn" href="https://github.com/MatanBoo/netshift">View source</a>
       </div>
@@ -56,6 +58,38 @@
           <p>When café Wi-Fi or a cheap ISP starts dropping packets, netshift fails over on sustained loss and latency, then fails back after the primary stays healthy. Hysteresis and cooldown stop route flapping mid-match or mid-upload.</p>
         </article>
       </div>
+    </section>
+
+    <section id="demo">
+      <h2>Load Balancing demo</h2>
+      <p class="section-lead">A 27-second vertical clip of Load Balancing mode splitting parallel downloads across two networks with different public IP addresses.</p>
+      <article class="card demo-showcase">
+        <figure class="phone-frame">
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            poster="assets/load-balancing-demo.webp"
+            width="1080"
+            height="1920"
+            aria-label="netshift Load Balancing demo splitting downloads across Ethernet and Wi-Fi"
+          >
+            <source src="assets/netshift_split_downloads_v1.mp4" type="video/mp4">
+            Your browser does not support HTML5 video.
+            <a href="assets/netshift_split_downloads_v1.mp4">Download the demo MP4</a>
+          </video>
+        </figure>
+        <div class="demo-copy">
+          <p class="eyebrow">Split downloads · two WANs</p>
+          <h3>Same files, two public IPs</h3>
+          <p>Four downloads share one uplink and stall at a 4.8 MB/s per-IP cap. With Load Balancing on, netshift sends some of them through Ethernet (<code>203.0.113.14</code>) and the rest through Wi-Fi (<code>198.51.100.42</code>), so the combined speed rises to 12.0 MB/s.</p>
+          <p class="demo-caption">Load Balancing is optional and off by default. The clip is a product demo of that split-download path, not a live speed test of a specific ISP.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://www.instagram.com/reel/DhXCyFkM8Q4/">Watch on Instagram</a>
+            <a class="btn" href="assets/netshift_split_downloads_v1.mp4">Download MP4</a>
+          </div>
+        </div>
+      </article>
     </section>
 
     <section id="install">

@@ -66,6 +66,9 @@ jobs:
           test -f site/styles.css
           test -f site/app.js
           test -f site/assets/logo.svg
+          test -f site/assets/netshift_split_downloads_v1.mp4
+          test -f site/assets/load-balancing-demo.webp
+          test -f site/assets/load-balancing-demo.jpg
           test -f Dockerfile
           test -f docker-compose.yml
           python3 - <<'PY'
@@ -75,6 +78,19 @@ jobs:
               raise SystemExit("landing site is missing signed-by APT instructions")
           if "apt-key add" in html:
               raise SystemExit("landing site must not recommend deprecated apt-key add")
+          required = [
+              'id="demo"',
+              'src="assets/netshift_split_downloads_v1.mp4"',
+              'poster="assets/load-balancing-demo.webp"',
+              "playsinline",
+              'preload="metadata"',
+              "https://www.instagram.com/reel/DhXCyFkM8Q4/",
+          ]
+          missing = [item for item in required if item not in html]
+          if missing:
+              raise SystemExit("landing site demo is missing: " + ", ".join(missing))
+          if 'src="/assets/' in html or 'poster="/assets/' in html:
+              raise SystemExit("landing site demo assets must use relative paths for the /netshift/ Pages base")
           PY
 
       - name: Check man pages
