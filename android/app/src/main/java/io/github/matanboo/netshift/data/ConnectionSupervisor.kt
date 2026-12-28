@@ -1,8 +1,10 @@
 package io.github.matanboo.netshift.data
 
+import io.github.matanboo.netshift.logic.CommandBodies
 import io.github.matanboo.netshift.logic.SubnetScan
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class ConnectionSupervisor(
@@ -12,9 +14,24 @@ class ConnectionSupervisor(
     var activeUrl: String = prefs.activeUrl()
         private set
 
-    private var lastDiscoverAt = 0L
+    @Volatile
+    var liveMode: String = "poll"
+        private set
 
-    fun client(): NetshiftClient = NetshiftClient({ ConnectionConfig(activeUrl.ifBlank { prefs.activeUrl() }, prefs.password) })
+    private var lastDiscoverAt = 0L
+    private val shared = AtomicReference<NetshiftClient?>(null)
+
+    fun client(): NetshiftClient {
+        val existing = shared.get()
+        if (existing != null) return existing
+        val created = NetshiftClient({ ConnectionConfig(activeUrl.ifBlank { prefs.activeUrl() }, prefs.password) })
+        shared.compareAndSet(null, created)
+        return shared.get() ?: created
+    }
+
+    fun resetClient() {
+        shared.set(null)
+    }
 
     fun fetchStatus(): StatusSnapshot {
         val errors = mutableListOf<Exception>()
@@ -39,15 +56,61 @@ class ConnectionSupervisor(
         throw errors.lastOrNull() ?: ApiException(0, "server URL is empty")
     }
 
-    fun fetchHistory(limit: Int = 8): List<HistoryEvent> = client().fetchHistory(limit)
+    fun fetchHistory(limit: Int = 20): List<HistoryEvent> = withClient { it.fetchHistory(limit) }
 
-    fun switchTo(target: String): StatusSnapshot = client().switchTo(target)
+    fun fetchMetrics(range: String): MetricsResponse = withClient { it.fetchMetrics(range) }
 
-    fun returnToAuto(): StatusSnapshot = client().returnToAuto()
+    fun fetchDoctor(): DoctorReport? = optional { it.fetchDoctor() }
+
+    fun fetchInterfaces(): InterfacesResponse? = optional { it.fetchInterfaces() }
+
+    fun fetchHooks(): HooksStatus? = optional { it.fetchHooks() }
+
+    fun fetchNotifications(): NotificationsView? = optional { it.fetchNotifications() }
+
+    fun fetchIntegrations(): IntegrationsStatus? = optional { it.fetchIntegrations() }
+
+    fun switchTo(target: String): StatusSnapshot = withClient { it.switchTo(target) }
+
+    fun returnToAuto(): StatusSnapshot = withClient { it.returnToAuto() }
+
+    fun mutateStatus(path: String, json: String): StatusSnapshot = withClient { it.postStatus(path, json) }
+
+    fun mutateRaw(path: String, json: String): String = withClient { it.postRaw(path, json) }
+
+    fun setAutoDhcp(enabled: Boolean): StatusSnapshot =
+        mutateStatus(ApiPaths.AUTO_DHCP, CommandBodies.enabled(enabled))
 
     fun test(url: String, password: String): StatusSnapshot {
         val client = NetshiftClient({ ConnectionConfig(url, password) })
         return client.testConnection()
+    }
+
+    fun streamOnce(stop: AtomicBoolean, onSnapshot: (LiveSnapshot) -> Unit) {
+        try {
+            client().streamEvents(stop, onSnapshot)
+            liveMode = "sse"
+        } catch (e: Exception) {
+            liveMode = "poll"
+            throw e
+        }
+    }
+
+    private fun <T> withClient(block: (NetshiftClient) -> T): T {
+        return try {
+            block(client())
+        } catch (e: Exception) {
+            fetchStatus()
+            block(client())
+        }
+    }
+
+    private fun <T> optional(block: (NetshiftClient) -> T): T? {
+        return try {
+            block(client())
+        } catch (e: Exception) {
+            if (OptionalApi.isUnsupported(e)) null else throw e
+        }
     }
 
     private fun clientFor(url: String): NetshiftClient {
@@ -55,6 +118,7 @@ class ConnectionSupervisor(
     }
 
     private fun markGood(url: String) {
+        if (activeUrl != url) resetClient()
         activeUrl = url
         prefs.rememberGoodUrl(url)
     }

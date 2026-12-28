@@ -449,11 +449,11 @@ ssh -L 8085:127.0.0.1:8085 user@homelab
 
 The installed app caches the shell (HTML, CSS, JS, icons). Live `/api/` responses are never cached.
 
-## Android Status Display App (APK)
+## Android App (APK)
 
-A native Android companion lives in [`android/`](android/). It is meant for a spare phone that stays plugged into the Linux server over USB tethering — for example a Samsung Galaxy A12 on LineageOS 20 / Android 13 — and shows live `netshift` health from across the room.
+A native Android companion lives in [`android/`](android/). It is a full control surface for the same daemon API as the Web UI, plus a one-tap fullscreen kiosk mode for a spare phone that stays plugged into the Linux server over USB tethering — for example a Samsung Galaxy A12 on LineageOS 20 / Android 13.
 
-The dashboard is full-screen and kiosk-friendly in landscape or portrait. A color-coded hero banner is green when the primary WAN is healthy, amber when failover is running on backup or cellular, and red when the active link is degraded, every interface is down, or the server is unreachable. Interface cards follow the v0.3 priority chain and show latency, packet loss, RX/TX/total usage, Cellular Saver, and data-cap state. Recent failover events sit in a compact strip. Quick WAN switches stay locked behind a padlock until you tap it. `EN / עברית` flips the layout to RTL.
+The app uses a native bottom-navigation layout: Status, Links, Network, Events, and Settings. It covers live WAN cards, Auto/Primary/Backup switching, load balancing, priority reorder, failover profiles and thresholds, Auto-DHCP, VPN/DNS/network-manager/conntrack/IPv6/rp_filter/recovery, speedtest, doctor, Cellular Saver, data usage and cap, notifications, hooks, password protection, integrations, and the failover timeline. `EN / עברית` flips the layout to RTL. The kiosk screen keeps the color-coded always-on display: green when the primary WAN is healthy, amber on failover, and red when the active link is degraded or the server is unreachable.
 
 ### Install on a Galaxy A12 (or any Android 5.0+ phone)
 
@@ -468,7 +468,7 @@ adb install -r netshift-android.apk
 4. Open **netshift**, enter the server URL (`http://<server-lan-ip>:8085`, the USB-tether gateway, or a Tailscale name such as `http://debianserver.tail5c878b.ts.net:8085`), optionally add the Web UI password, tap **Test connection**, then **Save**.
 5. Leave the phone on a stand next to the server. **Keep screen on** is enabled by default (and also while charging). Night dim schedule defaults to 22:00–07:00; tap the screen to wake, and failover/outage alerts also restore brightness. **Start on boot** relaunches the dashboard after a reboot.
 
-The app talks to the same Web UI API as the dashboard: `POST /api/v1/login` (session cookie `netshift_session` plus `Authorization: Bearer`), `GET /api/v1/status` every 2 seconds, and `GET /api/v1/history` every 10 seconds. Cleartext HTTP is allowed so LAN, USB tethering, and Tailscale URLs work without TLS. If the USB-tether DHCP address changes after a replug, the app retries the last good URL, an optional fallback URL, then scans the local `/24` on port 8085. Setup errors distinguish timeout/firewall, connection refused/wrong port, unreachable host, DNS, and password failures.
+The app talks to the same Web UI API as the dashboard: `POST /api/v1/login` (session cookie `netshift_session` plus `Authorization: Bearer`), `GET /api/v1/events` for live SSE snapshots, and the same mutation endpoints used by the browser. If SSE drops, it reconnects and falls back to polling `/api/v1/status`. Successful Web UI or Android mutations push a fresh SSE snapshot immediately so both surfaces stay in sync. Cleartext HTTP is allowed so LAN, USB tethering, and Tailscale URLs work without TLS. If the USB-tether DHCP address changes after a replug, the app retries the last good URL, an optional fallback URL, then scans the local `/24` on port 8085. Setup errors distinguish timeout/firewall, connection refused/wrong port, unreachable host, DNS, and password failures. Optional older-server endpoints that return 404 are hidden instead of crashing the app.
 
 The APK supports Android 5.0+ (`minSdk 21`) so older spare phones can be reused as dedicated displays.
 

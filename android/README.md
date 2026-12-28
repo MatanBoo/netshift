@@ -1,10 +1,12 @@
-# netshift Android status display
+# netshift Android app
 
-Lightweight native companion for a spare Android phone that stays on USB tethering next to a Linux `netshift` server.
+Native Android companion for the `netshift` daemon. The app is a full control surface for the same Web UI features, plus a one-tap fullscreen kiosk mode for a spare always-on phone.
 
 - Package: `io.github.matanboo.netshift`
 - minSdk 21 (Android 5.0+), targetSdk 34, universal APK (32-bit and 64-bit)
 - Kotlin + AndroidX AppCompat, `HttpURLConnection`, and `org.json`
+- Hebrew (RTL) and English (LTR)
+- Live SSE (`GET /api/v1/events`) with automatic reconnect and polling fallback
 
 ## Build
 
@@ -23,6 +25,6 @@ Release builds are signed with `keystore/netshift-sideload.jks` so later APKs in
 
 1. Enter `http://<host>:8085` (LAN, USB tether gateway, or Tailscale).
 2. If the Web UI password is set, enter it. The app logs in with `POST /api/v1/login` and retries automatically after HTTP 401.
-3. Save. The dashboard polls `/api/v1/status` every 2s and `/api/v1/history` every 10s.
+3. Save. The app subscribes to `/api/v1/events` and falls back to polling `/api/v1/status`. Every control uses the same daemon HTTP API as the Web UI, so Android, browser, and CLI stay in sync.
 
 See the root README section **Android Status Display App (APK)** for Galaxy A12 install steps.

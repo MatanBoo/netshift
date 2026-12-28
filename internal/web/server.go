@@ -42,7 +42,8 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux := http.NewServeMux()
 	apiMux := http.NewServeMux()
 	auth := resolveAuth(ctrl, cfg)
-	registerAPI(apiMux, ctrl)
+	bus := newLiveBus()
+	registerAPI(apiMux, ctrl, bus)
 
 	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleLogin(w, r, auth)
@@ -61,7 +62,7 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 		writeJSON(w, http.StatusOK, st)
 	}))
 
-	protected := AuthLive(auth, apiMux)
+	protected := notifyMutations(bus, AuthLive(auth, apiMux))
 	mux.Handle("/api/", protected)
 	mux.Handle("/v1/", protected)
 	mux.Handle("/healthz", apiMux)
@@ -92,7 +93,7 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	return securityHeaders(mux)
 }
 
-func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
+func registerAPI(mux *http.ServeMux, ctrl api.Controller, bus *liveBus) {
 	mux.HandleFunc("/api/v1/status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ctrl.Status())
 	}))
@@ -130,7 +131,7 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 		handleHistory(w, r, ctrl)
 	}))
 	mux.HandleFunc("/api/v1/events", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
-		handleEvents(w, r, ctrl)
+		handleEvents(w, r, ctrl, bus)
 	}))
 	mux.HandleFunc("/api/v1/usage/reset", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		if err := ctrl.ResetUsage(); err != nil {
@@ -823,7 +824,7 @@ func handleHistory(w http.ResponseWriter, r *http.Request, ctrl api.Controller) 
 	writeJSON(w, http.StatusOK, map[string]any{"events": ctrl.History(limit)})
 }
 
-func handleEvents(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+func handleEvents(w http.ResponseWriter, r *http.Request, ctrl api.Controller, bus *liveBus) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
@@ -855,10 +856,24 @@ func handleEvents(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	defer tick.Stop()
 	beat := time.NewTicker(sseHeartbeat)
 	defer beat.Stop()
+	seen, _ := bus.snapshot()
 	for {
+		gen, wait := bus.snapshot()
+		if gen != seen {
+			seen = gen
+			if !send() {
+				return
+			}
+			continue
+		}
 		select {
 		case <-r.Context().Done():
 			return
+		case <-wait:
+			seen, _ = bus.snapshot()
+			if !send() {
+				return
+			}
 		case <-tick.C:
 			if !send() {
 				return
