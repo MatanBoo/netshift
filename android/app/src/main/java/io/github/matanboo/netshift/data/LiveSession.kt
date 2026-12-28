@@ -3,6 +3,7 @@ package io.github.matanboo.netshift.data
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class LiveSession(
@@ -14,6 +15,7 @@ class LiveSession(
     private val sseIo = Executors.newSingleThreadExecutor()
     private val stop = AtomicBoolean(false)
     private val sseStop = AtomicBoolean(false)
+    private val sseRunning = AtomicBoolean(false)
     private var history: List<HistoryEvent> = emptyList()
     private var lastHistoryAt = 0L
     @Volatile private var online = false
@@ -38,6 +40,7 @@ class LiveSession(
     fun stop() {
         stop.set(true)
         sseStop.set(true)
+        supervisor.abortStream()
         main.removeCallbacks(poll)
     }
 
@@ -48,40 +51,58 @@ class LiveSession(
     }
 
     fun refreshNow() {
-        io.execute { refreshBlocking() }
+        executeIo { refreshBlocking() }
     }
 
     private fun startSse() {
-        sseIo.execute {
-            var backoff = 1000L
-            while (!stop.get()) {
-                sseStop.set(false)
+        if (!sseRunning.compareAndSet(false, true)) return
+        try {
+            sseIo.execute {
+                var backoff = 1000L
                 try {
-                    live = "sse"
-                    supervisor.streamOnce(sseStop) { snap ->
-                        history = if (snap.history.isNotEmpty()) snap.history else history
-                        online = true
-                        live = "sse"
-                        main.post { onUpdate(LiveSnapshot(snap.status, history), true, "", live) }
+                    while (!stop.get()) {
+                        sseStop.set(false)
+                        try {
+                            supervisor.streamOnce(sseStop) { snap ->
+                                if (stop.get()) return@streamOnce
+                                history = if (snap.history.isNotEmpty()) snap.history else history
+                                online = true
+                                live = "sse"
+                                main.post { onUpdate(LiveSnapshot(snap.status, history), true, "", live) }
+                            }
+                            backoff = 1000L
+                        } catch (_: Exception) {
+                            live = "poll"
+                            main.post { onUpdate(null, online, "", live) }
+                        }
+                        if (stop.get()) break
+                        try {
+                            Thread.sleep(backoff)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        backoff = (backoff * 2).coerceAtMost(8000L)
                     }
-                    backoff = 1000L
-                } catch (_: Exception) {
-                    live = "poll"
-                    main.post { onUpdate(null, online, "", live) }
+                } finally {
+                    sseRunning.set(false)
+                    if (!stop.get()) startSse()
                 }
-                if (stop.get()) break
-                try {
-                    Thread.sleep(backoff)
-                } catch (_: InterruptedException) {
-                    break
-                }
-                backoff = (backoff * 2).coerceAtMost(8000L)
             }
+        } catch (_: RejectedExecutionException) {
+            sseRunning.set(false)
         }
     }
 
     private fun refresh() {
-        io.execute { refreshBlocking() }
+        executeIo { refreshBlocking() }
+    }
+
+    private fun executeIo(block: () -> Unit) {
+        if (io.isShutdown) return
+        try {
+            io.execute(block)
+        } catch (_: RejectedExecutionException) {
+        }
     }
 
     private fun refreshBlocking() {

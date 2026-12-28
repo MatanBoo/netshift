@@ -1,5 +1,6 @@
 package io.github.matanboo.netshift.data
 
+import io.github.matanboo.netshift.logic.SupportFilenames
 import io.github.matanboo.netshift.logic.UrlNormalizer
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -8,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -18,6 +20,11 @@ class NetshiftClient(
 ) {
     @Volatile
     private var sessionCookie: String = ""
+    private val activeStream = AtomicReference<HttpURLConnection?>(null)
+
+    fun abortStream() {
+        activeStream.getAndSet(null)?.disconnect()
+    }
 
     fun testConnection(): StatusSnapshot {
         val cfg = current()
@@ -117,6 +124,7 @@ class NetshiftClient(
             setRequestProperty("Cache-Control", "no-cache")
             applyAuth(cfg)
         }
+        activeStream.set(conn)
         try {
             captureCookie(conn)
             val code = conn.responseCode
@@ -133,12 +141,13 @@ class NetshiftClient(
                 while (!stop.get()) {
                     val line = reader.readLine() ?: break
                     val event = parser.push(line) ?: continue
-                    if (event.event == "snapshot" && event.data.isNotBlank()) {
+                    if (event.event == "snapshot" && event.data.isNotBlank() && !stop.get()) {
                         onSnapshot(JsonParsers.parseLiveSnapshot(event.data))
                     }
                 }
             }
         } finally {
+            activeStream.compareAndSet(conn, null)
             conn.disconnect()
         }
     }
@@ -216,8 +225,9 @@ class NetshiftClient(
                 throw ApiException(code, JsonParsers.parseError(body).ifBlank { "HTTP $code" })
             }
             val disp = conn.getHeaderField("Content-Disposition").orEmpty()
-            val name = Regex("filename=\"([^\"]+)\"").find(disp)?.groupValues?.getOrNull(1)
-                ?: "netshift-support.tar.gz"
+            val name = SupportFilenames.sanitize(
+                Regex("filename=\"([^\"]+)\"").find(disp)?.groupValues?.getOrNull(1),
+            )
             val bytes = conn.inputStream.use { it.readBytes() }
             return name to bytes
         } finally {

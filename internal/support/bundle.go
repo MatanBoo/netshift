@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,7 +17,10 @@ import (
 	"github.com/MatanBoo/netshift/internal/version"
 )
 
-const logLines = 2000
+const (
+	logLines       = 2000
+	commandTimeout = 5 * time.Second
+)
 
 // Input is everything needed to assemble a redacted support bundle.
 type Input struct {
@@ -112,7 +116,7 @@ func collectNetworkState() string {
 	}
 	for _, args := range commands {
 		fmt.Fprintf(&b, "$ %s\n", strings.Join(args, " "))
-		out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+		out, err := runCommand(commandTimeout, args[0], args[1:]...)
 		if err != nil {
 			fmt.Fprintf(&b, "error: %v\n%s\n", err, out)
 			continue
@@ -128,8 +132,7 @@ func collectNetworkState() string {
 
 func collectLogs(daemonLogs string) string {
 	daemonLogs = strings.TrimSpace(daemonLogs)
-	cmd := exec.Command("journalctl", "-u", "netshift", "--no-pager", "-n", fmt.Sprintf("%d", logLines))
-	out, err := cmd.CombinedOutput()
+	out, err := runCommand(commandTimeout, "journalctl", "-u", "netshift", "--no-pager", "-n", fmt.Sprintf("%d", logLines))
 	journal := ""
 	if err == nil && len(bytes.TrimSpace(out)) > 0 {
 		journal = string(out)
@@ -144,4 +147,13 @@ func collectLogs(daemonLogs string) string {
 	default:
 		return fmt.Sprintf("journalctl unavailable: %v\n%s", err, out)
 	}
+}
+
+func runCommand(timeout time.Duration, name string, args ...string) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = commandTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }

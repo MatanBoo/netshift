@@ -103,6 +103,10 @@ class ConnectionSupervisor(
         }
     }
 
+    fun abortStream() {
+        shared.get()?.abortStream()
+    }
+
     private fun <T> withClient(block: (NetshiftClient) -> T): T {
         return try {
             block(client())

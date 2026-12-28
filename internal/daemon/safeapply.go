@@ -100,7 +100,9 @@ func (d *Daemon) ApplyConfig(req api.ConfigApplyRequest) (api.ConfigApplyStatus,
 		return api.ConfigApplyStatus{}, fmt.Errorf("safe apply needs a readable current config to roll back to")
 	}
 	if err := d.writeAndReload([]byte(yamlText)); err != nil {
-		_ = d.writeAndReload([]byte(prevYAML))
+		if prevYAML != "" {
+			_ = d.writeAndReload([]byte(prevYAML))
+		}
 		return api.ConfigApplyStatus{}, err
 	}
 
