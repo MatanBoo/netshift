@@ -33,6 +33,22 @@ Typical layout:
 
 Existing `primary` + `backup` configs keep working with no changes.
 
+## Load Balancing demo
+
+Optional Load Balancing mode can split parallel downloads across two healthy WANs so each flow leaves with a different public IP. This 27-second clip shows that path: four downloads stall at a per-IP cap on one uplink, then Load Balancing sends some of them through Ethernet and the rest through Wi-Fi.
+
+<p align="center">
+  <a href="https://matanboo.github.io/netshift/#demo">
+    <img src="site/assets/load-balancing-demo.jpg" width="240" alt="netshift Load Balancing demo splitting downloads across Ethernet 203.0.113.14 and Wi-Fi 198.51.100.42">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://matanboo.github.io/netshift/#demo">Watch the demo on the project site</a>
+  ·
+  <a href="https://www.instagram.com/reel/DhXCyFkM8Q4/">Watch on Instagram</a>
+</p>
+
 ## Quick Start / Installation
 
 Project site: [https://matanboo.github.io/netshift/](https://matanboo.github.io/netshift/). After a successful install, open the Web UI at `http://<server-lan-ip>:8085` and confirm health with `netshift status`.
