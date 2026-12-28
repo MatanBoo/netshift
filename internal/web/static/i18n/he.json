@@ -388,5 +388,22 @@
   "recoveryNow": "שחזר עכשיו",
   "recoverySaved": "הגדרות השחזור האוטומטי נשמרו",
   "recoveryTriggered": "השחזור התחיל",
-  "doctorCheckRecovery": "שחזור USB / מודם אוטומטי"
+  "doctorCheckRecovery": "שחזור USB / מודם אוטומטי",
+  "safeApplyBannerTitle": "החלה בטוחה ממתינה",
+  "safeApplyCountdown": "אשרו תוך {seconds} שנ׳ אחרת התצורה הקודמת תשוחזר.",
+  "safeApplyConfirm": "אישור",
+  "safeApplyRollback": "שחזור עכשיו",
+  "safeApplyToggle": "החלה בטוחה (שחזור אוטומטי אחרי 60 שנ׳)",
+  "safeApplyStarted": "ההחלה הבטוחה התחילה. אשרו לפני שהטיימר נגמר.",
+  "safeApplyConfirmed": "התצורה אושרה",
+  "safeApplyRolledBack": "התצורה הקודמת שוחזרה",
+  "configEditor": "תצורה",
+  "configEditorHelp": "ערכו את קובץ ה-YAML החי, אמתו אותו ואז שמרו. החלה בטוחה פותחת חלון שחזור של 60 שניות כדי ששינוי שגוי לא ינעל אתכם בשטח.",
+  "configYaml": "config.yaml",
+  "configValidate": "אימות",
+  "configValid": "התצורה תקינה",
+  "configSaved": "התצורה נשמרה",
+  "supportBundle": "הורדת חבילת תמיכה",
+  "supportBundleReady": "חבילת התמיכה הורדה",
+  "configPasswordRequired": "הגדירו סיסמת ממשק לפני צפייה או החלה של תצורה גולמית."
 }

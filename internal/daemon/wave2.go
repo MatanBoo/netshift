@@ -17,6 +17,20 @@ import (
 	"github.com/MatanBoo/netshift/internal/speedtest"
 )
 
+// syncConfiguredBackupLocked follows a user reorder that moved the configured backup.
+func (d *Daemon) syncConfiguredBackupLocked() {
+	chain := d.cfg.ChainNames()
+	if len(chain) < 2 || strings.EqualFold(d.configuredBackup, "auto") {
+		return
+	}
+	for _, name := range chain[:len(chain)-1] {
+		if name == d.configuredBackup {
+			d.configuredBackup = chain[len(chain)-1]
+			return
+		}
+	}
+}
+
 func (d *Daemon) rebuildIfacesLocked() {
 	chain := d.cfg.Chain()
 	if len(chain) == 0 {
@@ -467,6 +481,7 @@ func (d *Daemon) ReorderInterfaces(names []string) error {
 	}
 	d.cfg.Interfaces.Chain = next
 	d.cfg.NormalizeInterfaces()
+	d.syncConfiguredBackupLocked()
 	d.rebuildIfacesLocked()
 	d.syncEngineSettingsLocked()
 	d.mu.Unlock()
@@ -693,21 +708,7 @@ func (d *Daemon) HomeAssistant() api.HomeAssistantStatus {
 }
 
 func (d *Daemon) Integrations() api.IntegrationsStatus {
-	listen := ""
 	d.mu.Lock()
-	if d.cfg.Web.Enabled {
-		listen = d.cfg.Web.Listen
-	}
-	prom := d.cfg.Prometheus.IsEnabled()
-	d.mu.Unlock()
-	base := "http://127.0.0.1:8080"
-	if listen != "" {
-		base = "http://" + listen
-	}
-	return api.IntegrationsStatus{
-		PrometheusEnabled: prom,
-		PrometheusURL:     base + "/metrics",
-		HomeAssistantURL:  base + "/api/v1/integrations/homeassistant",
-		HomeAssistantYAML: homeAssistantYAML(base),
-	}
+	defer d.mu.Unlock()
+	return d.integrationsStatusLocked()
 }

@@ -89,6 +89,10 @@ func Run(args []string) int {
 		return cmdInit(args[1:])
 	case "validate":
 		return cmdValidate(args[1:])
+	case "config":
+		return cmdConfig(args[1:])
+	case "support-bundle":
+		return cmdSupportBundle(args[1:])
 	case "completion":
 		return cmdCompletion(args[1:])
 	case "version":
@@ -145,6 +149,13 @@ Usage:
   netshift history [--limit N] [--json] [--socket path] [--config path]
   netshift init [--output path]
   netshift validate [--config path]
+  netshift config show [--json] [--socket path] [--config path]
+  netshift config validate [path]
+  netshift config apply <path> [--confirm] [--timeout 60s]
+  netshift config confirm
+  netshift config rollback
+  netshift config status
+  netshift support-bundle [-o path.tar.gz]
   netshift completion <bash|zsh|fish>
   netshift version
 `)
@@ -242,7 +253,8 @@ func splitTargetAndFlags(args []string) (string, []string) {
 			flags = append(flags, a)
 			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				// Boolean flags used by this CLI never take a value; --socket/--config do.
-				if a == "-socket" || a == "--socket" || a == "-config" || a == "--config" {
+				if a == "-socket" || a == "--socket" || a == "-config" || a == "--config" ||
+					a == "-timeout" || a == "--timeout" || a == "-o" || a == "--output" {
 					i++
 					flags = append(flags, args[i])
 				}

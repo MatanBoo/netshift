@@ -7,7 +7,7 @@ _netshift() {
 	cmd="${COMP_WORDS[1]}"
 
 	if [[ ${COMP_CWORD} -eq 1 ]]; then
-		COMPREPLY=( $(compgen -W "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate completion version help" -- "${cur}") )
+		COMPREPLY=( $(compgen -W "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate config support-bundle completion version help" -- "${cur}") )
 		return 0
 	fi
 
@@ -96,6 +96,14 @@ _netshift() {
 			;;
 		validate|daemon)
 			COMPREPLY=( $(compgen -W "--config" -- "${cur}") )
+			COMPREPLY+=( $(compgen -f -- "${cur}") )
+			;;
+		config)
+			COMPREPLY=( $(compgen -W "show validate apply confirm rollback status --confirm --timeout --json --socket --config" -- "${cur}") )
+			COMPREPLY+=( $(compgen -f -- "${cur}") )
+			;;
+		support-bundle)
+			COMPREPLY=( $(compgen -W "-o --output --socket --config" -- "${cur}") )
 			COMPREPLY+=( $(compgen -f -- "${cur}") )
 			;;
 		completion)

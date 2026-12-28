@@ -19,6 +19,15 @@ When
 is true, the daemon may bring a USB tethering or backup link up and request an
 IPv4 lease with the built-in DHCPv4 client.
 .PP
+When default-route metrics are updated, and again at startup or shutdown, the
+daemon keeps a working IPv4 default route whenever a configured WAN still has
+a gateway and link.
+A pending
+.B "netshift config apply --confirm"
+window is stored next to
+.I state.json
+so an unclean restart cannot lose the rollback timer.
+.PP
 The packaged systemd unit runs the daemon as the unprivileged
 .B netshift
 user with
@@ -90,7 +99,9 @@ on the next start.
 Daemon configuration.
 .TP
 .I /var/lib/netshift/state.json
-Persistent runtime overrides.
+Persistent runtime overrides. The daemon rewrites this file only when
+the serialized state changes, with a periodic usage fallback and a write
+on shutdown.
 .TP
 .I /var/lib/netshift/history.jsonl
 Optional JSONL failover history.

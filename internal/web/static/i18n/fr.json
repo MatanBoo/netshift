@@ -388,5 +388,22 @@
   "recoveryNow": "Récupérer",
   "recoverySaved": "Paramètres de récupération enregistrés",
   "recoveryTriggered": "Récupération démarrée",
-  "doctorCheckRecovery": "Récupération auto USB / modem"
+  "doctorCheckRecovery": "Récupération auto USB / modem",
+  "safeApplyBannerTitle": "Application sécurisée en attente",
+  "safeApplyCountdown": "Confirmez sous {seconds}s sinon la configuration précédente sera restaurée.",
+  "safeApplyConfirm": "Confirmer",
+  "safeApplyRollback": "Rétablir maintenant",
+  "safeApplyToggle": "Application sécurisée (retour auto sous 60s)",
+  "safeApplyStarted": "Application sécurisée démarrée. Confirmez avant la fin du minuteur.",
+  "safeApplyConfirmed": "Configuration confirmée",
+  "safeApplyRolledBack": "Configuration précédente restaurée",
+  "configEditor": "Configuration",
+  "configEditorHelp": "Modifiez le YAML actif, validez-le puis enregistrez. L'application sécurisée ouvre une fenêtre de 60s pour qu'un mauvais changement ne vous bloque pas sur le terrain.",
+  "configYaml": "config.yaml",
+  "configValidate": "Valider",
+  "configValid": "La configuration est valide",
+  "configSaved": "Configuration enregistrée",
+  "supportBundle": "Télécharger le paquet de support",
+  "supportBundleReady": "Paquet de support téléchargé",
+  "configPasswordRequired": "Définissez un mot de passe de l’interface web avant d’afficher ou d’appliquer la configuration brute."
 }

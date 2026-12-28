@@ -3,6 +3,8 @@ package netmgr
 import (
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 const (
@@ -58,9 +60,27 @@ func (s Snapshot) Managed(iface string) bool {
 	return owner != "" && owner != ManagerNone
 }
 
-// Inspect reports detected managers and per-interface ownership.
+const inspectTTL = 15 * time.Second
+
+var inspectCache struct {
+	mu   sync.Mutex
+	key  string
+	at   time.Time
+	snap Snapshot
+}
+
+// Inspect detects network managers. The result is cached briefly because
+// detection walks /proc and callers run every second.
 func Inspect(ifaces []string) Snapshot {
-	return NewDetector().Inspect(ifaces)
+	key := strings.Join(ifaces, ",")
+	inspectCache.mu.Lock()
+	defer inspectCache.mu.Unlock()
+	if inspectCache.key != key || inspectCache.at.IsZero() || time.Since(inspectCache.at) > inspectTTL {
+		inspectCache.snap = NewDetector().Inspect(ifaces)
+		inspectCache.key = key
+		inspectCache.at = time.Now()
+	}
+	return inspectCache.snap
 }
 
 // Inspect reports detected managers and per-interface ownership.

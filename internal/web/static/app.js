@@ -392,6 +392,7 @@ function render(snapshot) {
   renderHistory(snapshot.history || []);
   renderSpeedtestList(st);
   renderCategorySummaries(st);
+  renderSafeApply(st);
 }
 
 function setLive(kind) {
@@ -1657,6 +1658,7 @@ async function boot() {
   bindRPFilter();
   bindRecovery();
   bindDoctor();
+  bindReliability();
   bindNetmgr();
   bindLayout();
   try {
@@ -2459,6 +2461,118 @@ function bindDoctor() {
   if (run) run.addEventListener("click", () => { runDoctor(); });
   const open = document.getElementById("doctor-open");
   if (open) open.addEventListener("click", () => { runDoctor(); });
+}
+
+function renderSafeApply(st) {
+  const banner = document.getElementById("safe-apply-banner");
+  const countdown = document.getElementById("safe-apply-countdown");
+  const pending = st && st.config_apply && st.config_apply.pending;
+  if (!banner) return;
+  banner.hidden = !pending;
+  if (pending && countdown) {
+    const secs = Math.max(0, Math.ceil(Number(st.config_apply.remaining_seconds || 0)));
+    countdown.textContent = t("safeApplyCountdown").replace("{seconds}", String(secs));
+  }
+}
+
+async function loadConfigEditor() {
+  const area = document.getElementById("config-yaml");
+  const status = document.getElementById("config-status");
+  if (!area || document.activeElement === area) return;
+  try {
+    const doc = await api("/api/v1/config");
+    if (document.activeElement !== area) area.value = doc.yaml || "";
+  } catch (err) {
+    if (err.message === "auth") return;
+    area.value = "";
+    area.placeholder = err.message || t("configPasswordRequired");
+    if (status) {
+      status.hidden = false;
+      status.textContent = err.message || t("configPasswordRequired");
+    }
+  }
+}
+
+function bindReliability() {
+  const confirmBtn = document.getElementById("safe-apply-confirm");
+  const rollbackBtn = document.getElementById("safe-apply-rollback");
+  const validateBtn = document.getElementById("config-validate");
+  const saveBtn = document.getElementById("config-save");
+  const bundleBtn = document.getElementById("support-bundle");
+  const status = document.getElementById("config-status");
+  if (confirmBtn) confirmBtn.addEventListener("click", async () => {
+    try {
+      await api("/api/v1/config/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      toast(t("safeApplyConfirmed"));
+      const status = document.getElementById("config-status");
+      if (status) { status.hidden = false; status.textContent = t("safeApplyConfirmed"); }
+      await refresh();
+      await loadConfigEditor();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  if (rollbackBtn) rollbackBtn.addEventListener("click", async () => {
+    try {
+      await api("/api/v1/config/rollback", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      toast(t("safeApplyRolledBack"));
+      const status = document.getElementById("config-status");
+      if (status) { status.hidden = false; status.textContent = t("safeApplyRolledBack"); }
+      await refresh();
+      await loadConfigEditor();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  if (validateBtn) validateBtn.addEventListener("click", async () => {
+    const yaml = (document.getElementById("config-yaml") || {}).value || "";
+    try {
+      await api("/api/v1/config/validate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ yaml }) });
+      if (status) { status.hidden = false; status.textContent = t("configValid"); }
+    } catch (err) {
+      if (status) { status.hidden = false; status.textContent = err.message; }
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  if (saveBtn) saveBtn.addEventListener("click", async () => {
+    const yaml = (document.getElementById("config-yaml") || {}).value || "";
+    const safe = !!(document.getElementById("safe-apply-toggle") || {}).checked;
+    try {
+      await api("/api/v1/config/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ yaml, confirm: safe, timeout: "60s" }),
+      });
+      toast(safe ? t("safeApplyStarted") : t("configSaved"));
+      if (status) { status.hidden = false; status.textContent = safe ? t("safeApplyStarted") : t("configSaved"); }
+      await refresh();
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  if (bundleBtn) bundleBtn.addEventListener("click", async () => {
+    try {
+      const res = await fetch("/api/v1/support-bundle", { credentials: "same-origin", headers: authHeaders() });
+      if (res.status === 401) throw new Error("auth");
+      if (!res.ok) throw new Error(await res.text());
+      const blob = await res.blob();
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/);
+      const name = match ? match[1] : "netshift-support.tar.gz";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast(t("supportBundleReady"));
+    } catch (err) {
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
+  loadConfigEditor();
 }
 
 function renderIntegrations(st) {

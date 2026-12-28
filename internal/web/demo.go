@@ -66,6 +66,12 @@ type DemoController struct {
 	ipv6Mode       string
 	rpMode         string
 	recovery       api.RecoveryStatus
+	demoYAML       string
+	demoPrevYAML   string
+	demoPending    bool
+	demoDeadline   time.Time
+	demoTimeout    int
+	demoTimer      *time.Timer
 }
 
 func NewDemoController() *DemoController {
@@ -247,6 +253,7 @@ func (d *DemoController) Status() api.Status {
 		RPFilter:            d.rpfilterStatusLocked(),
 		Recovery:            d.recoveryStatusLocked(),
 		WebLanguage:         d.webLanguage,
+		ConfigApply:         d.demoApplyStatusLocked(),
 	}
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets
@@ -428,8 +435,4 @@ func (d *DemoController) History(limit int) any {
 	out := make([]history.Event, limit)
 	copy(out, d.history[start:])
 	return out
-}
-
-func DemoWebConfig() config.WebConfig {
-	return config.WebConfig{Enabled: true, Listen: "127.0.0.1:8080"}
 }

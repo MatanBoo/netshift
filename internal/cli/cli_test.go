@@ -76,7 +76,7 @@ func TestCompletionScriptsCoverCurrentCLI(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s completion", shell)
 		}
-		needles := []string{"daemon", "status", "switch", "doctor", "rpfilter", "completion", "recovery", "trigger", "max-attempts"}
+		needles := []string{"daemon", "status", "switch", "doctor", "rpfilter", "completion", "recovery", "trigger", "max-attempts", "support-bundle", "config"}
 		if shell == "fish" {
 			needles = append(needles, "-l config", "-l json", "-l after", "-l cooldown", "-l scope", "-l hook")
 		} else {

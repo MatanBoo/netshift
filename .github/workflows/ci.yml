@@ -106,6 +106,37 @@ jobs:
       - name: Build Docker image
         run: docker build -t netshift:ci .
 
+  netns-e2e:
+    name: Linux netns E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install iproute2
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends iproute2 iputils-ping python3 iptables nftables
+
+      - name: Build netshift
+        run: |
+          set -eu
+          mkdir -p bin
+          CGO_ENABLED=0 go build -trimpath -o bin/netshift ./cmd/netshift
+
+      - name: Run netns E2E suite
+        run: |
+          set -eu
+          sudo -E env PATH="$PATH" NETSHIFT_BIN="$GITHUB_WORKSPACE/bin/netshift" \
+            go test -tags 'linux e2e_netns' -timeout 12m -count=1 ./internal/e2e/
+
   debian-package:
     name: Debian package and lintian
     runs-on: ubuntu-latest

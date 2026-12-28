@@ -368,8 +368,7 @@ func TestEcoStandbySlowProbeAndFastEscalation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go d.probeLoop(ctx, d.primary)
-	go d.backupProbeLoop(ctx)
+	d.startMissingProbeLoops(ctx)
 
 	deadline := time.Now().Add(250 * time.Millisecond)
 	for time.Now().Before(deadline) {

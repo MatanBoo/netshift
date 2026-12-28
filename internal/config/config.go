@@ -513,6 +513,26 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
 	}
+	return decodeAndValidate(path, data, cfg)
+}
+
+// LoadBytes parses and validates a config document without reading a file.
+func LoadBytes(pathHint string, data []byte) (Config, error) {
+	cfg := Defaults()
+	cfg.Interfaces.Chain = nil
+	cfg.Notifications.Enabled = nil
+	cfg.CellularSaver.Enabled = nil
+	cfg.Profile = ""
+	cfg.NetworkManager = ""
+	cfg.DNS = DNSConfig{}
+	cfg.Recovery.Enabled = nil
+	if strings.TrimSpace(pathHint) == "" {
+		pathHint = "config"
+	}
+	return decodeAndValidate(pathHint, data, cfg)
+}
+
+func decodeAndValidate(path string, data []byte, cfg Config) (Config, error) {
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil {

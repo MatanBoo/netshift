@@ -44,7 +44,8 @@ USB / modem auto-recovery is on by default. If the phone stays visible as `usb0`
 
 - Prefer Raspberry Pi OS Lite. The daemon is a single static binary and used about 14 MB RAM on the Debian 13 test host.
 - Keep Cellular Saver on so a standby phone is probed every 30s instead of every 2s.
-- Bind the Web UI to the LAN only if you need it: the package default is `0.0.0.0:8085`. Set a password before exposing it beyond a trusted network.
+- Bind the Web UI to the LAN only if you need it: the package default is `0.0.0.0:8085`. Set a password before exposing it beyond a trusted network. Raw config view/apply in the dashboard stays blocked until that password exists.
+- Runtime state is written to `/var/lib/netshift/state.json` only when settings or usage actually change, which reduces SD-card wear on Pi hosts.
 - Docker also works on 64-bit Pi OS; see [docker.md](docker.md). Host networking is required.
 
 ## systemd

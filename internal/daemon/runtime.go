@@ -27,7 +27,7 @@ const (
 	maxTestDuration     = 60 * time.Second
 	minTestDuration     = time.Second
 	sessionTTL          = 7 * 24 * time.Hour
-	usagePersistEvery   = 15 * time.Second
+	usagePersistEvery   = 5 * time.Minute
 	metricsPersistEvery = time.Minute
 	bcryptCost          = 10
 )
@@ -95,6 +95,9 @@ func (d *Daemon) applyLoadedState(st config.RuntimeState) {
 		d.passwordHash = st.Auth.PasswordHash
 	}
 	d.syncEngineSettingsLocked()
+	if raw, err := json.Marshal(d.runtimeStateLocked()); err == nil {
+		d.lastStateJSON = raw
+	}
 }
 
 func dataCapFromState(st config.DataCapState) dataCapRuntime {
@@ -525,11 +528,7 @@ func (d *Daemon) TestFailover(duration time.Duration) error {
 	d.test.prevMode = d.engine.Mode()
 	d.engine.SetHold(true)
 	decision := failover.Decision{From: from, To: backup.Name, Reason: "failover test", Switch: from != backup.Name}
-	if from != backup.Name {
-		_, _ = d.engine.ForceManual(now, backup.Name)
-	} else {
-		d.engine.ForceManual(now, backup.Name)
-	}
+	_, _ = d.engine.ForceManual(now, backup.Name)
 	active := d.engine.Active()
 	d.mu.Unlock()
 
@@ -625,8 +624,8 @@ func (d *Daemon) CheckPassword(password string) bool {
 	if password == "" {
 		return false
 	}
-	if enabled && hash != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
-		return true
+	if enabled && hash != "" {
+		return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 	}
 	return secretEqual(password, cfgPass)
 }
@@ -645,16 +644,12 @@ func secretEqual(got, want string) bool {
 func (d *Daemon) CheckBearer(token string) bool {
 	d.mu.Lock()
 	cfgToken := strings.TrimSpace(d.cfg.Web.Token)
-	cfgPass := strings.TrimSpace(d.cfg.Web.Password)
 	d.mu.Unlock()
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return false
 	}
 	if secretEqual(token, cfgToken) {
-		return true
-	}
-	if secretEqual(token, cfgPass) {
 		return true
 	}
 	return d.CheckPassword(token)
@@ -874,6 +869,7 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	st.WebLanguage = config.NormalizeWebLanguage(d.cfg.Web.Language)
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets
+	st.ConfigApply = d.configApplyStatusLocked()
 }
 
 func (d *Daemon) isCellularLocked(name, role string) bool {

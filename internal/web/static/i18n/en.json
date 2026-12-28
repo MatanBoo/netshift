@@ -388,5 +388,22 @@
   "recoveryNow": "Recover Now",
   "recoverySaved": "Auto-recovery settings saved",
   "recoveryTriggered": "Recovery started",
-  "doctorCheckRecovery": "USB / modem auto-recovery"
+  "doctorCheckRecovery": "USB / modem auto-recovery",
+  "safeApplyBannerTitle": "Safe apply pending",
+  "safeApplyCountdown": "Confirm within {seconds}s or the previous config is restored.",
+  "safeApplyConfirm": "Confirm",
+  "safeApplyRollback": "Rollback Now",
+  "safeApplyToggle": "Safe Apply (60s auto-rollback)",
+  "safeApplyStarted": "Safe apply started. Confirm before the timer ends.",
+  "safeApplyConfirmed": "Configuration confirmed",
+  "safeApplyRolledBack": "Previous configuration restored",
+  "configEditor": "Configuration",
+  "configEditorHelp": "Edit the live YAML, validate it, then save. Safe Apply starts a 60s rollback window so a bad change cannot lock you out in the field.",
+  "configYaml": "config.yaml",
+  "configValidate": "Validate",
+  "configValid": "Configuration is valid",
+  "configSaved": "Configuration saved",
+  "supportBundle": "Download Support Bundle",
+  "supportBundleReady": "Support bundle downloaded",
+  "configPasswordRequired": "Set a Web UI password before viewing or applying raw config."
 }

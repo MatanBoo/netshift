@@ -18,7 +18,11 @@ and overlay this file after it is loaded.
 Generate a commented starter file with
 .BR "netshift init" .
 Validate a file with
-.BR "netshift validate" .
+.BR "netshift validate"
+or
+.BR "netshift config validate" .
+Apply a replacement file with automatic rollback using
+.BR "netshift config apply --confirm" .
 .SH INTERFACES
 .TP
 .B interfaces.primary.name

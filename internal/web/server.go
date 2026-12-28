@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux := http.NewServeMux()
 	apiMux := http.NewServeMux()
 	auth := resolveAuth(ctrl, cfg)
-	registerAPI(apiMux, ctrl)
+	registerAPI(apiMux, ctrl, auth)
 
 	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleLogin(w, r, auth)
@@ -89,10 +90,29 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		serveStatic(w, r, static, fileServer)
 	})
-	return securityHeaders(mux)
+	return securityHeaders(sameOriginOnly(mux))
 }
 
-func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
+// sameOriginOnly rejects state-changing requests sent by another web origin.
+// Non-browser clients send no Origin header and are allowed.
+func sameOriginOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			site := r.Header.Get("Sec-Fetch-Site")
+			origin := r.Header.Get("Origin")
+			if site != "same-origin" && site != "none" && origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || !strings.EqualFold(u.Host, r.Host) {
+					writeError(w, http.StatusForbidden, "cross-origin request blocked")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func registerAPI(mux *http.ServeMux, ctrl api.Controller, auth LiveAuth) {
 	mux.HandleFunc("/api/v1/status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ctrl.Status())
 	}))
@@ -266,6 +286,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	registerWave2API(mux, ctrl)
+	api.RegisterReliabilityGuarded(mux, ctrl, func() error {
+		if auth != nil && auth.AuthRequired() {
+			return nil
+		}
+		return api.RawConfigPasswordRequired()
+	}, "/api", "")
 }
 
 func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {

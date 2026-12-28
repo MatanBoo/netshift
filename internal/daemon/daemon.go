@@ -18,6 +18,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
 	"github.com/MatanBoo/netshift/internal/ipv6"
+	"github.com/MatanBoo/netshift/internal/logbuf"
 	"github.com/MatanBoo/netshift/internal/metrics"
 	"github.com/MatanBoo/netshift/internal/netmgr"
 	"github.com/MatanBoo/netshift/internal/notify"
@@ -116,16 +117,24 @@ type Daemon struct {
 	ipv6Stopping    bool
 	rpMgr           *rpfilter.Manager
 	recovery        *recovery.Engine
+
+	pendingApply *pendingApplyRuntime
+	applyMu      sync.Mutex
+	probeCtx     context.Context
+	probeLooping map[*ifaceRuntime]bool
+	logs         *logbuf.Ring
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
 	if log == nil {
 		log = slog.Default()
 	}
+	log, logs := logbuf.Wrap(log, logbuf.DefaultSize)
 	primary, backup := cfg.InterfaceNames()
 	d := &Daemon{
 		cfg:     cfg,
 		log:     log,
+		logs:    logs,
 		checker: checker,
 		prober:  prober,
 		routes:  routes,
@@ -175,7 +184,6 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		rpMgr:            defaultRPFilterManager(),
 		recovery:         defaultRecoveryEngine(),
 	}
-	d.refreshManagersLocked()
 	d.wakes[primary] = d.primaryWake
 	d.wakes[backup] = d.backupWake
 	d.rebuildIfacesLocked()
@@ -205,6 +213,7 @@ func (d *Daemon) LoadRuntimeState() error {
 		d.notify.SetConfig(d.cfg.Notifications)
 	}
 	d.applyLoadedState(st)
+	d.syncConfiguredBackupLocked()
 	d.rebuildIfacesLocked()
 	d.syncEngineSettingsLocked()
 	return nil
@@ -252,8 +261,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	probeCtx, cancelProbes := context.WithCancel(ctx)
 	defer cancelProbes()
+	d.mu.Lock()
+	d.probeCtx = probeCtx
+	d.mu.Unlock()
 	d.startProbeLoops(probeCtx)
 	d.startNMHarmony(probeCtx)
+	d.ensureDefaultRoute("startup")
+	d.resumePendingApply()
 
 	apiErr := make(chan error, 2)
 	go func() {
@@ -295,6 +309,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
+			d.ensureDefaultRoute("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -306,6 +321,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
+			d.ensureDefaultRoute("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -326,12 +342,27 @@ func (d *Daemon) Run(ctx context.Context) error {
 }
 
 func (d *Daemon) startProbeLoops(ctx context.Context) {
+	d.startMissingProbeLoops(ctx)
+}
+
+func (d *Daemon) startMissingProbeLoops(ctx context.Context) {
 	d.mu.Lock()
 	ifaces := append([]*ifaceRuntime(nil), d.ifaces...)
+	if d.probeLooping == nil {
+		d.probeLooping = map[*ifaceRuntime]bool{}
+	}
 	d.mu.Unlock()
 	for _, iface := range ifaces {
 		iface := iface
-		wake := d.wakeChan(iface.cfg.Name)
+		name := iface.cfg.Name
+		d.mu.Lock()
+		if d.probeLooping[iface] {
+			d.mu.Unlock()
+			continue
+		}
+		d.probeLooping[iface] = true
+		d.mu.Unlock()
+		wake := d.wakeChan(name)
 		go d.dynamicProbeLoop(ctx, iface, wake, func(slow bool) {
 			d.mu.Lock()
 			if d.slowWait == nil {
@@ -341,28 +372,6 @@ func (d *Daemon) startProbeLoops(ctx context.Context) {
 			d.mu.Unlock()
 		})
 	}
-}
-
-func (d *Daemon) probeLoop(ctx context.Context, iface *ifaceRuntime) {
-	d.dynamicProbeLoop(ctx, iface, d.wakeChan(iface.cfg.Name), func(slow bool) {
-		d.mu.Lock()
-		if d.slowWait == nil {
-			d.slowWait = map[string]bool{}
-		}
-		d.slowWait[iface.cfg.Name] = slow
-		d.mu.Unlock()
-	})
-}
-
-func (d *Daemon) backupProbeLoop(ctx context.Context) {
-	d.dynamicProbeLoop(ctx, d.backup, d.backupWake, func(slow bool) {
-		d.mu.Lock()
-		if d.slowWait == nil {
-			d.slowWait = map[string]bool{}
-		}
-		d.slowWait[d.backup.cfg.Name] = slow
-		d.mu.Unlock()
-	})
 }
 
 func (d *Daemon) wakeChan(name string) chan struct{} {
@@ -389,11 +398,28 @@ func (d *Daemon) probeTimeout() time.Duration {
 	return timeout
 }
 
+func (d *Daemon) ifaceActiveLocked(iface *ifaceRuntime) bool {
+	for _, item := range d.ifaces {
+		if item == iface {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) dynamicProbeLoop(ctx context.Context, iface *ifaceRuntime, wake <-chan struct{}, setSlow func(bool)) {
 	d.probeOnce(ctx, iface, d.probeTimeout())
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
+		d.mu.Lock()
+		if !d.ifaceActiveLocked(iface) {
+			delete(d.probeLooping, iface)
+			delete(d.slowWait, iface.cfg.Name)
+			d.mu.Unlock()
+			return
+		}
+		d.mu.Unlock()
 		interval := d.probeInterval(iface)
 		fast := d.fastProbeInterval()
 		setSlow(interval > fast)
@@ -442,12 +468,13 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 		return
 	}
 	link = d.rememberGatewayLocked(iface, link)
+	targets := append([]string(nil), d.cfg.Probes.Targets...)
 	d.mu.Unlock()
 
 	sample := health.Sample{Time: now}
 	if link.Exists && link.LinkUp && link.HasIP && link.HasGW {
 		pctx, cancel := context.WithTimeout(ctx, timeout)
-		results := probe.ProbeAll(pctx, d.prober, name, link.Address, d.cfg.Probes.Targets, timeout)
+		results := probe.ProbeAll(pctx, d.prober, name, link.Address, targets, timeout)
 		cancel()
 		round := probe.AggregateRound(results)
 		sample.Success = round.Success
@@ -988,10 +1015,14 @@ func (d *Daemon) maintainBackup() {
 	live := tether.ResolveBackup(configured, primary, detectUSB, exists, up, detected)
 
 	d.mu.Lock()
+	removed := ""
 	if live != "" && live != d.backup.cfg.Name {
 		d.log.Info("backup interface resolved", "configured", configured, "live", live)
 		old := d.backup.cfg.Name
 		d.backup.cfg.Name = live
+		if old != "" && old != live {
+			removed = old
+		}
 		if n := len(d.cfg.Interfaces.Chain); n > 0 {
 			d.cfg.Interfaces.Chain[n-1].Name = live
 		}
@@ -1011,6 +1042,9 @@ func (d *Daemon) maintainBackup() {
 		route.ForgetGateway(live)
 	}
 	d.mu.Unlock()
+	if removed != "" {
+		d.dropRemovedInterfaceRoutes([]string{removed})
+	}
 
 	if maintainer == nil {
 		return

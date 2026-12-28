@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -17,11 +19,30 @@ type LiveScanner struct{}
 
 func DefaultScanner() Scanner { return LiveScanner{} }
 
+const scanTTL = 3 * time.Second
+
+var scanCache struct {
+	mu   sync.Mutex
+	at   time.Time
+	snap Snapshot
+}
+
 func (LiveScanner) Scan() Snapshot {
+	scanCache.mu.Lock()
+	defer scanCache.mu.Unlock()
+	if !scanCache.at.IsZero() && time.Since(scanCache.at) < scanTTL {
+		return scanCache.snap
+	}
 	links, _ := listLinks()
-	routes, _ := listAllRoutes()
+	names := make(map[int]string, len(links))
+	for _, link := range links {
+		names[link.Index] = link.Name
+	}
+	routes, _ := listAllRoutes(names)
 	rules, _ := listRules()
-	return Analyze(links, routes, rules)
+	scanCache.snap = Analyze(links, routes, rules)
+	scanCache.at = time.Now()
+	return scanCache.snap
 }
 
 func listLinks() ([]LinkInfo, error) {
@@ -46,7 +67,7 @@ func listLinks() ([]LinkInfo, error) {
 	return out, nil
 }
 
-func listAllRoutes() ([]RouteInfo, error) {
+func listAllRoutes(names map[int]string) ([]RouteInfo, error) {
 	filter := &netlink.Route{Table: unix.RT_TABLE_UNSPEC}
 	raw, err := netlink.RouteListFiltered(netlink.FAMILY_V4, filter, netlink.RT_FILTER_TABLE)
 	if err != nil {
@@ -66,9 +87,7 @@ func listAllRoutes() ([]RouteInfo, error) {
 			info.Default = ones == 0
 		}
 		if r.LinkIndex > 0 {
-			if link, err := netlink.LinkByIndex(r.LinkIndex); err == nil && link.Attrs() != nil {
-				info.Iface = link.Attrs().Name
-			}
+			info.Iface = names[r.LinkIndex]
 		}
 		out = append(out, info)
 	}

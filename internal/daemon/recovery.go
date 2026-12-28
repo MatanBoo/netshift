@@ -61,8 +61,9 @@ func (d *Daemon) maybeRecover(now time.Time) {
 
 	for _, name := range due {
 		ob := byName[name]
-		ev := eng.Recover(now, ob, false)
-		d.logRecovery(ev)
+		go func() {
+			d.logRecovery(eng.Recover(now, ob, false))
+		}()
 	}
 }
 
@@ -254,7 +255,7 @@ func (d *Daemon) UpdateRecovery(req api.RecoveryRequest) error {
 	if trigger != "" {
 		ev := eng.Recover(now, ob, true)
 		d.logRecovery(ev)
-		if ev.Result == "skipped" {
+		if ev.Result == "skipped" || ev.Result == "failed" {
 			return fmt.Errorf("%s", ev.Reason)
 		}
 	}

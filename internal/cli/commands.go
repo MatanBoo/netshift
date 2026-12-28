@@ -69,6 +69,7 @@ var cliValueFlags = map[string]bool{
 	"-scope": true, "--scope": true,
 	"-max-attempts": true, "--max-attempts": true,
 	"-hook": true, "--hook": true,
+	"-o": true, "--output": true,
 }
 
 func cmdCellularSaver(args []string) int {

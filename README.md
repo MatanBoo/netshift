@@ -165,6 +165,9 @@ sudo netshift status --json
 - **Automatic Linux `rp_filter` handling.** `rp_filter.mode` defaults to `auto`. Strict reverse-path filtering (`max(all, iface) = 1`) silently drops dual-WAN return packets. Auto loosens managed WAN interfaces, and `all` when needed, from `1` to `2`. It never writes `0`. Read-only `/proc/sys` degrades with a status note instead of failing the daemon.
 - **USB / modem auto-recovery.** Enabled by default. If a USB tether or cellular modem stays administratively up but loses upstream internet, netshift soft-bounces the link, renews DHCP, then tries a USB reset. It never fights an intentional disconnect: admin-down, unplugged, rfkill, NetworkManager disconnected, and a short anti-fight latch after recovery all skip the bounce. Toggle it from the Web UI or `netshift recovery`.
 - **`netshift doctor` diagnostics.** One read-only command checks the daemon and `0600` config, WAN health, `rp_filter`, firewall (`ufw` / `firewalld` / `nftables` / `iptables`), VPN, DNS, network managers, docker/conntrack, IPv6, and USB/modem auto-recovery. The same report is available over the API and in the Web UI. Exit code is `0` unless a check is `FAIL`.
+- **Safe config apply with automatic rollback.** `netshift config apply <path> --confirm` snapshots the known-good config, applies the new file, and starts a 60s timer. Confirm from the CLI or the mobile PWA banner, or the previous config and routes are restored automatically. Applying a YAML file keeps live Web UI settings that the file does not mention, and removes leftover IPv4 default routes from interfaces that left the chain.
+- **One-click redacted support bundle.** `netshift support-bundle` and the Diagnostics screen download a `.tar.gz` with version, redacted config, status, doctor, network state, history, and recent logs. Passwords, tokens, webhook URLs, and hashes are stripped. The daemon keeps a bounded in-memory log so `logs.txt` still has recent redacted lines when systemd sandboxing blocks the host journal.
+- **Raw config requires a Web UI password.** Viewing or applying `config.yaml` from the dashboard or `/api/v1/config` is blocked until a password is set. Local `netshift config` over the Unix socket stays available for root/SSH administration.
 
 ## Real-World Performance & Footprint
 
@@ -208,7 +211,7 @@ These figures come from a live test on Matan's home server.
 - Default-route metrics are rewritten with netlink; the primary WAN is never taken down
 - Optional Auto-DHCP brings a USB tethering / backup link UP and leases IPv4 with a built-in DHCPv4 client
 - Eco Standby slows backup probes while the primary WAN is healthy, then snaps back to the fast interval on any primary degradation
-- Runtime Web UI settings persist in `/var/lib/netshift/state.json` so they survive daemon restarts
+- Runtime Web UI settings persist in `/var/lib/netshift/state.json` so they survive daemon restarts. The daemon rewrites that file only when the serialized state changes, with a 5-minute usage fallback and a final write on shutdown, to limit SD-card wear.
 - Routing and probing sit behind Go interfaces so the state machine is unit-tested without root
 
 ## Requirements

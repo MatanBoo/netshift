@@ -308,7 +308,7 @@ RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
-ReadWritePaths=/var/lib/netshift /run/netshift
+ReadWritePaths=/var/lib/netshift /run/netshift /etc/resolv.conf
 
 [Install]
 WantedBy=multi-user.target

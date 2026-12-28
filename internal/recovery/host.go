@@ -92,11 +92,18 @@ func (h *LiveHost) RenewDHCP(iface string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), dhcpTimeout)
 	defer cancel()
 
+	var lastErr error
+	attempted := false
 	try := func(bin string, args ...string) bool {
 		if _, err := h.lookPath(bin); err != nil {
 			return false
 		}
-		return h.run(ctx, bin, args...) == nil
+		attempted = true
+		if err := h.run(ctx, bin, args...); err != nil {
+			lastErr = err
+			return false
+		}
+		return true
 	}
 
 	switch manager {
@@ -129,7 +136,13 @@ func (h *LiveHost) RenewDHCP(iface string) error {
 	if try("dhclient", "-1", iface) {
 		return nil
 	}
-	return nil
+	if lastErr != nil {
+		return fmt.Errorf("dhcp renew on %s failed: %w", iface, lastErr)
+	}
+	if attempted {
+		return fmt.Errorf("dhcp renew on %s failed", iface)
+	}
+	return fmt.Errorf("dhcp renew on %s failed: no DHCP client command is available", iface)
 }
 
 // RunHook executes the optional user recovery command with a strict timeout.

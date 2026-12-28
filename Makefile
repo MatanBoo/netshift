@@ -10,7 +10,7 @@ BINDIR ?= $(PREFIX)/bin
 SYSCONFDIR ?= /etc/netshift
 UNITDIR ?= /etc/systemd/system
 
-.PHONY: all build test test-race vet fmt clean install uninstall linux-amd64 linux-arm64 dist packages preview completions
+.PHONY: all build test test-race test-e2e vet fmt clean install uninstall linux-amd64 linux-arm64 dist packages preview completions
 
 all: build
 
@@ -22,6 +22,9 @@ test:
 
 test-race:
 	go test -race ./...
+
+test-e2e: build
+	sudo -E env PATH="$$PATH" NETSHIFT_BIN="$(CURDIR)/bin/netshift" go test -tags 'linux e2e_netns' -timeout 12m -count=1 ./internal/e2e/
 
 vet:
 	go vet ./...

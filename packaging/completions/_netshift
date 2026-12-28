@@ -38,6 +38,8 @@ _netshift() {
 		'history:show recent failover events'
 		'init:write a commented starter config'
 		'validate:strictly validate a config file'
+		'config:validate, safely apply, confirm, or roll back configuration'
+		'support-bundle:write a redacted diagnostic support archive'
 		'completion:print a shell completion script'
 		'version:print version and build info'
 		'help:show command usage'
@@ -112,6 +114,12 @@ _netshift() {
 					;;
 				validate|daemon)
 					_arguments '--config[config file]:file:_files'
+					;;
+				config)
+					_arguments '1:action:(show validate apply confirm rollback status)' '2:path:_files' '--confirm' '--timeout[rollback window]:timeout:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					;;
+				support-bundle)
+					_arguments '-o[output archive]:file:_files' '--output[output archive]:file:_files' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
 					;;
 				completion)
 					_arguments '1:shell:(bash zsh fish)'

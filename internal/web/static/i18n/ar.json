@@ -388,5 +388,22 @@
   "recoveryNow": "استعد الآن",
   "recoverySaved": "تم حفظ إعدادات الاسترداد التلقائي",
   "recoveryTriggered": "بدأ الاسترداد",
-  "doctorCheckRecovery": "استرداد USB / المودم التلقائي"
+  "doctorCheckRecovery": "استرداد USB / المودم التلقائي",
+  "safeApplyBannerTitle": "تطبيق آمن قيد الانتظار",
+  "safeApplyCountdown": "أكّد خلال {seconds} ث وإلا ستُستعاد التهيئة السابقة.",
+  "safeApplyConfirm": "تأكيد",
+  "safeApplyRollback": "التراجع الآن",
+  "safeApplyToggle": "تطبيق آمن (تراجع تلقائي بعد 60 ث)",
+  "safeApplyStarted": "بدأ التطبيق الآمن. أكّد قبل انتهاء المؤقت.",
+  "safeApplyConfirmed": "تم تأكيد التهيئة",
+  "safeApplyRolledBack": "تمت استعادة التهيئة السابقة",
+  "configEditor": "التهيئة",
+  "configEditorHelp": "حرّر ملف YAML الحالي ثم تحقق منه واحفظه. التطبيق الآمن يبدأ نافذة تراجع لمدة 60 ثانية حتى لا يغلقك تغيير سيئ في الميدان.",
+  "configYaml": "config.yaml",
+  "configValidate": "تحقق",
+  "configValid": "التهيئة صالحة",
+  "configSaved": "تم حفظ التهيئة",
+  "supportBundle": "تنزيل حزمة الدعم",
+  "supportBundleReady": "تم تنزيل حزمة الدعم",
+  "configPasswordRequired": "عيّن كلمة مرور لواجهة الويب قبل عرض الإعداد الخام أو تطبيقه."
 }
