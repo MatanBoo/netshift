@@ -25,4 +25,27 @@ class FormatAndUrlTest {
     fun historyClockFromNanosecondTimestamps() {
         assertEquals("19:31:34", Formatters.whenShort("2026-12-24T19:31:34.556327962Z"))
     }
+
+    @Test
+    fun latencyLabelKeepsUnitOnTheSameLine() {
+        val iface = io.github.matanboo.netshift.data.InterfaceStatus(
+            name = "eth0",
+            role = "primary",
+            state = "up",
+            lossPct = 0.0,
+            avgLatency = "6ms",
+            currentLatency = "6ms",
+            currentLatencyMs = 6.0,
+            linkUp = true,
+            address = "",
+            gateway = "",
+            rxBytes = 0,
+            txBytes = 0,
+            totalBytes = 0,
+            cellular = false,
+            priority = 1,
+        )
+        assertEquals("6\u00A0ms", Formatters.latencyLabel(iface))
+        assertEquals("—", Formatters.latencyLabel(null))
+    }
 }

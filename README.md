@@ -455,7 +455,7 @@ A native Android companion lives in [`android/`](android/). It is meant for a sp
 
 The dashboard is full-screen and kiosk-friendly in landscape or portrait. A color-coded hero banner is green when the primary WAN is healthy, amber when failover is running on backup or cellular, and red when the active link is degraded, every interface is down, or the server is unreachable. Interface cards follow the v0.3 priority chain and show latency, packet loss, RX/TX/total usage, Cellular Saver, and data-cap state. Recent failover events sit in a compact strip. Quick WAN switches stay locked behind a padlock until you tap it. `EN / עברית` flips the layout to RTL.
 
-### Install on a Galaxy A12 (or any Android 8+ phone)
+### Install on a Galaxy A12 (or any Android 5.0+ phone)
 
 1. Download `netshift-android.apk` from the latest [GitHub Release](https://github.com/MatanBoo/netshift/releases), or build it locally (below).
 2. Enable USB debugging on the phone, or copy the APK onto the device and allow installs from that source.
@@ -466,9 +466,11 @@ adb install -r netshift-android.apk
 ```
 
 4. Open **netshift**, enter the server URL (`http://<server-lan-ip>:8085`, the USB-tether gateway, or a Tailscale name such as `http://debianserver.tail5c878b.ts.net:8085`), optionally add the Web UI password, tap **Test connection**, then **Save**.
-5. Leave the phone on a stand next to the server. **Keep screen on** is enabled by default (and also while charging). Turn on **Dim / Night Mode** for a pure-black 24/7 desk display.
+5. Leave the phone on a stand next to the server. **Keep screen on** is enabled by default (and also while charging). Night dim schedule defaults to 22:00–07:00; tap the screen to wake, and failover/outage alerts also restore brightness. **Start on boot** relaunches the dashboard after a reboot.
 
-The app talks to the same Web UI API as the dashboard: `POST /api/v1/login` (session cookie `netshift_session` plus `Authorization: Bearer`), `GET /api/v1/status` every 2 seconds, and `GET /api/v1/history` every 10 seconds. Cleartext HTTP is allowed so LAN, USB tethering, and Tailscale URLs work without TLS.
+The app talks to the same Web UI API as the dashboard: `POST /api/v1/login` (session cookie `netshift_session` plus `Authorization: Bearer`), `GET /api/v1/status` every 2 seconds, and `GET /api/v1/history` every 10 seconds. Cleartext HTTP is allowed so LAN, USB tethering, and Tailscale URLs work without TLS. If the USB-tether DHCP address changes after a replug, the app retries the last good URL, an optional fallback URL, then scans the local `/24` on port 8085. Setup errors distinguish timeout/firewall, connection refused/wrong port, unreachable host, DNS, and password failures.
+
+The APK supports Android 5.0+ (`minSdk 21`) so older spare phones can be reused as dedicated displays.
 
 ### Build the APK
 

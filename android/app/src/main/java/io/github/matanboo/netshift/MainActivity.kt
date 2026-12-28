@@ -1,15 +1,18 @@
 package io.github.matanboo.netshift
 
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -17,25 +20,30 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.matanboo.netshift.data.ConnectionSupervisor
 import io.github.matanboo.netshift.data.HeroTone
 import io.github.matanboo.netshift.data.HistoryEvent
 import io.github.matanboo.netshift.data.InterfaceStatus
-import io.github.matanboo.netshift.data.NetshiftClient
 import io.github.matanboo.netshift.data.Prefs
 import io.github.matanboo.netshift.data.StatusSnapshot
 import io.github.matanboo.netshift.i18n.Strings
+import io.github.matanboo.netshift.logic.ConnectProblem
+import io.github.matanboo.netshift.logic.ConnectionErrors
 import io.github.matanboo.netshift.logic.Formatters
 import io.github.matanboo.netshift.logic.HeroHealth
+import io.github.matanboo.netshift.logic.NightSchedule
+import java.util.Calendar
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var strings: Strings
-    private lateinit var client: NetshiftClient
+    private lateinit var supervisor: ConnectionSupervisor
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -48,17 +56,21 @@ class MainActivity : AppCompatActivity() {
     private var controlsUnlocked = false
     private var lastHistoryAt = 0L
     private var burnInStep = 0
+    private var awakeUntilMs = 0L
+    private var lastTone: HeroTone? = null
+    private var dimmed = false
 
     private val poll = object : Runnable {
         override fun run() {
             refresh(forceHistory = false)
-            main.postDelayed(this, 2000)
+            applyDisplayPolicy()
+            main.postDelayed(this, if (online) 2000 else 4000)
         }
     }
 
     private val burnIn = object : Runnable {
         override fun run() {
-            if (prefs.nightMode) {
+            if (dimmed) {
                 burnInStep = (burnInStep + 1) % 8
                 val host = findViewById<View>(R.id.shiftHost)
                 val dx = ((burnInStep % 4) - 1.5f) * 2f
@@ -74,8 +86,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         strings = Strings(prefs.language)
-        client = NetshiftClient { prefs.config() }
+        supervisor = ConnectionSupervisor(prefs)
         setContentView(R.layout.activity_main)
+        applyLegacyLockScreenFlags()
+        applyDisplayCutout()
         bindChrome()
         applyDisplayPolicy()
         hideSystemBars()
@@ -116,6 +130,11 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) hideSystemBars()
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN) wakeScreen()
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun bindChrome() {
         findViewById<Button>(R.id.btnLang).setOnClickListener {
             prefs.language = if (prefs.language == "he") "en" else "he"
@@ -130,9 +149,9 @@ class MainActivity : AppCompatActivity() {
             controlsUnlocked = !controlsUnlocked
             applyLock()
         }
-        findViewById<Button>(R.id.btnPrimary).setOnClickListener { runControl { client.switchTo("primary") } }
-        findViewById<Button>(R.id.btnBackup).setOnClickListener { runControl { client.switchTo("backup") } }
-        findViewById<Button>(R.id.btnAuto).setOnClickListener { runControl { client.returnToAuto() } }
+        findViewById<Button>(R.id.btnPrimary).setOnClickListener { runControl { supervisor.switchTo("primary") } }
+        findViewById<Button>(R.id.btnBackup).setOnClickListener { runControl { supervisor.switchTo("backup") } }
+        findViewById<Button>(R.id.btnAuto).setOnClickListener { runControl { supervisor.returnToAuto() } }
         applyLock()
         applyLanguageChrome()
     }
@@ -160,6 +179,30 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.controls).alpha = if (controlsUnlocked) 1f else 0.45f
     }
 
+    private fun applyLegacyLockScreenFlags() {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+            )
+        }
+    }
+
+    private fun wakeScreen() {
+        awakeUntilMs = System.currentTimeMillis() + 25_000
+        applyDisplayPolicy()
+    }
+
+    private fun alertActive(): Boolean {
+        if (!online) return status != null || lastError.isNotBlank()
+        val tone = HeroHealth.tone(true, status)
+        return tone != HeroTone.GREEN
+    }
+
     private fun applyDisplayPolicy() {
         val charging = isCharging()
         val keepOn = prefs.keepScreenOn || charging
@@ -168,28 +211,65 @@ class MainActivity : AppCompatActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        val night = prefs.nightMode
-        val bg = if (night) Color.BLACK else Color.parseColor("#070B12")
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        dimmed = NightSchedule.shouldDim(
+            alwaysDim = prefs.nightMode,
+            scheduleEnabled = prefs.nightSchedule,
+            hour = hour,
+            startHour = prefs.nightStartHour,
+            endHour = prefs.nightEndHour,
+            awakeUntilMs = awakeUntilMs,
+            nowMs = System.currentTimeMillis(),
+            alertActive = alertActive(),
+        )
+        val bg = if (dimmed) Color.BLACK else Color.parseColor("#070B12")
         findViewById<View>(R.id.root).setBackgroundColor(bg)
         val lp = window.attributes
-        lp.screenBrightness = if (night) 0.08f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        lp.screenBrightness = if (dimmed) 0.08f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = lp
-        if (!night) {
+        if (!dimmed) {
             findViewById<View>(R.id.shiftHost).translationX = 0f
             findViewById<View>(R.id.shiftHost).translationY = 0f
         }
     }
 
+    private fun applyDisplayCutout() {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
+        }
+    }
+
     private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
+        }
     }
 
     private fun isCharging(): Boolean {
-        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val battery = if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(null, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(null, filter)
+        } ?: return false
         val status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         return status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
@@ -200,12 +280,12 @@ class MainActivity : AppCompatActivity() {
         if (!busy.compareAndSet(false, true)) return
         io.execute {
             try {
-                val snap = client.fetchStatus()
+                val snap = supervisor.fetchStatus()
                 val now = System.currentTimeMillis()
                 val events = if (forceHistory || now - lastHistoryAt >= 10_000) {
                     lastHistoryAt = now
                     try {
-                        client.fetchHistory(8)
+                        supervisor.fetchHistory(8)
                     } catch (_: Exception) {
                         history
                     }
@@ -217,13 +297,18 @@ class MainActivity : AppCompatActivity() {
                     history = events
                     online = true
                     lastError = ""
+                    val tone = HeroHealth.tone(true, snap)
+                    if (lastTone == HeroTone.GREEN && tone != HeroTone.GREEN) wakeScreen()
+                    lastTone = tone
                     render()
                     busy.set(false)
                 }
             } catch (e: Exception) {
                 main.post {
+                    val wasOnline = online
                     online = false
-                    lastError = e.message ?: strings.t("offline")
+                    lastError = friendlyError(e)
+                    if (wasOnline) wakeScreen()
                     render()
                     busy.set(false)
                 }
@@ -243,15 +328,27 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 main.post {
-                    lastError = e.message ?: strings.t("offline")
+                    lastError = friendlyError(e)
                     render()
                 }
             }
         }
     }
 
+    private fun friendlyError(e: Exception): String {
+        return when (ConnectionErrors.classify(e)) {
+            ConnectProblem.AUTH -> strings.t("badPassword")
+            ConnectProblem.TIMEOUT -> strings.t("errTimeout")
+            ConnectProblem.REFUSED -> strings.t("errRefused")
+            ConnectProblem.UNREACHABLE -> strings.t("errUnreachable")
+            ConnectProblem.DNS -> strings.t("errDns")
+            else -> e.message ?: strings.t("offline")
+        }
+    }
+
     private fun render() {
         applyLock()
+        applyDisplayPolicy()
         val live = findViewById<TextView>(R.id.livePill)
         live.text = when {
             online -> strings.t("live")
@@ -259,7 +356,8 @@ class MainActivity : AppCompatActivity() {
             else -> strings.t("offline")
         }
         live.setTextColor(
-            getColor(
+            ContextCompat.getColor(
+                this,
                 when {
                     online -> R.color.ok
                     status != null -> R.color.warn
@@ -277,7 +375,7 @@ class MainActivity : AppCompatActivity() {
         }
         hero.background = GradientDrawable().apply {
             cornerRadius = 18f * resources.displayMetrics.density
-            setColor(if (prefs.nightMode) darken(heroColor) else heroColor)
+            setColor(if (dimmed) darken(heroColor) else heroColor)
         }
 
         val snap = status
@@ -296,9 +394,9 @@ class MainActivity : AppCompatActivity() {
             .filter { it.isNotBlank() }
             .joinToString("  ·  ")
         findViewById<TextView>(R.id.heroLatency).text =
-            strings.t("latency") + "  " + Formatters.latencyLabel(active)
+            strings.t("latency") + "\u00A0" + Formatters.latencyLabel(active)
         findViewById<TextView>(R.id.heroLoss).text =
-            strings.t("loss") + "  " + Formatters.loss(active?.lossPct ?: 0.0)
+            strings.t("loss") + "\u00A0" + Formatters.loss(active?.lossPct ?: 0.0)
 
         renderCards(snap)
         renderHistory()
@@ -346,7 +444,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
                 cornerRadius = 16f * density
-                setColor(if (prefs.nightMode) Color.parseColor("#050505") else Color.parseColor("#101826"))
+                setColor(if (dimmed) Color.parseColor("#050505") else Color.parseColor("#101826"))
                 setStroke((1 * density).toInt(), Color.parseColor("#22FFFFFF"))
             }
         }
@@ -371,10 +469,11 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
         }
         val metrics = TextView(this).apply {
-            text = strings.t("latency") + "  " + Formatters.latencyLabel(iface) +
-                "    " + strings.t("loss") + "  " + Formatters.loss(iface.lossPct)
+            text = strings.t("latency") + "\u00A0" + Formatters.latencyLabel(iface) +
+                "\u00A0\u00A0" + strings.t("loss") + "\u00A0" + Formatters.loss(iface.lossPct)
             setTextColor(Color.parseColor("#E8EEF4"))
             textSize = 18f
+            maxLines = 1
             textDirection = View.TEXT_DIRECTION_LTR
         }
         val usage = TextView(this).apply {
@@ -431,7 +530,7 @@ class MainActivity : AppCompatActivity() {
             setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
             background = GradientDrawable().apply {
                 cornerRadius = 12f * density
-                setColor(if (prefs.nightMode) Color.parseColor("#050505") else Color.parseColor("#101826"))
+                setColor(if (dimmed) Color.parseColor("#050505") else Color.parseColor("#101826"))
             }
         }
     }

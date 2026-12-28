@@ -33,7 +33,7 @@ object Formatters {
 
     fun latencyLabel(iface: InterfaceStatus?): String {
         val value = latency(iface)
-        return if (value == "—") value else "$value ms"
+        return if (value == "—") value else "$value\u00A0ms"
     }
 
     fun loss(pct: Double): String = String.format(Locale.US, "%.1f%%", pct)

@@ -12,6 +12,8 @@ class ApiException(val code: Int, message: String) : Exception(message)
 
 class NetshiftClient(
     private val configProvider: () -> ConnectionConfig,
+    private val connectTimeoutMs: Int = 4000,
+    private val readTimeoutMs: Int = 4000,
 ) {
     @Volatile
     private var sessionCookie: String = ""
@@ -27,6 +29,21 @@ class NetshiftClient(
             login(cfg)
         }
         return fetchStatus()
+    }
+
+    fun probe(): Boolean {
+        return try {
+            val cfg = current()
+            getJson(cfg, "/healthz", authed = false)
+            true
+        } catch (_: Exception) {
+            try {
+                getJson(current(), "/api/v1/auth-status", authed = false)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     fun fetchStatus(): StatusSnapshot {
@@ -100,8 +117,8 @@ class NetshiftClient(
         val url = URL(cfg.baseUrl + path)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 4000
-            readTimeout = 4000
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/json")
             if (authed) applyAuth(cfg)
@@ -129,7 +146,6 @@ class NetshiftClient(
     }
 
     private fun HttpURLConnection.applyAuth(cfg: ConnectionConfig) {
-        // Match the Web UI: session cookie from POST /api/v1/login plus Bearer password.
         if (sessionCookie.isNotBlank()) {
             setRequestProperty("Cookie", "netshift_session=$sessionCookie")
         }

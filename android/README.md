@@ -3,7 +3,7 @@
 Lightweight native companion for a spare Android phone that stays on USB tethering next to a Linux `netshift` server.
 
 - Package: `io.github.matanboo.netshift`
-- minSdk 26, targetSdk 34
+- minSdk 21 (Android 5.0+), targetSdk 34, universal APK (32-bit and 64-bit)
 - Kotlin + AndroidX AppCompat, `HttpURLConnection`, and `org.json`
 
 ## Build
