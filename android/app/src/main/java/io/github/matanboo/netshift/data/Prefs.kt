@@ -54,6 +54,14 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_LANG, "en") ?: "en"
         set(value) { sp.edit().putString(KEY_LANG, if (value == "he") "he" else "en").apply() }
 
+    var startInKiosk: Boolean
+        get() = sp.getBoolean(KEY_START_KIOSK, false)
+        set(value) { sp.edit().putBoolean(KEY_START_KIOSK, value).apply() }
+
+    var kioskLock: Boolean
+        get() = sp.getBoolean(KEY_KIOSK_LOCK, false)
+        set(value) { sp.edit().putBoolean(KEY_KIOSK_LOCK, value).apply() }
+
     fun hasServer(): Boolean = baseUrl.isNotBlank() || fallbackUrl.isNotBlank() || lastGoodUrl.isNotBlank()
 
     fun config(): ConnectionConfig = ConnectionConfig(activeUrl(), password)
@@ -87,5 +95,7 @@ class Prefs(context: Context) {
         private const val KEY_AUTO_START = "auto_start"
         private const val KEY_DISCOVER = "auto_discover"
         private const val KEY_LANG = "language"
+        private const val KEY_START_KIOSK = "start_in_kiosk"
+        private const val KEY_KIOSK_LOCK = "kiosk_lock"
     }
 }
