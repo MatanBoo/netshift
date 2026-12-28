@@ -146,6 +146,45 @@ object CommandBodies {
 
     fun notifyTest(channel: String): String = JSONObject().put("channel", channel).toString()
 
+    fun notifyEvents(
+        failover: Boolean? = null,
+        failback: Boolean? = null,
+        manual: Boolean? = null,
+        linkDown: Boolean? = null,
+        linkUp: Boolean? = null,
+    ): String {
+        val events = JSONObject()
+        if (failover != null) events.put("failover", failover)
+        if (failback != null) events.put("failback", failback)
+        if (manual != null) events.put("manual", manual)
+        if (linkDown != null) events.put("link_down", linkDown)
+        if (linkUp != null) events.put("link_up", linkUp)
+        return JSONObject().put("events", events).toString()
+    }
+
+    fun notifyChannel(channel: String, enabled: Boolean, fields: Map<String, String>): String {
+        val body = JSONObject().put("enabled", enabled)
+        fields.forEach { (key, value) ->
+            if (key == "headers") {
+                val headers = JSONObject()
+                value.lineSequence().forEach { line ->
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty()) {
+                        val name = trimmed.substringBefore(':').trim()
+                        val headerValue = trimmed.substringAfter(':', "").trim()
+                        if (name.isNotBlank()) headers.put(name, headerValue)
+                    }
+                }
+                body.put("headers", headers)
+            } else if (key == "port" || key == "priority" && channel == "gotify") {
+                body.put(key, value.toIntOrNull() ?: value)
+            } else if (value.isNotBlank()) {
+                body.put(key, value)
+            }
+        }
+        return JSONObject().put(channel, body).toString()
+    }
+
     fun yaml(text: String): String = JSONObject().put("yaml", text).toString()
 
     fun configApply(yaml: String, safe: Boolean): String {

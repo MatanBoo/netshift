@@ -139,6 +139,13 @@ class ParitySyncTest {
         assertEquals("mode: auto\n", apply.getString("yaml"))
         val doc = JsonParsers.parseConfigDocument("""{"path":"/etc/netshift/config.yaml","yaml":"mode: auto"}""")
         assertEquals("mode: auto", doc.yaml)
+        val events = JSONObject(CommandBodies.notifyEvents(failover = false, linkUp = true))
+        assertFalse(events.getJSONObject("events").getBoolean("failover"))
+        assertTrue(events.getJSONObject("events").getBoolean("link_up"))
+        val discord = JSONObject(CommandBodies.notifyChannel("discord", true, mapOf("webhook_url" to "https://example.test/hook")))
+        assertEquals("https://example.test/hook", discord.getJSONObject("discord").getString("webhook_url"))
+        val hook = JSONObject(CommandBodies.notifyChannel("webhook", true, mapOf("url" to "https://example.test", "headers" to "Authorization: Bearer x")))
+        assertEquals("Bearer x", hook.getJSONObject("webhook").getJSONObject("headers").getString("Authorization"))
     }
 
     @Test

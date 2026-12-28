@@ -189,6 +189,7 @@ class Strings(private val lang: String) {
             "supportBundle" to "Download Support Bundle",
             "supportBundleReady" to "Support bundle saved",
             "logout" to "Log out",
+            "savedSecret" to "Saved. Leave blank to keep.",
         )
         private val HE = mapOf(
             "app" to "netshift",
@@ -370,6 +371,7 @@ class Strings(private val lang: String) {
             "supportBundle" to "הורדת חבילת תמיכה",
             "supportBundleReady" to "חבילת התמיכה נשמרה",
             "logout" to "התנתקות",
+            "savedSecret" to "נשמר. השאירו ריק כדי לשמור את הערך הקיים.",
         )
     }
 }

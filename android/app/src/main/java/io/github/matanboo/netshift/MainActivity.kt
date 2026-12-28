@@ -716,11 +716,17 @@ class MainActivity : AppCompatActivity() {
                 ),
             ),
         )
+        val capIfaces = status.dataCap.interfaces.toMutableSet()
+        status.interfaces.forEach { iface ->
+            cap.addView(Ui.switch(this, iface.name, capIfaces.contains(iface.name) || (capIfaces.isEmpty() && iface.cellular)) {
+                if (it) capIfaces += iface.name else capIfaces -= iface.name
+            })
+        }
         cap.addView(Ui.muted(this, Formatters.bytes(status.dataCap.usedBytes) + " · " + String.format("%.1f%%", status.dataCap.usedPercent)))
         cap.addView(Ui.button(this, strings.t("apply"), accent = true) {
             mutateStatus(
                 ApiPaths.DATA_CAP,
-                CommandBodies.dataCap(null, capValue.text.toString().toDoubleOrNull(), null, null, null, null),
+                CommandBodies.dataCap(null, capValue.text.toString().toDoubleOrNull(), null, capIfaces.toList(), null, null),
             )
         })
         if (status.dataCap.reached) {
@@ -740,6 +746,26 @@ class MainActivity : AppCompatActivity() {
                 mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyMaster(it))
                 loadNotifications()
             })
+            notify.addView(Ui.switch(this, strings.t("eventFailover"), view.events.failover) {
+                mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyEvents(failover = it))
+                loadNotifications()
+            })
+            notify.addView(Ui.switch(this, strings.t("eventFailback"), view.events.failback) {
+                mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyEvents(failback = it))
+                loadNotifications()
+            })
+            notify.addView(Ui.switch(this, strings.t("eventManual"), view.events.manual) {
+                mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyEvents(manual = it))
+                loadNotifications()
+            })
+            notify.addView(Ui.switch(this, strings.t("eventLinkDown"), view.events.linkDown) {
+                mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyEvents(linkDown = it))
+                loadNotifications()
+            })
+            notify.addView(Ui.switch(this, strings.t("eventLinkUp"), view.events.linkUp) {
+                mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyEvents(linkUp = it))
+                loadNotifications()
+            })
             view.channels.forEach { ch ->
                 notify.addView(
                     Ui.switch(this, ch.name, ch.enabled) {
@@ -747,6 +773,25 @@ class MainActivity : AppCompatActivity() {
                         loadNotifications()
                     },
                 )
+                val editors = linkedMapOf<String, android.widget.EditText>()
+                ch.fields.forEach { (key, value) ->
+                    val secret = key.contains("token") || key.contains("password") || key.contains("url") || key == "user_key" || key == "headers"
+                    val shown = if (secret) "" else value
+                    val hint = if (secret && ch.secretSet) strings.t("savedSecret") else key
+                    val field = if (key == "headers") Ui.area(this, shown, hint) else Ui.field(this, shown, hint)
+                    if (secret) field.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    if (key == "headers") {
+                        field.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    }
+                    notify.addView(Ui.muted(this, ch.name + " · " + key))
+                    notify.addView(field)
+                    editors[key] = field
+                }
+                notify.addView(Ui.button(this, strings.t("save") + " " + ch.name, accent = true) {
+                    val fields = editors.mapValues { it.value.text.toString() }
+                    mutateRaw(ApiPaths.NOTIFICATIONS, CommandBodies.notifyChannel(ch.name, ch.enabled, fields))
+                    loadNotifications()
+                })
                 notify.addView(Ui.button(this, strings.t("test") + " " + ch.name) {
                     mutateRaw(ApiPaths.NOTIFICATIONS_TEST, CommandBodies.notifyTest(ch.name))
                 })

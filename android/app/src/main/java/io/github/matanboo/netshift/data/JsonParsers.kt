@@ -197,7 +197,7 @@ object JsonParsers {
             channel("pushover", obj.optJSONObject("pushover"), secretKey = "api_token_set", fields = listOf("api_token", "user_key", "priority")),
             channel("gotify", obj.optJSONObject("gotify"), secretKey = "app_token_set", fields = listOf("server_url", "app_token", "priority")),
             channel("teams", obj.optJSONObject("teams"), secretKey = "webhook_url_set", fields = listOf("webhook_url")),
-            channel("webhook", obj.optJSONObject("webhook"), secretKey = "url_set", fields = listOf("url")),
+            channel("webhook", obj.optJSONObject("webhook"), secretKey = "url_set", fields = listOf("url", "headers")),
         )
         return NotificationsView(
             enabled = obj.optBoolean("enabled"),
