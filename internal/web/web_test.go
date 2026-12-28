@@ -371,6 +371,73 @@ func TestSSESnapshot(t *testing.T) {
 	}
 }
 
+func TestSSEPushesAfterMutation(t *testing.T) {
+	h, ctrl := testHandler(config.WebConfig{})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	snaps := make(chan Snapshot, 8)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		var event, data string
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if strings.HasPrefix(line, "data: ") {
+				data = strings.TrimPrefix(line, "data: ")
+			}
+			if line == "" && event == "snapshot" && data != "" {
+				var snap Snapshot
+				if err := json.Unmarshal([]byte(data), &snap); err == nil {
+					snaps <- snap
+				}
+				event, data = "", ""
+			}
+		}
+	}()
+
+	select {
+	case <-snaps:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for initial SSE snapshot")
+	}
+
+	switchReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/switch", strings.NewReader(`{"target":"usb0"}`))
+	switchReq.Header.Set("Content-Type", "application/json")
+	switchResp, err := http.DefaultClient.Do(switchReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchResp.Body.Close()
+	if switchResp.StatusCode != 200 {
+		t.Fatalf("switch status %d", switchResp.StatusCode)
+	}
+	if ctrl.target != "usb0" {
+		t.Fatalf("controller target=%q", ctrl.target)
+	}
+
+	deadline := time.After(800 * time.Millisecond)
+	for {
+		select {
+		case snap := <-snaps:
+			if snap.Status.Active == "usb0" && snap.Status.Mode == "manual" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("SSE did not push the mutated snapshot immediately")
+		}
+	}
+}
+
 func TestAuthMiddleware(t *testing.T) {
 	cfg := config.WebConfig{Password: "secret", Token: "tok_abc"}
 	h, _ := testHandler(cfg)

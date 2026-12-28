@@ -10,4 +10,8 @@
         <item name="android:textColorPrimary">@color/ink</item>
         <item name="android:textColorSecondary">@color/muted</item>
     </style>
+
+    <style name="Theme.Netshift.Dashboard" parent="Theme.Netshift">
+        <item name="android:windowFullscreen">false</item>
+    </style>
 </resources>

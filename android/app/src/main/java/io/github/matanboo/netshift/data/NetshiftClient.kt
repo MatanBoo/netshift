@@ -7,6 +7,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -20,7 +21,7 @@ class NetshiftClient(
 
     fun testConnection(): StatusSnapshot {
         val cfg = current()
-        val auth = getJson(cfg, "/api/v1/auth-status", authed = false)
+        val auth = getJson(cfg, ApiPaths.AUTH_STATUS, authed = false)
         val status = JsonParsers.parseAuthStatus(auth)
         if (status.required && cfg.password.isBlank()) {
             throw ApiException(401, "password required")
@@ -34,11 +35,11 @@ class NetshiftClient(
     fun probe(): Boolean {
         return try {
             val cfg = current()
-            getJson(cfg, "/healthz", authed = false)
+            getJson(cfg, ApiPaths.HEALTH, authed = false)
             true
         } catch (_: Exception) {
             try {
-                getJson(current(), "/api/v1/auth-status", authed = false)
+                getJson(current(), ApiPaths.AUTH_STATUS, authed = false)
                 true
             } catch (_: Exception) {
                 false
@@ -46,24 +47,91 @@ class NetshiftClient(
         }
     }
 
-    fun fetchStatus(): StatusSnapshot {
-        val body = authorizedGet("/api/v1/status")
-        return JsonParsers.parseStatus(body)
+    fun fetchStatus(): StatusSnapshot = JsonParsers.parseStatus(authorizedGet(ApiPaths.STATUS))
+
+    fun fetchHistory(limit: Int = 8): List<HistoryEvent> =
+        JsonParsers.parseHistory(authorizedGet(ApiPaths.history(limit)))
+
+    fun fetchMetrics(range: String): MetricsResponse =
+        JsonParsers.parseMetrics(authorizedGet(ApiPaths.metrics(range)))
+
+    fun fetchDoctor(): DoctorReport = JsonParsers.parseDoctor(authorizedGet(ApiPaths.DOCTOR))
+
+    fun fetchInterfaces(): InterfacesResponse = JsonParsers.parseInterfaces(authorizedGet(ApiPaths.INTERFACES))
+
+    fun fetchHooks(): HooksStatus = JsonParsers.parseHooks(authorizedGet(ApiPaths.HOOKS))
+
+    fun fetchNotifications(): NotificationsView = JsonParsers.parseNotifications(authorizedGet(ApiPaths.NOTIFICATIONS))
+
+    fun fetchIntegrations(): IntegrationsStatus = JsonParsers.parseIntegrations(authorizedGet(ApiPaths.INTEGRATIONS))
+
+    fun fetchSpeedtest(): SpeedtestStatus = JsonParsers.parseSpeedtest(authorizedGet(ApiPaths.SPEEDTEST))
+
+    fun fetchConfig(): ConfigDocument = JsonParsers.parseConfigDocument(authorizedGet(ApiPaths.CONFIG))
+
+    fun fetchConfigApply(): ConfigApplyStatus = JsonParsers.parseConfigApply(authorizedGet(ApiPaths.CONFIG_STATUS))
+
+    fun downloadSupportBundle(): Pair<String, ByteArray> = authorizedDownload(ApiPaths.SUPPORT_BUNDLE)
+
+    fun switchTo(target: String): StatusSnapshot =
+        JsonParsers.parseStatus(authorizedPost(ApiPaths.SWITCH, JSONObject().put("target", target).toString()))
+
+    fun returnToAuto(): StatusSnapshot = JsonParsers.parseStatus(authorizedPost(ApiPaths.AUTO, "{}"))
+
+    fun postStatus(path: String, json: String): StatusSnapshot =
+        JsonParsers.parseStatus(authorizedPost(path, json))
+
+    fun postRaw(path: String, json: String): String = authorizedPost(path, json)
+
+    fun getRaw(path: String): String = authorizedGet(path)
+
+    fun optionalGet(path: String): String? {
+        return try {
+            authorizedGet(path)
+        } catch (e: ApiException) {
+            if (OptionalApi.isUnsupported(e)) null else throw e
+        }
     }
 
-    fun fetchHistory(limit: Int = 8): List<HistoryEvent> {
-        val body = authorizedGet("/api/v1/history?limit=$limit")
-        return JsonParsers.parseHistory(body)
-    }
-
-    fun switchTo(target: String): StatusSnapshot {
-        val body = authorizedPost("/api/v1/switch", JSONObject().put("target", target).toString())
-        return JsonParsers.parseStatus(body)
-    }
-
-    fun returnToAuto(): StatusSnapshot {
-        val body = authorizedPost("/api/v1/auto", "{}")
-        return JsonParsers.parseStatus(body)
+    fun streamEvents(
+        stop: AtomicBoolean,
+        onSnapshot: (LiveSnapshot) -> Unit,
+    ) {
+        val cfg = current()
+        val url = URL(cfg.baseUrl + ApiPaths.EVENTS)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMs
+            readTimeout = 45_000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "text/event-stream")
+            setRequestProperty("Cache-Control", "no-cache")
+            applyAuth(cfg)
+        }
+        try {
+            captureCookie(conn)
+            val code = conn.responseCode
+            if (code == 401 && cfg.password.isNotBlank()) {
+                login(cfg)
+                throw ApiException(401, "retry")
+            }
+            if (code !in 200..299) {
+                val body = conn.errorStream?.let { readAll(it) } ?: ""
+                throw ApiException(code, JsonParsers.parseError(body).ifBlank { "HTTP $code" })
+            }
+            val parser = SseParser()
+            BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { reader ->
+                while (!stop.get()) {
+                    val line = reader.readLine() ?: break
+                    val event = parser.push(line) ?: continue
+                    if (event.event == "snapshot" && event.data.isNotBlank()) {
+                        onSnapshot(JsonParsers.parseLiveSnapshot(event.data))
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun authorizedGet(path: String): String {
@@ -74,6 +142,20 @@ class NetshiftClient(
             if (e.code == 401 && cfg.password.isNotBlank()) {
                 login(cfg)
                 getJson(cfg, path, authed = true)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun authorizedDownload(path: String): Pair<String, ByteArray> {
+        val cfg = current()
+        return try {
+            download(cfg, path)
+        } catch (e: ApiException) {
+            if (e.code == 401 && cfg.password.isNotBlank()) {
+                login(cfg)
+                download(cfg, path)
             } else {
                 throw e
             }
@@ -96,15 +178,42 @@ class NetshiftClient(
 
     private fun login(cfg: ConnectionConfig) {
         val payload = JSONObject().put("password", cfg.password).toString()
-        postJson(cfg, "/api/v1/login", payload, authed = true)
+        postJson(cfg, ApiPaths.LOGIN, payload, authed = true)
     }
 
     private fun getJson(cfg: ConnectionConfig, path: String, authed: Boolean): String {
-        return request(cfg, "GET", path, null, authed)
+        return request(cfg, "GET", path, null, authed, readTimeoutMs)
     }
 
     private fun postJson(cfg: ConnectionConfig, path: String, json: String, authed: Boolean): String {
-        return request(cfg, "POST", path, json, authed)
+        return request(cfg, "POST", path, json, authed, readTimeoutMs)
+    }
+
+    private fun download(cfg: ConnectionConfig, path: String): Pair<String, ByteArray> {
+        val url = URL(cfg.baseUrl + path)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMs
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/gzip, application/octet-stream, */*")
+            applyAuth(cfg)
+        }
+        try {
+            captureCookie(conn)
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val body = conn.errorStream?.let { readAll(it) } ?: ""
+                throw ApiException(code, JsonParsers.parseError(body).ifBlank { "HTTP $code" })
+            }
+            val disp = conn.getHeaderField("Content-Disposition").orEmpty()
+            val name = Regex("filename=\"([^\"]+)\"").find(disp)?.groupValues?.getOrNull(1)
+                ?: "netshift-support.tar.gz"
+            val bytes = conn.inputStream.use { it.readBytes() }
+            return name to bytes
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun request(
@@ -113,12 +222,13 @@ class NetshiftClient(
         path: String,
         json: String?,
         authed: Boolean,
+        readTimeout: Int,
     ): String {
         val url = URL(cfg.baseUrl + path)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
+            this.readTimeout = readTimeout
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/json")
             if (authed) applyAuth(cfg)
