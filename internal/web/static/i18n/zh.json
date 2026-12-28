@@ -153,7 +153,7 @@
   "speedtestDone": "测速完成",
   "download": "下载",
   "upload": "上传",
-  "ping": "Ping",
+  "ping": "延迟",
   "saverIface": "蜂窝省流",
   "capIface": "流量上限",
   "hooksScripts": "钩子 / 脚本",
@@ -173,9 +173,9 @@
   "dnsSaved": "DNS 设置已保存",
   "integrations": "集成",
   "integrationsHelp": "Prometheus 指标和 Home Assistant REST 传感器。",
-  "prometheusUrl": "Prometheus /metrics",
+  "prometheusUrl": "Prometheus /metrics 地址",
   "homeAssistant": "Home Assistant",
-  "haYaml": "Home Assistant YAML",
+  "haYaml": "Home Assistant 配置 YAML",
   "copyYaml": "复制 YAML",
   "yamlCopied": "已复制 Home Assistant YAML",
   "switchedTo": "已切换到",
@@ -405,5 +405,9 @@
   "configSaved": "配置已保存",
   "supportBundle": "下载支持包",
   "supportBundleReady": "支持包已下载",
-  "configPasswordRequired": "查看或应用原始配置前，请先设置 Web 界面密码。"
+  "configPasswordRequired": "查看或应用原始配置前，请先设置 Web 界面密码。",
+  "trustUsbTether": "允许通过 USB 网络共享免密码访问",
+  "trustUsbTetherHelp": "默认关闭。开启后，通过 USB 网络共享物理连接到此服务器的手机可以无需密码打开仪表板。局域网、Wi-Fi 和 Tailscale 仍需要密码。",
+  "trustUsbTetherSaved": "USB 网络共享访问已保存",
+  "trustUsbTetherAria": "允许通过 USB 网络共享免密码访问"
 }

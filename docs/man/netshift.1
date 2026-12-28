@@ -104,6 +104,10 @@ Show, list, or set the default Web UI language.
 .B web-lang
 is an alias.
 .TP
+.B web trust-usb " [on|off|status] [" \-\-json "]"
+Show or set passwordless Web UI access over USB tethering.
+Off by default. LAN, Wi-Fi, and Tailscale still require the password.
+.TP
 .B interfaces " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
 List every WAN with priority, role, state, metric, latency, and loss.
 .TP

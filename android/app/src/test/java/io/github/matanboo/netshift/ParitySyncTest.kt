@@ -25,7 +25,8 @@ class ParitySyncTest {
               "active_role":"standby",
               "uptime":"2h",
               "auto_dhcp":false,
-              "web_language":"he",
+              "web_language":"de",
+              "trust_usb_tether":true,
               "interfaces":[{"name":"eth0","role":"primary","state":"down","priority":1,"rx_bytes":10,"tx_bytes":5}],
               "cellular_saver":{"enabled":true,"interfaces":["usb0"],"interval_seconds":60},
               "data_cap":{"enabled":true,"limit_value":20,"limit_unit":"GB","action":"pause_failover","used_percent":40},
@@ -50,7 +51,8 @@ class ParitySyncTest {
         val status = JsonParsers.parseStatus(raw)
         assertEquals("manual", status.mode)
         assertFalse(status.autoDhcp)
-        assertEquals("he", status.webLanguage)
+        assertEquals("de", status.webLanguage)
+        assertTrue(status.trustUsbTether)
         assertEquals(60, status.cellularSaver.intervalSeconds)
         assertEquals("pause_failover", status.dataCap.action)
         assertEquals(90.0, status.thresholds.latencyThresholdMs, 0.01)
@@ -128,6 +130,15 @@ class ParitySyncTest {
         val th = JSONObject(CommandBodies.thresholds(150.0, 20.0, "2s", "30s", "60s"))
         assertEquals("2s", th.getString("probe_interval"))
         assertEquals("/api/v1/switch", ApiPaths.SWITCH)
+        assertEquals("/api/v1/trust-usb", ApiPaths.TRUST_USB)
+        assertEquals("/api/v1/health", ApiPaths.HEALTH_API)
+        val auth = JsonParsers.parseAuthStatus(
+            """{"required":true,"authenticated":true,"usb_trusted":true,"trust_usb_tether":true}""",
+        )
+        assertTrue(auth.required)
+        assertTrue(auth.authenticated)
+        assertTrue(auth.usbTrusted)
+        assertTrue(auth.trustUsbTether)
         assertEquals("/api/v1/events", ApiPaths.EVENTS)
         assertEquals("/api/v1/metrics?range=7d", ApiPaths.metrics("7d"))
         assertEquals("/api/v1/history?limit=20", ApiPaths.history(20))

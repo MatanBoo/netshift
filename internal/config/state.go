@@ -34,6 +34,7 @@ type RuntimeState struct {
 	RPFilter       *RPFilterState       `json:"rp_filter,omitempty"`
 	Recovery       *RecoveryState       `json:"recovery,omitempty"`
 	WebLanguage    *string              `json:"web_language,omitempty"`
+	TrustUSBTether *bool                `json:"trust_usb_tether,omitempty"`
 }
 
 // RecoveryState is the persisted USB / modem auto-recovery policy.
@@ -300,6 +301,9 @@ func ApplyState(cfg Config, st RuntimeState) Config {
 			cfg.Web.Language = lang
 		}
 	}
+	if st.TrustUSBTether != nil {
+		cfg.Web.TrustUSBTether = *st.TrustUSBTether
+	}
 	cfg.RefreshProfile()
 	return cfg
 }
@@ -371,6 +375,7 @@ func RuntimeStateFromConfig(cfg Config) RuntimeState {
 		RPFilter:       rpFilterSnapshot(cfg),
 		Recovery:       recoverySnapshot(cfg),
 		WebLanguage:    webLanguageSnapshot(cfg),
+		TrustUSBTether: BoolPtr(cfg.Web.TrustUSBTether),
 	}
 }
 

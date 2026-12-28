@@ -98,7 +98,7 @@
   "savedAccessToken": "Токен сохранён. Оставьте поле пустым, чтобы не менять его.",
   "priority": "Приоритет",
   "genericWebhook": "Обычный вебхук",
-  "url": "URL",
+  "url": "Адрес",
   "customHeaders": "Свои заголовки",
   "headersHint": "(необязательно, по одному в строке)",
   "savedHeaders": "Сохранённые значения заголовков скрыты. Оставьте значение пустым или ********, чтобы не менять его.",
@@ -173,7 +173,7 @@
   "dnsSaved": "Настройки DNS сохранены",
   "integrations": "Интеграции",
   "integrationsHelp": "Метрики Prometheus и REST-датчик Home Assistant.",
-  "prometheusUrl": "Prometheus /metrics",
+  "prometheusUrl": "Адрес Prometheus /metrics",
   "homeAssistant": "Home Assistant",
   "haYaml": "YAML для Home Assistant",
   "copyYaml": "Копировать YAML",
@@ -405,5 +405,9 @@
   "configSaved": "Конфигурация сохранена",
   "supportBundle": "Скачать пакет поддержки",
   "supportBundleReady": "Пакет поддержки скачан",
-  "configPasswordRequired": "Задайте пароль веб-интерфейса перед просмотром или применением сырой конфигурации."
+  "configPasswordRequired": "Задайте пароль веб-интерфейса перед просмотром или применением сырой конфигурации.",
+  "trustUsbTether": "Разрешить вход без пароля через USB-модем",
+  "trustUsbTetherHelp": "По умолчанию выключено. Если включено, телефон, физически подключённый к этому серверу через USB-модем, может открыть панель без пароля. LAN, Wi-Fi и Tailscale по-прежнему требуют пароль.",
+  "trustUsbTetherSaved": "Доступ через USB сохранён",
+  "trustUsbTetherAria": "Разрешить вход без пароля через USB-модем"
 }

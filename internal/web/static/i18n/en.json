@@ -405,5 +405,9 @@
   "configSaved": "Configuration saved",
   "supportBundle": "Download Support Bundle",
   "supportBundleReady": "Support bundle downloaded",
-  "configPasswordRequired": "Set a Web UI password before viewing or applying raw config."
+  "configPasswordRequired": "Set a Web UI password before viewing or applying raw config.",
+  "trustUsbTether": "Allow passwordless access over USB tethering",
+  "trustUsbTetherHelp": "Off by default. When on, a phone physically plugged into this server over USB tethering can open the dashboard without the password. LAN, Wi-Fi, and Tailscale still require the password.",
+  "trustUsbTetherSaved": "USB tethering access saved",
+  "trustUsbTetherAria": "Allow passwordless access over USB tethering"
 }

@@ -173,7 +173,7 @@
   "dnsSaved": "הגדרות ה־DNS נשמרו",
   "integrations": "אינטגרציות",
   "integrationsHelp": "מדדי Prometheus וחיישן REST ל־Home Assistant.",
-  "prometheusUrl": "Prometheus /metrics",
+  "prometheusUrl": "כתובת Prometheus ‎/metrics",
   "homeAssistant": "Home Assistant",
   "haYaml": "YAML ל־Home Assistant",
   "copyYaml": "העתקת YAML",
@@ -405,5 +405,9 @@
   "configSaved": "התצורה נשמרה",
   "supportBundle": "הורדת חבילת תמיכה",
   "supportBundleReady": "חבילת התמיכה הורדה",
-  "configPasswordRequired": "הגדירו סיסמת ממשק לפני צפייה או החלה של תצורה גולמית."
+  "configPasswordRequired": "הגדירו סיסמת ממשק לפני צפייה או החלה של תצורה גולמית.",
+  "trustUsbTether": "דילוג על סיסמה בחיבור USB",
+  "trustUsbTetherHelp": "כבוי כברירת מחדל. כשמופעל, טלפון שמחובר פיזית לשרת דרך שיתוף USB יכול לפתוח את לוח הבקרה בלי סיסמה. LAN, Wi-Fi ו-Tailscale עדיין דורשים את הסיסמה.",
+  "trustUsbTetherSaved": "הגדרת גישת USB נשמרה",
+  "trustUsbTetherAria": "דילוג על סיסמה בחיבור USB"
 }

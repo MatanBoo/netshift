@@ -153,7 +153,7 @@
   "speedtestDone": "انتهى اختبار السرعة",
   "download": "تنزيل",
   "upload": "رفع",
-  "ping": "Ping",
+  "ping": "زمن الاستجابة",
   "saverIface": "موفّر البيانات الخلوية",
   "capIface": "سقف البيانات",
   "hooksScripts": "الخطافات / السكربتات",
@@ -173,7 +173,7 @@
   "dnsSaved": "تم حفظ إعدادات DNS",
   "integrations": "التكاملات",
   "integrationsHelp": "مقاييس Prometheus ومستشعر REST لـ Home Assistant.",
-  "prometheusUrl": "Prometheus /metrics",
+  "prometheusUrl": "عنوان Prometheus ‏/metrics",
   "homeAssistant": "Home Assistant",
   "haYaml": "YAML لـ Home Assistant",
   "copyYaml": "نسخ YAML",
@@ -405,5 +405,9 @@
   "configSaved": "تم حفظ التهيئة",
   "supportBundle": "تنزيل حزمة الدعم",
   "supportBundleReady": "تم تنزيل حزمة الدعم",
-  "configPasswordRequired": "عيّن كلمة مرور لواجهة الويب قبل عرض الإعداد الخام أو تطبيقه."
+  "configPasswordRequired": "عيّن كلمة مرور لواجهة الويب قبل عرض الإعداد الخام أو تطبيقه.",
+  "trustUsbTether": "السماح بالدخول دون كلمة مرور عبر ربط USB",
+  "trustUsbTetherHelp": "متوقف افتراضيًا. عند التشغيل، يمكن لهاتف موصول فعليًا بهذا الخادم عبر ربط USB فتح لوحة التحكم دون كلمة المرور. ما زالت الشبكة المحلية وWi-Fi وTailscale تتطلب كلمة المرور.",
+  "trustUsbTetherSaved": "تم حفظ وصول ربط USB",
+  "trustUsbTetherAria": "السماح بالدخول دون كلمة مرور عبر ربط USB"
 }

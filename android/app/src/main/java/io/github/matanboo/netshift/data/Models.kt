@@ -295,6 +295,7 @@ data class StatusSnapshot(
     val backupInterface: String = "",
     val backupProbeInterval: String = "",
     val webLanguage: String = "",
+    val trustUsbTether: Boolean = false,
     val usage: UsageStatus = UsageStatus(),
     val thresholds: ThresholdsStatus = ThresholdsStatus(),
     val profile: ProfileStatus = ProfileStatus(),
@@ -325,6 +326,8 @@ data class HistoryEvent(
 data class AuthStatus(
     val required: Boolean,
     val authenticated: Boolean,
+    val usbTrusted: Boolean = false,
+    val trustUsbTether: Boolean = false,
 )
 
 data class LiveSnapshot(
@@ -421,6 +424,7 @@ data class FeatureSupport(
     val rpfilter: Boolean = true,
     val balance: Boolean = true,
     val webLang: Boolean = true,
+    val trustUsb: Boolean = true,
     val authUpdate: Boolean = true,
     val config: Boolean = true,
     val supportBundle: Boolean = true,

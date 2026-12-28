@@ -1,10 +1,10 @@
 package io.github.matanboo.netshift.i18n
 
 class Strings(private val lang: String) {
-    val rtl: Boolean get() = lang == "he"
+    val rtl: Boolean get() = Lang.option(lang).rtl
 
     fun t(key: String): String {
-        val pack = if (lang == "he") HE else EN
+        val pack = PACKS[Lang.normalize(lang)] ?: EN
         return pack[key] ?: EN[key] ?: key
     }
 
@@ -190,6 +190,13 @@ class Strings(private val lang: String) {
             "supportBundleReady" to "Support bundle saved",
             "logout" to "Log out",
             "savedSecret" to "Saved. Leave blank to keep.",
+            "usbSearching" to "Searching for netshift over USB...",
+            "usbAutoConnect" to "Auto-connect over USB",
+            "usbFound" to "Found netshift over USB",
+            "usbNotFound" to "No netshift server found over USB",
+            "usbPasswordHint" to "This server requires a password. Enable Skip password on USB in the Web UI, Android Settings, or with netshift web trust-usb on.",
+            "trustUsbTether" to "Allow passwordless access over USB tethering",
+            "trustUsbTetherHelp" to "Off by default. Skips the password only for the phone physically plugged into the server over USB tethering. LAN, Wi-Fi, and Tailscale still require the password.",
         )
         private val HE = mapOf(
             "app" to "netshift",
@@ -258,7 +265,7 @@ class Strings(private val lang: String) {
             "heroFail" to "מעבר גיבוי פעיל",
             "heroBad" to "לא יציב / אין חיבור",
             "settings" to "הגדרות",
-            "ms" to "ms",
+            "ms" to "מ״ש",
             "tabDashboard" to "מצב",
             "tabLinks" to "קווים",
             "tabNetwork" to "רשת",
@@ -285,7 +292,7 @@ class Strings(private val lang: String) {
             "probeInterval" to "מרווח בדיקה",
             "cooldown" to "המתנה",
             "recoveryWindow" to "חלון התאוששות",
-            "autoDhcp" to "Auto-DHCP",
+            "autoDhcp" to "DHCP אוטומטי",
             "vpnCompat" to "תאימות VPN",
             "vpnAuto" to "אוטומטי",
             "vpnProtect" to "הגנה",
@@ -372,6 +379,28 @@ class Strings(private val lang: String) {
             "supportBundleReady" to "חבילת התמיכה נשמרה",
             "logout" to "התנתקות",
             "savedSecret" to "נשמר. השאירו ריק כדי לשמור את הערך הקיים.",
+            "usbSearching" to "מחפש שרת netshift בחיבור USB...",
+            "usbAutoConnect" to "התחבר אוטומטית דרך USB",
+            "usbFound" to "נמצא שרת netshift בחיבור USB",
+            "usbNotFound" to "לא נמצא שרת netshift בחיבור USB",
+            "usbPasswordHint" to "השרת דורש סיסמה. אפשר להפעיל דילוג על סיסמה בחיבור USB בממשק הווב, בהגדרות האפליקציה, או עם netshift web trust-usb on.",
+            "trustUsbTether" to "דילוג על סיסמה בחיבור USB",
+            "trustUsbTetherHelp" to "כבוי כברירת מחדל. מדלג על הסיסמה רק לטלפון שמחובר פיזית לשרת דרך שיתוף USB. LAN, Wi-Fi ו-Tailscale עדיין דורשים סיסמה.",
         )
+
+        internal val PACKS: Map<String, Map<String, String>>
+            get() = mapOf(
+                "en" to EN,
+                "he" to HE,
+                "ar" to AR,
+                "ru" to RU,
+                "es" to ES,
+                "pt" to PT,
+                "fr" to FR,
+                "de" to DE,
+                "zh" to ZH,
+            )
+
+        internal fun keys(): Set<String> = EN.keys
     }
 }

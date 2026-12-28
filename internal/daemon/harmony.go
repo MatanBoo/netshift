@@ -258,6 +258,21 @@ func (d *Daemon) WebLanguage() string {
 	return config.NormalizeWebLanguage(d.cfg.Web.Language)
 }
 
+// TrustUSBTether reports whether passwordless USB tethering access is enabled.
+func (d *Daemon) TrustUSBTether() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cfg.Web.TrustUSBTether
+}
+
+// SetTrustUSBTether updates passwordless USB tethering access and persists it.
+func (d *Daemon) SetTrustUSBTether(enabled bool) error {
+	d.mu.Lock()
+	d.cfg.Web.TrustUSBTether = enabled
+	d.mu.Unlock()
+	return d.persistRuntimeState()
+}
+
 // SetWebLanguage updates the default dashboard language and persists it.
 func (d *Daemon) SetWebLanguage(code string) error {
 	raw := strings.TrimSpace(code)

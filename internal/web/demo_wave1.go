@@ -370,6 +370,19 @@ func (d *DemoController) WebLanguage() string {
 	return d.webLanguage
 }
 
+func (d *DemoController) TrustUSBTether() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.trustUSBTether
+}
+
+func (d *DemoController) SetTrustUSBTether(enabled bool) error {
+	d.mu.Lock()
+	d.trustUSBTether = enabled
+	d.mu.Unlock()
+	return nil
+}
+
 func (d *DemoController) SetWebLanguage(code string) error {
 	raw := strings.TrimSpace(code)
 	lang := config.NormalizeWebLanguage(raw)

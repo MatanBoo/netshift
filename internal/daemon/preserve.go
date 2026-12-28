@@ -93,6 +93,9 @@ func preserveOmittedUISettings(prev, next config.Config, yamlBytes []byte) confi
 	if !config.YAMLHas(keys, "web.language") {
 		next.Web.Language = prev.Web.Language
 	}
+	if !config.YAMLHas(keys, "web.trust_usb_tether") {
+		next.Web.TrustUSBTether = prev.Web.TrustUSBTether
+	}
 	next.RefreshProfile()
 	return next
 }

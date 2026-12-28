@@ -135,6 +135,7 @@ Usage:
   netshift web-auth [status|set|disable] [--password-stdin] [--socket path] [--config path]
   netshift web lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [--json] [--socket path] [--config path]
   netshift web-lang [list|auto|en|he|ar|ru|es|pt|fr|de|zh] [--json] [--socket path] [--config path]
+  netshift web trust-usb [on|off|status] [--json] [--socket path] [--config path]
   netshift interfaces [--json] [--socket path] [--config path]
   netshift interfaces reorder <iface1,iface2,...> [--json] [--socket path] [--config path]
   netshift hooks [on|off] [--on-failover cmd] [--on-failback cmd] [--on-degraded cmd] [--test event] [--json]

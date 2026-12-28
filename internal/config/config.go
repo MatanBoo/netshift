@@ -186,11 +186,12 @@ type APIConfig struct {
 
 // WebConfig controls the embedded dashboard and mobile PWA.
 type WebConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	Listen   string `yaml:"listen"`
-	Password string `yaml:"password"`
-	Token    string `yaml:"token"`
-	Language string `yaml:"language"`
+	Enabled        bool   `yaml:"enabled"`
+	Listen         string `yaml:"listen"`
+	Password       string `yaml:"password"`
+	Token          string `yaml:"token"`
+	Language       string `yaml:"language"`
+	TrustUSBTether bool   `yaml:"trust_usb_tether"`
 }
 
 func (w WebConfig) AuthRequired() bool {

@@ -273,6 +273,9 @@ func NewMux(ctrl Controller) http.Handler {
 	mux.HandleFunc("/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguage(w, r, ctrl)
 	})
+	mux.HandleFunc("/v1/trust-usb", func(w http.ResponseWriter, r *http.Request) {
+		handleTrustUSB(w, r, ctrl)
+	})
 	mux.HandleFunc("/v1/notifications", func(w http.ResponseWriter, r *http.Request) {
 		nctrl, ok := ctrl.(NotificationController)
 		if !ok {
@@ -570,6 +573,62 @@ func LanguageStatus(ctrl Controller) WebLanguageStatus {
 		lang = ctrl.Status().WebLanguage
 	}
 	return WebLanguageStatus{Language: lang, Languages: languageOptions()}
+}
+
+// TrustUSBController is implemented by the daemon and demo UI so passwordless
+// USB tethering access can be read and changed live.
+type TrustUSBController interface {
+	TrustUSBTether() bool
+	SetTrustUSBTether(enabled bool) error
+}
+
+// TrustUSBStatus is the live passwordless USB tethering setting.
+type TrustUSBStatus struct {
+	Enabled bool `json:"enabled"`
+}
+
+// TrustUSBRequest updates passwordless USB tethering access.
+type TrustUSBRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+func TrustUSBState(ctrl Controller) TrustUSBStatus {
+	if c, ok := ctrl.(TrustUSBController); ok {
+		return TrustUSBStatus{Enabled: c.TrustUSBTether()}
+	}
+	if ctrl != nil {
+		return TrustUSBStatus{Enabled: ctrl.Status().TrustUSBTether}
+	}
+	return TrustUSBStatus{}
+}
+
+func handleTrustUSB(w http.ResponseWriter, r *http.Request, ctrl Controller) {
+	c, ok := ctrl.(TrustUSBController)
+	if !ok {
+		writeError(w, http.StatusNotFound, "USB trust is unavailable")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, TrustUSBState(ctrl))
+	case http.MethodPost:
+		var req TrustUSBRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if req.Enabled == nil {
+			writeError(w, http.StatusBadRequest, "enabled is required")
+			return
+		}
+		if err := c.SetTrustUSBTether(*req.Enabled); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, TrustUSBState(ctrl))
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func handleWebLanguage(w http.ResponseWriter, r *http.Request, ctrl Controller) {

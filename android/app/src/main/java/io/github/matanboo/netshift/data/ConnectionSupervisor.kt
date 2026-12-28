@@ -19,6 +19,7 @@ class ConnectionSupervisor(
         private set
 
     private var lastDiscoverAt = 0L
+    private var lastUsbFingerprint = ""
     private val shared = AtomicReference<NetshiftClient?>(null)
 
     fun client(): NetshiftClient {
@@ -129,10 +130,16 @@ class ConnectionSupervisor(
         prefs.rememberGoodUrl(url)
     }
 
+    fun discoverUsb(): UsbDiscovery? = UsbDiscover.discover(prefs.password)
+
     private fun discover(): String? {
+        val usbPrint = UsbDiscover.fingerprint()
+        val usbChanged = usbPrint.isNotBlank() && usbPrint != lastUsbFingerprint
         val now = System.currentTimeMillis()
-        if (now - lastDiscoverAt < 20_000) return null
+        if (!usbChanged && now - lastDiscoverAt < 20_000) return null
         lastDiscoverAt = now
+        lastUsbFingerprint = usbPrint
+        UsbDiscover.discover(prefs.password)?.url?.let { return it }
         val candidates = SubnetScan.candidateUrls(
             localIpv4 = LocalNet.ipv4Addresses(),
             extraUrls = prefs.candidateUrls(),

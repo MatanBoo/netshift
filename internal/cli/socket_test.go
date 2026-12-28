@@ -20,6 +20,7 @@ type socketCtrl struct {
 	notifyUpd  notify.Update
 	notifyTest string
 	webLang    string
+	trustUSB   bool
 	authOn     bool
 	password   string
 	cap        api.DataCapRequest
@@ -278,6 +279,12 @@ func (s *socketCtrl) SetWebLanguage(code string) error {
 		s.webLang = ""
 	}
 	s.status.WebLanguage = s.webLang
+	return nil
+}
+func (s *socketCtrl) TrustUSBTether() bool { return s.trustUSB }
+func (s *socketCtrl) SetTrustUSBTether(enabled bool) error {
+	s.trustUSB = enabled
+	s.status.TrustUSBTether = enabled
 	return nil
 }
 
@@ -546,6 +553,18 @@ func TestCLICommandsOverUnixSocket(t *testing.T) {
 	}
 	if code := Run([]string{"web-lang", "auto", "--socket", sock}); code != 0 || ctrl.webLang != "" {
 		t.Fatalf("web-lang auto exit %d lang=%q", code, ctrl.webLang)
+	}
+	if code := Run([]string{"web", "lang", "de", "--socket", sock}); code != 0 || ctrl.webLang != "de" {
+		t.Fatalf("web lang de exit %d lang=%q", code, ctrl.webLang)
+	}
+	if code := Run([]string{"web", "trust-usb", "status", "--socket", sock}); code != 0 {
+		t.Fatalf("web trust-usb status exit %d", code)
+	}
+	if code := Run([]string{"web", "trust-usb", "on", "--socket", sock}); code != 0 || !ctrl.trustUSB {
+		t.Fatalf("web trust-usb on exit %d enabled=%v", code, ctrl.trustUSB)
+	}
+	if code := Run([]string{"web", "trust-usb", "off", "--socket", sock}); code != 0 || ctrl.trustUSB {
+		t.Fatalf("web trust-usb off exit %d enabled=%v", code, ctrl.trustUSB)
 	}
 
 	r, w, err := os.Pipe()

@@ -44,6 +44,8 @@ object ApiPaths {
     const val CONFIG_STATUS = "/api/v1/config/status"
     const val SUPPORT_BUNDLE = "/api/v1/support-bundle"
     const val HEALTH = "/healthz"
+    const val HEALTH_API = "/api/v1/health"
+    const val TRUST_USB = "/api/v1/trust-usb"
 
     fun history(limit: Int): String = "$HISTORY?limit=$limit"
     fun metrics(range: String): String = "$METRICS?range=$range"

@@ -82,6 +82,7 @@ type Status struct {
 	RPFilter            RPFilterStatus       `json:"rp_filter"`
 	Recovery            RecoveryStatus       `json:"recovery"`
 	WebLanguage         string               `json:"web_language,omitempty"`
+	TrustUSBTether      bool                 `json:"trust_usb_tether"`
 	ConfigApply         ConfigApplyStatus    `json:"config_apply"`
 }
 

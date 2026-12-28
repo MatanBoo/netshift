@@ -828,16 +828,70 @@ func notifyChannelSet(channel string, f notifySetFlags) (notify.Update, error) {
 
 func cmdWeb(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|<code>]")
+		fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|<code>] | netshift web trust-usb [on|off|status]")
 		return 2
 	}
 	switch strings.ToLower(args[0]) {
 	case "lang", "language":
 		return cmdWebLang(args[1:])
+	case "trust-usb", "trust_usb", "usb-trust":
+		return cmdWebTrustUSB(args[1:])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|<code>]")
+		fmt.Fprintln(os.Stderr, "usage: netshift web lang [list|auto|<code>] | netshift web trust-usb [on|off|status]")
 		return 2
 	}
+}
+
+func cmdWebTrustUSB(args []string) int {
+	fs := flag.NewFlagSet("web-trust-usb", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	socket, cfgPath := clientFlags(fs)
+	mode, flagArgs := splitModeAndFlags(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	sock := resolveSocket(*socket, *cfgPath)
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "status":
+		var st api.TrustUSBStatus
+		if err := apiGET(sock, "/v1/trust-usb", &st); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		if *asJSON {
+			return printJSON(st)
+		}
+		printTrustUSB(st)
+		return 0
+	case "on", "enable", "true":
+		return setTrustUSB(sock, true, *asJSON)
+	case "off", "disable", "false":
+		return setTrustUSB(sock, false, *asJSON)
+	default:
+		fmt.Fprintln(os.Stderr, "usage: netshift web trust-usb [on|off|status]")
+		return 2
+	}
+}
+
+func setTrustUSB(sock string, enabled, asJSON bool) int {
+	var st api.TrustUSBStatus
+	if err := apiPOST(sock, "/v1/trust-usb", api.TrustUSBRequest{Enabled: &enabled}, &st); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if asJSON {
+		return printJSON(st)
+	}
+	printTrustUSB(st)
+	return 0
+}
+
+func printTrustUSB(st api.TrustUSBStatus) {
+	state := "off"
+	if st.Enabled {
+		state = "on"
+	}
+	fmt.Printf("passwordless USB tethering access is %s\n", state)
 }
 
 func cmdWebLang(args []string) int {
