@@ -18,6 +18,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/health"
 	"github.com/MatanBoo/netshift/internal/history"
 	"github.com/MatanBoo/netshift/internal/ipv6"
+	"github.com/MatanBoo/netshift/internal/logbuf"
 	"github.com/MatanBoo/netshift/internal/metrics"
 	"github.com/MatanBoo/netshift/internal/netmgr"
 	"github.com/MatanBoo/netshift/internal/notify"
@@ -121,16 +122,19 @@ type Daemon struct {
 	applyMu      sync.Mutex
 	probeCtx     context.Context
 	probeLooping map[*ifaceRuntime]bool
+	logs         *logbuf.Ring
 }
 
 func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober probe.Prober, routes route.Manager) *Daemon {
 	if log == nil {
 		log = slog.Default()
 	}
+	log, logs := logbuf.Wrap(log, logbuf.DefaultSize)
 	primary, backup := cfg.InterfaceNames()
 	d := &Daemon{
 		cfg:     cfg,
 		log:     log,
+		logs:    logs,
 		checker: checker,
 		prober:  prober,
 		routes:  routes,
@@ -1011,10 +1015,14 @@ func (d *Daemon) maintainBackup() {
 	live := tether.ResolveBackup(configured, primary, detectUSB, exists, up, detected)
 
 	d.mu.Lock()
+	removed := ""
 	if live != "" && live != d.backup.cfg.Name {
 		d.log.Info("backup interface resolved", "configured", configured, "live", live)
 		old := d.backup.cfg.Name
 		d.backup.cfg.Name = live
+		if old != "" && old != live {
+			removed = old
+		}
 		if n := len(d.cfg.Interfaces.Chain); n > 0 {
 			d.cfg.Interfaces.Chain[n-1].Name = live
 		}
@@ -1034,6 +1042,9 @@ func (d *Daemon) maintainBackup() {
 		route.ForgetGateway(live)
 	}
 	d.mu.Unlock()
+	if removed != "" {
+		d.dropRemovedInterfaceRoutes([]string{removed})
+	}
 
 	if maintainer == nil {
 		return

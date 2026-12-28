@@ -2477,11 +2477,20 @@ function renderSafeApply(st) {
 
 async function loadConfigEditor() {
   const area = document.getElementById("config-yaml");
+  const status = document.getElementById("config-status");
   if (!area || document.activeElement === area) return;
   try {
     const doc = await api("/api/v1/config");
     if (document.activeElement !== area) area.value = doc.yaml || "";
-  } catch (_) {}
+  } catch (err) {
+    if (err.message === "auth") return;
+    area.value = "";
+    area.placeholder = err.message || t("configPasswordRequired");
+    if (status) {
+      status.hidden = false;
+      status.textContent = err.message || t("configPasswordRequired");
+    }
+  }
 }
 
 function bindReliability() {

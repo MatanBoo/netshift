@@ -20,6 +20,7 @@ type fakeHost struct {
 	bounceFn func(string) error
 	resetErr error
 	hookErr  error
+	renewErr error
 }
 
 func (f *fakeHost) Inspect(iface string) LinkInfo {
@@ -48,7 +49,7 @@ func (f *fakeHost) RenewDHCP(iface string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renews = append(f.renews, iface)
-	return nil
+	return f.renewErr
 }
 
 func (f *fakeHost) ResetUSB(info LinkInfo) error {
@@ -464,6 +465,17 @@ func TestDisabledEngineDoesNotQueue(t *testing.T) {
 	eng.Tick(now, []Observation{ob})
 	if due := eng.Tick(now.Add(5*time.Second), []Observation{ob}); len(due) != 0 {
 		t.Fatalf("disabled engine queued %v", due)
+	}
+}
+
+func TestRecoverFailsWhenDHCPRenewFails(t *testing.T) {
+	host := &fakeHost{renewErr: errors.New("nmcli renew failed")}
+	eng := New(host)
+	eng.SetBouncePause(0)
+	ob := Observation{Name: "usb0", Link: usbUp()}
+	ev := eng.Recover(time.Unix(1_700_000_000, 0), ob, true)
+	if ev.Result != "failed" || !strings.Contains(ev.Reason, "dhcp renew") {
+		t.Fatalf("recover=%+v", ev)
 	}
 }
 

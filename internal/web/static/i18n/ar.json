@@ -404,5 +404,6 @@
   "configValid": "التهيئة صالحة",
   "configSaved": "تم حفظ التهيئة",
   "supportBundle": "تنزيل حزمة الدعم",
-  "supportBundleReady": "تم تنزيل حزمة الدعم"
+  "supportBundleReady": "تم تنزيل حزمة الدعم",
+  "configPasswordRequired": "عيّن كلمة مرور لواجهة الويب قبل عرض الإعداد الخام أو تطبيقه."
 }

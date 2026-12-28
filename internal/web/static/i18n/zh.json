@@ -404,5 +404,6 @@
   "configValid": "配置有效",
   "configSaved": "配置已保存",
   "supportBundle": "下载支持包",
-  "supportBundleReady": "支持包已下载"
+  "supportBundleReady": "支持包已下载",
+  "configPasswordRequired": "查看或应用原始配置前，请先设置 Web 界面密码。"
 }

@@ -404,5 +404,6 @@
   "configValid": "La configuración es válida",
   "configSaved": "Configuración guardada",
   "supportBundle": "Descargar paquete de soporte",
-  "supportBundleReady": "Paquete de soporte descargado"
+  "supportBundleReady": "Paquete de soporte descargado",
+  "configPasswordRequired": "Defina una contraseña de la interfaz web antes de ver o aplicar la configuración en bruto."
 }

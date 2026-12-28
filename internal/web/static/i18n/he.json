@@ -404,5 +404,6 @@
   "configValid": "התצורה תקינה",
   "configSaved": "התצורה נשמרה",
   "supportBundle": "הורדת חבילת תמיכה",
-  "supportBundleReady": "חבילת התמיכה הורדה"
+  "supportBundleReady": "חבילת התמיכה הורדה",
+  "configPasswordRequired": "הגדירו סיסמת ממשק לפני צפייה או החלה של תצורה גולמית."
 }

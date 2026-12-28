@@ -22,6 +22,10 @@ func (d *Daemon) SupportBundle() (string, []byte, error) {
 
 	d.mu.Lock()
 	cfgPath := d.cfgPath
+	logs := ""
+	if d.logs != nil {
+		logs = d.logs.Text()
+	}
 	d.mu.Unlock()
 	now := time.Now()
 	payload, err := support.Build(support.Input{
@@ -29,6 +33,7 @@ func (d *Daemon) SupportBundle() (string, []byte, error) {
 		Status:     st,
 		DoctorText: doctorText.String(),
 		History:    d.History(0),
+		Logs:       logs,
 		Now:        now,
 	})
 	if err != nil {

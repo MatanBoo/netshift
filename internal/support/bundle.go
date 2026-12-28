@@ -24,6 +24,7 @@ type Input struct {
 	Status     api.Status
 	DoctorText string
 	History    any
+	Logs       string
 	Now        time.Time
 }
 
@@ -71,7 +72,7 @@ func Build(in Input) ([]byte, error) {
 		hist = []byte("[]")
 	}
 	files["history.json"] = append([]byte(config.RedactText(string(hist))), '\n')
-	files["logs.txt"] = []byte(config.RedactText(collectLogs()))
+	files["logs.txt"] = []byte(config.RedactText(collectLogs(in.Logs)))
 
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -125,11 +126,22 @@ func collectNetworkState() string {
 	return b.String()
 }
 
-func collectLogs() string {
+func collectLogs(daemonLogs string) string {
+	daemonLogs = strings.TrimSpace(daemonLogs)
 	cmd := exec.Command("journalctl", "-u", "netshift", "--no-pager", "-n", fmt.Sprintf("%d", logLines))
 	out, err := cmd.CombinedOutput()
+	journal := ""
 	if err == nil && len(bytes.TrimSpace(out)) > 0 {
-		return string(out)
+		journal = string(out)
 	}
-	return fmt.Sprintf("journalctl unavailable: %v\n%s", err, out)
+	switch {
+	case daemonLogs != "" && journal != "":
+		return daemonLogs + "\n\n# journalctl -u netshift\n" + journal
+	case daemonLogs != "":
+		return daemonLogs + "\n"
+	case journal != "":
+		return journal
+	default:
+		return fmt.Sprintf("journalctl unavailable: %v\n%s", err, out)
+	}
 }

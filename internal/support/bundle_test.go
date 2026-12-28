@@ -46,6 +46,24 @@ func TestBuildRedactsSecretsAndContainsRequiredFiles(t *testing.T) {
 	}
 }
 
+func TestBuildUsesDaemonLogsWhenJournalUnavailable(t *testing.T) {
+	payload, err := Build(Input{
+		Status: api.Status{Active: "eth0"},
+		Logs:   "2026-12-28T00:00:00Z INFO daemon started password=hunter2\n",
+		Now:    time.Date(2026, 12, 28, 1, 2, 3, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := readTarGz(t, payload)["logs.txt"]
+	if !strings.Contains(logs, "daemon started") {
+		t.Fatalf("logs.txt=%s", logs)
+	}
+	if strings.Contains(logs, "hunter2") {
+		t.Fatalf("daemon logs were not redacted: %s", logs)
+	}
+}
+
 func readTarGz(t *testing.T, payload []byte) map[string]string {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(payload))

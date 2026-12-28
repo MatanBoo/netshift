@@ -554,7 +554,9 @@ func (e *Engine) runStep(host Host, ob Observation, step string, attempt int, se
 		if err := host.ResetUSB(ob.Link); err != nil {
 			return err
 		}
-		_ = host.RenewDHCP(ob.Name)
+		if err := host.RenewDHCP(ob.Name); err != nil {
+			return fmt.Errorf("dhcp renew on %s: %w", ob.Name, err)
+		}
 		return nil
 	case StepHook:
 		return host.RunHook(settings.HookCommand, ob.Name, attempt, "stalled", settings.HookTimeout)
@@ -562,7 +564,9 @@ func (e *Engine) runStep(host Host, ob Observation, step string, attempt int, se
 		if err := host.Bounce(ob.Name, pause); err != nil {
 			return err
 		}
-		_ = host.RenewDHCP(ob.Name)
+		if err := host.RenewDHCP(ob.Name); err != nil {
+			return fmt.Errorf("dhcp renew on %s: %w", ob.Name, err)
+		}
 		return nil
 	}
 }

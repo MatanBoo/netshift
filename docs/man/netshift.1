@@ -214,6 +214,8 @@ routes are reapplied.
 Without
 .BR \-\-confirm ,
 the new file is applied immediately.
+Live Web UI settings that the YAML file omits are preserved.
+Default routes owned by interfaces removed from the chain are deleted.
 .TP
 .B config confirm " [" \-\-json "]"
 Confirm a pending safe apply and cancel the rollback timer.
@@ -232,6 +234,8 @@ replaced with
 .BR ******** .
 The default filename is
 .IR netshift\-support\-YYYYMMDD\-HHMMSS.tar.gz .
+Recent daemon logs come from an in-memory ring when the host journal is
+unavailable.
 .TP
 .B completion " <bash|zsh|fish>"
 Print a shell completion script for the named shell.

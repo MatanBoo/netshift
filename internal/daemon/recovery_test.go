@@ -15,9 +15,10 @@ import (
 )
 
 type daemonFakeRecoveryHost struct {
-	mu      sync.Mutex
-	links   map[string]recovery.LinkInfo
-	bounces []string
+	mu       sync.Mutex
+	links    map[string]recovery.LinkInfo
+	bounces  []string
+	renewErr error
 }
 
 func (f *daemonFakeRecoveryHost) Inspect(iface string) recovery.LinkInfo {
@@ -33,7 +34,7 @@ func (f *daemonFakeRecoveryHost) Bounce(iface string, pause time.Duration) error
 	f.bounces = append(f.bounces, iface)
 	return nil
 }
-func (f *daemonFakeRecoveryHost) RenewDHCP(string) error { return nil }
+func (f *daemonFakeRecoveryHost) RenewDHCP(string) error { return f.renewErr }
 func (f *daemonFakeRecoveryHost) ResetUSB(recovery.LinkInfo) error {
 	return nil
 }

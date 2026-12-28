@@ -404,5 +404,6 @@
   "configValid": "Configuration is valid",
   "configSaved": "Configuration saved",
   "supportBundle": "Download Support Bundle",
-  "supportBundleReady": "Support bundle downloaded"
+  "supportBundleReady": "Support bundle downloaded",
+  "configPasswordRequired": "Set a Web UI password before viewing or applying raw config."
 }

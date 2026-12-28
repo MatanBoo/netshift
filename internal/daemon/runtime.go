@@ -27,7 +27,7 @@ const (
 	maxTestDuration     = 60 * time.Second
 	minTestDuration     = time.Second
 	sessionTTL          = 7 * 24 * time.Hour
-	usagePersistEvery   = 15 * time.Second
+	usagePersistEvery   = 5 * time.Minute
 	metricsPersistEvery = time.Minute
 	bcryptCost          = 10
 )
@@ -95,6 +95,9 @@ func (d *Daemon) applyLoadedState(st config.RuntimeState) {
 		d.passwordHash = st.Auth.PasswordHash
 	}
 	d.syncEngineSettingsLocked()
+	if raw, err := json.Marshal(d.runtimeStateLocked()); err == nil {
+		d.lastStateJSON = raw
+	}
 }
 
 func dataCapFromState(st config.DataCapState) dataCapRuntime {

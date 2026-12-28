@@ -255,7 +255,7 @@ func (d *Daemon) UpdateRecovery(req api.RecoveryRequest) error {
 	if trigger != "" {
 		ev := eng.Recover(now, ob, true)
 		d.logRecovery(ev)
-		if ev.Result == "skipped" {
+		if ev.Result == "skipped" || ev.Result == "failed" {
 			return fmt.Errorf("%s", ev.Reason)
 		}
 	}

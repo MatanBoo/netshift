@@ -43,7 +43,7 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux := http.NewServeMux()
 	apiMux := http.NewServeMux()
 	auth := resolveAuth(ctrl, cfg)
-	registerAPI(apiMux, ctrl)
+	registerAPI(apiMux, ctrl, auth)
 
 	mux.HandleFunc("/api/v1/login", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleLogin(w, r, auth)
@@ -112,7 +112,7 @@ func sameOriginOnly(next http.Handler) http.Handler {
 	})
 }
 
-func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
+func registerAPI(mux *http.ServeMux, ctrl api.Controller, auth LiveAuth) {
 	mux.HandleFunc("/api/v1/status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ctrl.Status())
 	}))
@@ -286,7 +286,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	registerWave2API(mux, ctrl)
-	api.RegisterReliability(mux, ctrl, "/api", "")
+	api.RegisterReliabilityGuarded(mux, ctrl, func() error {
+		if auth != nil && auth.AuthRequired() {
+			return nil
+		}
+		return api.RawConfigPasswordRequired()
+	}, "/api", "")
 }
 
 func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {

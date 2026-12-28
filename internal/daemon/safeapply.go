@@ -9,6 +9,7 @@ import (
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/history"
+	"github.com/MatanBoo/netshift/internal/route"
 )
 
 const (
@@ -278,8 +279,11 @@ func (d *Daemon) writeAndReload(yamlBytes []byte) error {
 		return err
 	}
 	d.mu.Lock()
+	prev := d.cfg
+	prevIfaces := d.cfg.ChainNames()
 	cfgPath := d.cfgPath
 	d.mu.Unlock()
+	cfg = preserveOmittedUISettings(prev, cfg, yamlBytes)
 	if cfgPath != "" {
 		if err := os.WriteFile(cfgPath, yamlBytes, 0o600); err != nil {
 			return err
@@ -288,6 +292,7 @@ func (d *Daemon) writeAndReload(yamlBytes []byte) error {
 	if err := d.reloadConfig(cfg); err != nil {
 		return err
 	}
+	d.dropRemovedInterfaceRoutes(removedInterfaceNames(prevIfaces, cfg.ChainNames()))
 	return d.persistRuntimeState()
 }
 
@@ -315,6 +320,32 @@ func (d *Daemon) reloadConfig(cfg config.Config) error {
 	}
 	d.ensureDefaultRoute("config-reload")
 	return nil
+}
+
+func removedInterfaceNames(prev, next []string) []string {
+	keep := map[string]bool{}
+	for _, name := range next {
+		keep[name] = true
+	}
+	var removed []string
+	seen := map[string]bool{}
+	for _, name := range prev {
+		if name == "" || keep[name] || seen[name] {
+			continue
+		}
+		seen[name] = true
+		removed = append(removed, name)
+	}
+	return removed
+}
+
+func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
+	if len(ifaces) == 0 {
+		return
+	}
+	if err := route.DropRemoved(d.routes, ifaces...); err != nil {
+		d.log.Warn("could not remove stale default route after interface change", "interfaces", strings.Join(ifaces, ","), "err", err)
+	}
 }
 
 func (d *Daemon) recordConfigEvent(mode, reason string) {

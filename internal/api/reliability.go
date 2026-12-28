@@ -7,8 +7,19 @@ import (
 	"strings"
 )
 
+const rawConfigPasswordRequired = "set a Web UI password before viewing or applying raw config"
+
+// RawConfigGuard reports whether raw config view/apply is allowed.
+// A nil guard leaves the Unix-socket CLI unrestricted.
+type RawConfigGuard func() error
+
 // RegisterReliability wires safe-apply and support-bundle endpoints onto mux.
 func RegisterReliability(mux *http.ServeMux, ctrl Controller, prefixes ...string) {
+	RegisterReliabilityGuarded(mux, ctrl, nil, prefixes...)
+}
+
+// RegisterReliabilityGuarded is RegisterReliability with an optional raw-config gate.
+func RegisterReliabilityGuarded(mux *http.ServeMux, ctrl Controller, guard RawConfigGuard, prefixes ...string) {
 	rel, ok := ctrl.(ReliabilityController)
 	if !ok {
 		return
@@ -19,18 +30,33 @@ func RegisterReliability(mux *http.ServeMux, ctrl Controller, prefixes ...string
 	for _, prefix := range prefixes {
 		p := prefix
 		mux.HandleFunc(p+"/v1/config", func(w http.ResponseWriter, r *http.Request) {
+			if !allowRawConfig(w, guard) {
+				return
+			}
 			handleConfigDocument(w, r, rel)
 		})
 		mux.HandleFunc(p+"/v1/config/validate", func(w http.ResponseWriter, r *http.Request) {
+			if !allowRawConfig(w, guard) {
+				return
+			}
 			handleConfigValidate(w, r, rel)
 		})
 		mux.HandleFunc(p+"/v1/config/apply", func(w http.ResponseWriter, r *http.Request) {
+			if !allowRawConfig(w, guard) {
+				return
+			}
 			handleConfigApply(w, r, rel)
 		})
 		mux.HandleFunc(p+"/v1/config/confirm", func(w http.ResponseWriter, r *http.Request) {
+			if !allowRawConfig(w, guard) {
+				return
+			}
 			handleConfigConfirm(w, r, rel)
 		})
 		mux.HandleFunc(p+"/v1/config/rollback", func(w http.ResponseWriter, r *http.Request) {
+			if !allowRawConfig(w, guard) {
+				return
+			}
 			handleConfigRollback(w, r, rel)
 		})
 		mux.HandleFunc(p+"/v1/config/status", func(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +67,26 @@ func RegisterReliability(mux *http.ServeMux, ctrl Controller, prefixes ...string
 		})
 	}
 }
+
+func allowRawConfig(w http.ResponseWriter, guard RawConfigGuard) bool {
+	if guard == nil {
+		return true
+	}
+	if err := guard(); err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return false
+	}
+	return true
+}
+
+// RawConfigPasswordRequired is the error returned when the Web UI has no password.
+func RawConfigPasswordRequired() error {
+	return rawConfigError(rawConfigPasswordRequired)
+}
+
+type rawConfigError string
+
+func (e rawConfigError) Error() string { return string(e) }
 
 func handleConfigDocument(w http.ResponseWriter, r *http.Request, rel ReliabilityController) {
 	if r.Method != http.MethodGet {

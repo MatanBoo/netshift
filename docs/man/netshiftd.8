@@ -99,7 +99,9 @@ on the next start.
 Daemon configuration.
 .TP
 .I /var/lib/netshift/state.json
-Persistent runtime overrides.
+Persistent runtime overrides. The daemon rewrites this file only when
+the serialized state changes, with a periodic usage fallback and a write
+on shutdown.
 .TP
 .I /var/lib/netshift/history.jsonl
 Optional JSONL failover history.
