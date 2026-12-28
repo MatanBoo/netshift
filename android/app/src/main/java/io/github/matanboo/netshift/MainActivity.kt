@@ -35,8 +35,12 @@ import io.github.matanboo.netshift.logic.ConnectionErrors
 import io.github.matanboo.netshift.logic.Formatters
 import io.github.matanboo.netshift.logic.HeroHealth
 import io.github.matanboo.netshift.logic.HistoryFilter
+import io.github.matanboo.netshift.logic.ModeLabels
 import io.github.matanboo.netshift.logic.ScreenLogic
+import io.github.matanboo.netshift.logic.SetupLaunch
+import io.github.matanboo.netshift.logic.SupportFilenames
 import io.github.matanboo.netshift.ui.Ui
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -66,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var historyMode = "all"
     private var historyLimit = 20
     private var extrasLoaded = false
+    private var setupLaunchInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,9 +95,6 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_dashboard)
         bindChrome()
-        if (!prefs.hasServer()) {
-            startActivity(Intent(this, SetupActivity::class.java))
-        }
     }
 
     override fun onResume() {
@@ -100,8 +102,9 @@ class MainActivity : AppCompatActivity() {
         strings = Strings(prefs.language)
         applyLanguage()
         if (!prefs.hasServer()) {
-            startActivity(Intent(this, SetupActivity::class.java))
+            openSetupIfNeeded()
         } else {
+            setupLaunchInFlight = false
             session.start()
             loadExtras()
         }
@@ -109,7 +112,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        setupLaunchInFlight = false
         session.stop()
+    }
+
+    private fun openSetupIfNeeded() {
+        if (!SetupLaunch.shouldOpen(prefs.hasServer(), setupLaunchInFlight)) return
+        setupLaunchInFlight = true
+        startActivity(Intent(this, SetupActivity::class.java))
     }
 
     override fun onDestroy() {
@@ -226,9 +236,9 @@ class MainActivity : AppCompatActivity() {
                 listOf(
                     roleLabel(status?.activeRole ?: ""),
                     modeLabel(status?.mode ?: ""),
-                    strings.t("uptime") + " " + (status?.uptime ?: "—"),
-                    strings.t("ping") + " " + Formatters.latencyLabel(active),
-                    strings.t("loss") + " " + Formatters.loss(active?.lossPct ?: 0.0),
+                    strings.t("uptime") + " " + Formatters.ltr(status?.uptime ?: "—"),
+                    strings.t("ping") + " " + Formatters.ltr(Formatters.latencyLabel(active)),
+                    strings.t("loss") + " " + Formatters.ltr(Formatters.loss(active?.lossPct ?: 0.0)),
                 ).joinToString("  ·  "),
             ),
         )
@@ -266,16 +276,16 @@ class MainActivity : AppCompatActivity() {
             card.addView(
                 Ui.body(
                     this,
-                    strings.t("latency") + " " + Formatters.latencyLabel(iface) +
-                        "   " + strings.t("loss") + " " + Formatters.loss(iface.lossPct),
+                    strings.t("latency") + " " + Formatters.ltr(Formatters.latencyLabel(iface)) +
+                        "   " + strings.t("loss") + " " + Formatters.ltr(Formatters.loss(iface.lossPct)),
                 ),
             )
             card.addView(
                 Ui.muted(
                     this,
-                    strings.t("rx") + " " + Formatters.bytes(iface.rxBytes) +
-                        "   " + strings.t("tx") + " " + Formatters.bytes(iface.txBytes) +
-                        "   " + strings.t("total") + " " + Formatters.bytes(iface.totalBytes),
+                    strings.t("rx") + " " + Formatters.ltr(Formatters.bytes(iface.rxBytes)) +
+                        "   " + strings.t("tx") + " " + Formatters.ltr(Formatters.bytes(iface.txBytes)) +
+                        "   " + strings.t("total") + " " + Formatters.ltr(Formatters.bytes(iface.totalBytes)),
                 ),
             )
             if (iface.address.isNotBlank()) card.addView(Ui.muted(this, iface.address + "  gw " + iface.gateway))
@@ -302,9 +312,9 @@ class MainActivity : AppCompatActivity() {
                 chart.addView(
                     Ui.body(
                         this,
-                        s.name + "  " + (last?.avgLatencyMs?.let { String.format("%.0f ms", it) } ?: "—") +
-                            "  " + (last?.lossPct?.let { Formatters.loss(it) } ?: "—") +
-                            "  n=" + s.points.size,
+                        s.name + "  " + Formatters.ltr(last?.avgLatencyMs?.let { String.format(Locale.US, "%.0f ms", it) } ?: "—") +
+                            "  " + Formatters.ltr(last?.lossPct?.let { Formatters.loss(it) } ?: "—") +
+                            "  n=" + Formatters.ltr(s.points.size.toString()),
                     ),
                 )
             }
@@ -343,7 +353,7 @@ class MainActivity : AppCompatActivity() {
             balance.addView(Ui.muted(this, strings.t("unsupported")))
         } else {
             val lb = status.loadBalance
-            balance.addView(Ui.muted(this, lb.mode + if (lb.splitting) " · splitting" else ""))
+            balance.addView(Ui.muted(this, ModeLabels.balance(strings, lb.mode, lb.splitting)))
             balance.addView(
                 Ui.rowButtons(
                     this,
@@ -546,7 +556,7 @@ class MainActivity : AppCompatActivity() {
                     Ui.body(
                         this,
                         iface.name + "  " + (result?.let {
-                            String.format("↓ %.1f  ↑ %.1f  ping %.0f", it.downloadMbps, it.uploadMbps, it.pingMs)
+                            Formatters.ltr(String.format(Locale.US, "↓ %.1f  ↑ %.1f  ping %.0f", it.downloadMbps, it.uploadMbps, it.pingMs))
                         } ?: "—"),
                     ),
                 )
@@ -560,7 +570,7 @@ class MainActivity : AppCompatActivity() {
         val sim = Ui.card(this)
         sim.addView(Ui.title(this, strings.t("simTest")))
         if (status.failoverTest.running) {
-            sim.addView(Ui.muted(this, strings.t("testMode") + " " + status.failoverTest.remainingSeconds.toInt() + "s"))
+            sim.addView(Ui.muted(this, strings.t("testMode") + " " + Formatters.ltr(status.failoverTest.remainingSeconds.toInt().toString() + "s")))
         }
         sim.addView(Ui.button(this, strings.t("testFailover"), accent = true) {
             mutateStatus(ApiPaths.FAILOVER_TEST, CommandBodies.failoverTest(15))
@@ -686,7 +696,7 @@ class MainActivity : AppCompatActivity() {
         usage.addView(Ui.title(this, strings.t("dataUsage")))
         usage.addView(Ui.muted(this, status.usage.resetAt.ifBlank { "—" }))
         status.interfaces.forEach {
-            usage.addView(Ui.body(this, it.name + "  " + Formatters.bytes(it.totalBytes)))
+            usage.addView(Ui.body(this, it.name + "  " + Formatters.ltr(Formatters.bytes(it.totalBytes))))
         }
         usage.addView(Ui.button(this, strings.t("resetUsage")) { mutateStatus(ApiPaths.USAGE_RESET, "{}") })
         host.addView(usage)
@@ -723,7 +733,7 @@ class MainActivity : AppCompatActivity() {
                 if (it) capIfaces += iface.name else capIfaces -= iface.name
             })
         }
-        cap.addView(Ui.muted(this, Formatters.bytes(status.dataCap.usedBytes) + " · " + String.format("%.1f%%", status.dataCap.usedPercent)))
+        cap.addView(Ui.muted(this, Formatters.ltr(Formatters.bytes(status.dataCap.usedBytes)) + " · " + Formatters.ltr(String.format(Locale.US, "%.1f%%", status.dataCap.usedPercent))))
         cap.addView(Ui.button(this, strings.t("apply"), accent = true) {
             mutateStatus(
                 ApiPaths.DATA_CAP,
@@ -961,8 +971,14 @@ class MainActivity : AppCompatActivity() {
         if (!supported) {
             card.addView(Ui.muted(this, strings.t("unsupported")))
         } else {
-            card.addView(Ui.muted(this, current))
-            card.addView(Ui.rowButtons(this, modes.map { mode -> mode to { onMode(mode) } }, selected = current))
+            card.addView(Ui.muted(this, ModeLabels.control(strings, current)))
+            card.addView(
+                Ui.rowButtons(
+                    this,
+                    modes.map { mode -> ModeLabels.control(strings, mode) to { onMode(mode) } },
+                    selected = ModeLabels.control(strings, current),
+                ),
+            )
         }
         return card
     }
@@ -970,8 +986,8 @@ class MainActivity : AppCompatActivity() {
     private fun eventCard(ev: HistoryEvent): LinearLayout {
         val card = Ui.card(this)
         card.addView(Ui.title(this, ev.from + " → " + ev.to))
-        card.addView(Ui.body(this, ev.reason.ifBlank { ev.mode }))
-        card.addView(Ui.muted(this, Formatters.whenShort(ev.time) + " · " + ev.mode))
+        card.addView(Ui.body(this, ev.reason.ifBlank { ModeLabels.event(strings, ev.mode) }))
+        card.addView(Ui.muted(this, Formatters.ltr(Formatters.whenShort(ev.time)) + " · " + ModeLabels.event(strings, ev.mode)))
         return card
     }
 
@@ -1031,69 +1047,87 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadExtras() {
         io.execute {
-            notifications = supervisor.fetchNotifications()
-            interfaces = supervisor.fetchInterfaces()
-            integrations = supervisor.fetchIntegrations()
-            metrics = try {
-                supervisor.fetchMetrics(metricsRange)
+            try {
+                val nextNotifications = supervisor.fetchNotifications()
+                val nextInterfaces = supervisor.fetchInterfaces()
+                val nextIntegrations = supervisor.fetchIntegrations()
+                val nextMetrics = try {
+                    supervisor.fetchMetrics(metricsRange)
+                } catch (_: Exception) {
+                    metrics
+                }
+                val nextHooks = supervisor.fetchHooks()
+                runOnUiThread {
+                    notifications = nextNotifications
+                    interfaces = nextInterfaces
+                    integrations = nextIntegrations
+                    metrics = nextMetrics
+                    support = support.copy(
+                        notifications = nextNotifications != null,
+                        hooks = nextHooks != null || snapshot?.status?.hooks != null,
+                        interfaces = nextInterfaces != null,
+                        integrations = nextIntegrations != null,
+                    )
+                    extrasLoaded = true
+                    if (tab != AppTab.DASHBOARD) renderTab()
+                }
             } catch (_: Exception) {
-                metrics
+                runOnUiThread { extrasLoaded = true }
             }
-            support = FeatureSupport(
-                notifications = notifications != null,
-                hooks = supervisor.fetchHooks() != null || snapshot?.status?.hooks != null,
-                speedtest = true,
-                interfaces = interfaces != null,
-                integrations = integrations != null,
-                doctor = support.doctor,
-                recovery = true,
-                vpn = true,
-                dns = true,
-                conntrack = true,
-                ipv6 = true,
-                rpfilter = true,
-                balance = true,
-                webLang = true,
-                trustUsb = true,
-                authUpdate = true,
-                config = support.config,
-                supportBundle = support.supportBundle,
-            )
-            extrasLoaded = true
-            runOnUiThread { if (tab != AppTab.DASHBOARD) renderTab() }
         }
     }
 
     private fun loadNotifications() {
         io.execute {
-            notifications = supervisor.fetchNotifications()
-            runOnUiThread { renderTab() }
+            try {
+                val next = supervisor.fetchNotifications()
+                runOnUiThread {
+                    notifications = next
+                    renderTab()
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun loadDoctor() {
         io.execute {
-            doctor = supervisor.fetchDoctor()
-            support = support.copy(doctor = doctor != null)
-            runOnUiThread { renderTab() }
+            try {
+                val next = supervisor.fetchDoctor()
+                runOnUiThread {
+                    doctor = next
+                    support = support.copy(doctor = next != null)
+                    renderTab()
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun loadMetrics() {
         io.execute {
-            metrics = try {
+            val next = try {
                 supervisor.fetchMetrics(metricsRange)
             } catch (_: Exception) {
                 metrics
             }
-            runOnUiThread { renderTab() }
+            runOnUiThread {
+                metrics = next
+                renderTab()
+            }
         }
     }
 
     private fun loadInterfaces() {
         io.execute {
-            interfaces = supervisor.fetchInterfaces()
-            runOnUiThread { renderTab() }
+            try {
+                val next = supervisor.fetchInterfaces()
+                runOnUiThread {
+                    interfaces = next
+                    renderTab()
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -1149,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val (name, bytes) = supervisor.downloadSupportBundle()
                 val dir = getExternalFilesDir(null) ?: cacheDir
-                val file = File(dir, name)
+                val file = File(dir, SupportFilenames.sanitize(name))
                 file.writeBytes(bytes)
                 runOnUiThread { toast(strings.t("supportBundleReady") + ": " + file.absolutePath) }
             } catch (e: Exception) {

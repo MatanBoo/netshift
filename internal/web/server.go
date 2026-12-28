@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -20,8 +21,9 @@ import (
 )
 
 const (
-	sseInterval  = time.Second
-	sseHeartbeat = 15 * time.Second
+	sseInterval    = time.Second
+	sseHeartbeat   = 15 * time.Second
+	maxRequestBody = 1 << 20 // 1 MiB
 )
 
 // Snapshot is the live payload pushed over SSE and used by the dashboard.
@@ -94,7 +96,25 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		serveStatic(w, r, static, fileServer)
 	})
-	return securityHeaders(sameOriginOnly(mux))
+	return securityHeaders(sameOriginOnly(limitRequestBody(mux)))
+}
+
+// limitRequestBody caps POST/PUT/PATCH bodies so unauthenticated login and
+// other API writes cannot force the daemon to buffer unbounded payloads.
+func limitRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch:
+			if r.ContentLength > maxRequestBody {
+				writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+				return
+			}
+			if r.Body != nil {
+				r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // sameOriginOnly rejects state-changing requests sent by another web origin.
@@ -104,6 +124,10 @@ func sameOriginOnly(next http.Handler) http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			site := r.Header.Get("Sec-Fetch-Site")
 			origin := r.Header.Get("Origin")
+			if strings.EqualFold(site, "cross-site") {
+				writeError(w, http.StatusForbidden, "cross-origin request blocked")
+				return
+			}
 			if site != "same-origin" && site != "none" && origin != "" {
 				u, err := url.Parse(origin)
 				if err != nil || !strings.EqualFold(u.Host, r.Host) {
@@ -319,7 +343,7 @@ func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {
 	handle("/v1/interfaces/reorder", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		var req api.ReorderRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if err := w2.ReorderInterfaces(req.Interfaces); err != nil {
@@ -335,7 +359,7 @@ func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {
 		case http.MethodPost:
 			var req api.HooksRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				writeJSONDecodeError(w, err)
 				return
 			}
 			if strings.TrimSpace(req.Test) != "" {
@@ -386,7 +410,7 @@ func registerWave2API(mux *http.ServeMux, ctrl api.Controller) {
 func handleSwitch(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	var req api.SwitchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		writeJSONDecodeError(w, err)
 		return
 	}
 	if strings.TrimSpace(req.Target) == "" {
@@ -411,7 +435,7 @@ func handleAuto(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 func handleNotificationsUpdate(w http.ResponseWriter, r *http.Request, ctrl NotificationController) {
 	var upd notify.Update
 	if err := json.NewDecoder(r.Body).Decode(&upd); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		writeJSONDecodeError(w, err)
 		return
 	}
 	view, err := ctrl.UpdateNotifications(upd)
@@ -435,7 +459,7 @@ func handleNotificationsTest(w http.ResponseWriter, r *http.Request, ctrl Notifi
 func handleEcoStandby(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	var req api.EcoStandbyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		writeJSONDecodeError(w, err)
 		return
 	}
 	if !req.HasUpdate() {
@@ -452,7 +476,7 @@ func handleEcoStandby(w http.ResponseWriter, r *http.Request, ctrl api.Controlle
 func handleAutoDHCP(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	var req api.AutoDHCPRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		writeJSONDecodeError(w, err)
 		return
 	}
 	if req.Enabled == nil {
@@ -491,7 +515,7 @@ func handleFailoverTest(w http.ResponseWriter, r *http.Request, ctrl api.Control
 func handleDataCap(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	var req api.DataCapRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		writeJSONDecodeError(w, err)
 		return
 	}
 	if !req.HasUpdate() {
@@ -512,7 +536,7 @@ func handleThresholds(w http.ResponseWriter, r *http.Request, ctrl api.Controlle
 	case http.MethodPost:
 		var req api.ThresholdsRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if !req.HasUpdate() {
@@ -536,7 +560,7 @@ func handleProfile(w http.ResponseWriter, r *http.Request, ctrl api.Controller) 
 	case http.MethodPost:
 		var req api.ProfileRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if err := ctrl.SetProfile(req.Profile); err != nil {
@@ -561,7 +585,7 @@ func handleTrustUSBAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controll
 	case http.MethodPost:
 		var req api.TrustUSBRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if req.Enabled == nil {
@@ -590,7 +614,7 @@ func handleWebLanguageAPI(w http.ResponseWriter, r *http.Request, ctrl api.Contr
 	case http.MethodPost:
 		var req api.WebLanguageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if err := c.SetWebLanguage(req.Language); err != nil {
@@ -610,7 +634,7 @@ func handleLoadBalance(w http.ResponseWriter, r *http.Request, ctrl api.Controll
 	case http.MethodPost:
 		var req api.LoadBalanceRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if !req.HasUpdate() {
@@ -634,7 +658,7 @@ func handleDNSAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	case http.MethodPost:
 		var req api.DNSRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -674,7 +698,7 @@ func handleConntrackAPI(w http.ResponseWriter, r *http.Request, ctrl api.Control
 	case http.MethodPost:
 		var req api.ConntrackRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -722,7 +746,7 @@ func handleRPFilterAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controll
 	case http.MethodPost:
 		var req api.RPFilterRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -754,7 +778,7 @@ func handleRecoveryAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controll
 	case http.MethodPost:
 		var req api.RecoveryRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		if !req.HasUpdate() {
@@ -778,7 +802,7 @@ func handleIPv6API(w http.ResponseWriter, r *http.Request, ctrl api.Controller) 
 	case http.MethodPost:
 		var req api.IPv6Request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -814,7 +838,7 @@ func handleVPNAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
 	case http.MethodPost:
 		var req api.VPNRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -851,7 +875,7 @@ func handleNetworkManager(w http.ResponseWriter, r *http.Request, ctrl api.Contr
 	case http.MethodPost:
 		var req api.NetworkManagerRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeJSONDecodeError(w, err)
 			return
 		}
 		mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -1042,4 +1066,13 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, api.ErrorResponse{Error: msg})
+}
+
+func writeJSONDecodeError(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "invalid JSON body")
 }

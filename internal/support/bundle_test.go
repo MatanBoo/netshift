@@ -64,6 +64,17 @@ func TestBuildUsesDaemonLogsWhenJournalUnavailable(t *testing.T) {
 	}
 }
 
+func TestRunCommandTimesOut(t *testing.T) {
+	start := time.Now()
+	_, err := runCommand(80*time.Millisecond, "sleep", "2")
+	if err == nil {
+		t.Fatal("expected hung command to time out")
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("timeout took too long: %s", time.Since(start))
+	}
+}
+
 func readTarGz(t *testing.T, payload []byte) map[string]string {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(payload))

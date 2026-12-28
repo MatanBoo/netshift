@@ -44,4 +44,9 @@ object Formatters {
         if (clock.length >= 8) return clock.take(8)
         return iso
     }
+
+    fun ltr(value: String): String {
+        if (value.isBlank() || value == "—" || value == "-") return value
+        return "\u2066$value\u2069"
+    }
 }

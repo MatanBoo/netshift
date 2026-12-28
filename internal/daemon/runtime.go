@@ -607,6 +607,11 @@ func (d *Daemon) AuthRequired() bool {
 	return d.authRequiredLocked()
 }
 
+// OwnsAuth reports that the daemon is the live source of Web UI authentication,
+// including runtime enable and disable. The web layer uses this so a startup
+// config.yaml password is not kept as a fallback after auth is turned off.
+func (d *Daemon) OwnsAuth() bool { return true }
+
 func (d *Daemon) authRequiredLocked() bool {
 	if d.cfg.Web.AuthRequired() {
 		return true
@@ -745,11 +750,11 @@ func (d *Daemon) DisableAuth() error {
 
 func (d *Daemon) UpdateAuth(req api.AuthUpdateRequest) error {
 	action := strings.ToLower(strings.TrimSpace(req.Action))
-	password := req.Password
-	current := req.CurrentPassword
+	password := strings.TrimSpace(req.Password)
+	current := strings.TrimSpace(req.CurrentPassword)
 	switch action {
 	case "enable":
-		if strings.TrimSpace(password) == "" {
+		if password == "" {
 			return fmt.Errorf("password is required")
 		}
 		if len(password) < 8 {

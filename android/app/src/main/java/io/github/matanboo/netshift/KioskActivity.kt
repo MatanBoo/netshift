@@ -40,6 +40,7 @@ import io.github.matanboo.netshift.logic.ConnectionErrors
 import io.github.matanboo.netshift.logic.Formatters
 import io.github.matanboo.netshift.logic.HeroHealth
 import io.github.matanboo.netshift.logic.NightSchedule
+import io.github.matanboo.netshift.logic.SetupLaunch
 import java.util.Calendar
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -64,6 +65,7 @@ class KioskActivity : AppCompatActivity() {
     private var awakeUntilMs = 0L
     private var lastTone: HeroTone? = null
     private var dimmed = false
+    private var setupLaunchInFlight = false
 
     private val displayTick = object : Runnable {
         override fun run() {
@@ -117,9 +119,6 @@ class KioskActivity : AppCompatActivity() {
         bindChrome()
         applyDisplayPolicy()
         hideSystemBars()
-        if (!prefs.hasServer()) {
-            startActivity(Intent(this, SetupActivity::class.java))
-        }
     }
 
     override fun onResume() {
@@ -129,8 +128,9 @@ class KioskActivity : AppCompatActivity() {
         hideSystemBars()
         applyLanguageChrome()
         if (!prefs.hasServer()) {
-            startActivity(Intent(this, SetupActivity::class.java))
+            openSetupIfNeeded()
         } else {
+            setupLaunchInFlight = false
             session.start()
             main.removeCallbacks(displayTick)
             main.post(displayTick)
@@ -141,9 +141,16 @@ class KioskActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        setupLaunchInFlight = false
         session.stop()
         main.removeCallbacks(displayTick)
         main.removeCallbacks(burnIn)
+    }
+
+    private fun openSetupIfNeeded() {
+        if (!SetupLaunch.shouldOpen(prefs.hasServer(), setupLaunchInFlight)) return
+        setupLaunchInFlight = true
+        startActivity(Intent(this, SetupActivity::class.java))
     }
 
     override fun onDestroy() {
@@ -440,9 +447,9 @@ class KioskActivity : AppCompatActivity() {
             .filter { it.isNotBlank() }
             .joinToString("  ·  ")
         findViewById<TextView>(R.id.heroLatency).text =
-            strings.t("latency") + "\u00A0" + Formatters.latencyLabel(active)
+            strings.t("latency") + "\u00A0" + Formatters.ltr(Formatters.latencyLabel(active))
         findViewById<TextView>(R.id.heroLoss).text =
-            strings.t("loss") + "\u00A0" + Formatters.loss(active?.lossPct ?: 0.0)
+            strings.t("loss") + "\u00A0" + Formatters.ltr(Formatters.loss(active?.lossPct ?: 0.0))
 
         renderCards(snap)
         renderHistory()
@@ -515,17 +522,17 @@ class KioskActivity : AppCompatActivity() {
             textSize = 13f
         }
         val metrics = TextView(this).apply {
-            text = strings.t("latency") + "\u00A0" + Formatters.latencyLabel(iface) +
-                "\u00A0\u00A0" + strings.t("loss") + "\u00A0" + Formatters.loss(iface.lossPct)
+            text = strings.t("latency") + "\u00A0" + Formatters.ltr(Formatters.latencyLabel(iface)) +
+                "\u00A0\u00A0" + strings.t("loss") + "\u00A0" + Formatters.ltr(Formatters.loss(iface.lossPct))
             setTextColor(Color.parseColor("#E8EEF4"))
             textSize = 18f
             maxLines = 1
             textDirection = View.TEXT_DIRECTION_LTR
         }
         val usage = TextView(this).apply {
-            text = strings.t("rx") + " " + Formatters.bytes(iface.rxBytes) +
-                "   " + strings.t("tx") + " " + Formatters.bytes(iface.txBytes) +
-                "   " + strings.t("total") + " " + Formatters.bytes(iface.totalBytes)
+            text = strings.t("rx") + " " + Formatters.ltr(Formatters.bytes(iface.rxBytes)) +
+                "   " + strings.t("tx") + " " + Formatters.ltr(Formatters.bytes(iface.txBytes)) +
+                "   " + strings.t("total") + " " + Formatters.ltr(Formatters.bytes(iface.totalBytes))
             setTextColor(Color.parseColor("#93A4B5"))
             textSize = 13f
             textDirection = View.TEXT_DIRECTION_LTR
@@ -555,7 +562,7 @@ class KioskActivity : AppCompatActivity() {
             return
         }
         history.take(8).forEach { ev ->
-            val label = Formatters.whenShort(ev.time) + "  " + ev.from + " → " + ev.to
+            val label = Formatters.ltr(Formatters.whenShort(ev.time)) + "  " + ev.from + " → " + ev.to
             strip.addView(
                 chip(label),
                 LinearLayout.LayoutParams(

@@ -121,6 +121,34 @@ func TestSafeApplyManualRollbackAndPendingPersist(t *testing.T) {
 	}
 }
 
+func TestApplyConfigRollbackDoesNotWriteEmptyYAML(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	statePath := filepath.Join(dir, "state.json")
+	cfg := testConfig()
+	cfg.StateFile = statePath
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	routes := &route.Memory{Err: io.ErrUnexpectedEOF}
+	d := New(cfg, log, &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, routes)
+	isolateVPN(d)
+	d.SetConfigPath(cfgPath)
+
+	updated := testConfigYAML("eth0", "usb0", statePath, "45s")
+	if _, err := d.ApplyConfig(api.ConfigApplyRequest{YAML: updated}); err == nil {
+		t.Fatal("expected apply to fail when route reload fails")
+	}
+	got, err := os.ReadFile(cfgPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return
+		}
+		t.Fatal(err)
+	}
+	if len(strings.TrimSpace(string(got))) == 0 {
+		t.Fatal("failed apply must not roll config.yaml back to empty bytes")
+	}
+}
+
 func TestDefaultRouteGuardAfterFailedApply(t *testing.T) {
 	routes := &route.Memory{}
 	cfg := testConfig()

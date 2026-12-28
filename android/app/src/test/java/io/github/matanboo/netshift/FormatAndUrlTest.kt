@@ -48,4 +48,13 @@ class FormatAndUrlTest {
         assertEquals("6\u00A0ms", Formatters.latencyLabel(iface))
         assertEquals("—", Formatters.latencyLabel(null))
     }
+
+    @Test
+    fun ltrIsolatesMetricValuesWithoutChangingDashes() {
+        assertEquals("\u20668 ms\u2069", Formatters.ltr("8 ms"))
+        assertEquals("\u206634.03 GB\u2069", Formatters.ltr("34.03 GB"))
+        assertEquals("—", Formatters.ltr("—"))
+        assertEquals("", Formatters.ltr(""))
+        assertEquals("1 KB", Formatters.bytes(1024))
+    }
 }

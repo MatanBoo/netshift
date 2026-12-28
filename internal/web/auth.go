@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -34,6 +36,13 @@ type LiveAuth interface {
 	DropSession(id string)
 	UpdateAuth(api.AuthUpdateRequest) error
 	TrustUSBTether() bool
+}
+
+// AuthOwner is implemented by controllers that fully own authentication,
+// including runtime enable/disable. When present, the startup config password
+// must not be used as a fallback after auth is turned off.
+type AuthOwner interface {
+	OwnsAuth() bool
 }
 
 type staticAuth struct {
@@ -186,6 +195,9 @@ func (c combinedAuth) TrustUSBTether() bool {
 func resolveAuth(ctrl api.Controller, cfg config.WebConfig) LiveAuth {
 	base := newStaticAuth(strings.TrimSpace(cfg.Password), strings.TrimSpace(cfg.Token), cfg.TrustUSBTether)
 	if live, ok := ctrl.(LiveAuth); ok {
+		if owner, ok := ctrl.(AuthOwner); ok && owner.OwnsAuth() {
+			return live
+		}
 		return combinedAuth{live: live, cfg: base}
 	}
 	return base
@@ -304,7 +316,10 @@ func handleAuthStatus(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 func handleLogin(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 	var req api.LoginRequest
 	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeJSONDecodeError(w, err)
+			return
+		}
 	}
 	password := strings.TrimSpace(req.Password)
 	if password == "" {
@@ -338,7 +353,7 @@ func handleLogout(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 func handleAuthUpdate(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 	var req api.AuthUpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		writeJSONDecodeError(w, err)
 		return
 	}
 	if auth == nil {
