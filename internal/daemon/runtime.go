@@ -867,6 +867,7 @@ func (d *Daemon) fillStatusLocked(st *api.Status) {
 	st.RPFilter = d.rpfilterStatusLocked()
 	st.Recovery = d.recoveryStatusLocked()
 	st.WebLanguage = config.NormalizeWebLanguage(d.cfg.Web.Language)
+	st.TrustUSBTether = d.cfg.Web.TrustUSBTether
 	st.Thresholds.Profile = st.Profile.Current
 	st.Thresholds.Presets = st.Profile.Presets
 	st.ConfigApply = d.configApplyStatusLocked()

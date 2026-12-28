@@ -110,7 +110,7 @@ _netshift() {
 			COMPREPLY=( $(compgen -W "status set disable --password-stdin --socket --config" -- "${cur}") )
 			;;
 		web|web-lang)
-			COMPREPLY=( $(compgen -W "lang language list auto status en he ar ru es pt fr de zh --json --socket --config" -- "${cur}") )
+			COMPREPLY=( $(compgen -W "lang language trust-usb list auto status on off en he ar ru es pt fr de zh --json --socket --config" -- "${cur}") )
 			;;
 		interfaces)
 			COMPREPLY=( $(compgen -W "reorder --json --socket --config" -- "${cur}") )
@@ -180,7 +180,7 @@ _netshift() {
 		'metrics:show historical latency and packet-loss buckets'
 		'notify:list, mute, configure, or test notifications'
 		'web-auth:show, set, or recover Web UI password protection'
-		'web:Web UI language commands'
+		'web:Web UI language and USB trust commands'
 		'web-lang:show, list, or set the default Web UI language'
 		'interfaces:list WANs or persist a new priority order'
 		'hooks:show, edit, or dry-run failover hooks'
@@ -249,7 +249,7 @@ _netshift() {
 					_arguments '1:action:(status set disable)' '--password-stdin' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
 					;;
 				web|web-lang)
-					_arguments '1:action:(lang language list auto status en he ar ru es pt fr de zh)' '2:language:(list auto en he ar ru es pt fr de zh)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
+					_arguments '1:action:(lang language trust-usb list auto status on off en he ar ru es pt fr de zh)' '2:language:(list auto status on off en he ar ru es pt fr de zh)' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
 					;;
 				interfaces)
 					_arguments '1:action:(reorder)' '2:interfaces:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
@@ -313,7 +313,7 @@ complete -c netshift -n '__fish_use_subcommand' -a vpn -d 'Show or change VPN co
 complete -c netshift -n '__fish_use_subcommand' -a metrics -d 'Show historical latency and packet-loss buckets'
 complete -c netshift -n '__fish_use_subcommand' -a notify -d 'List, mute, configure, or test notifications'
 complete -c netshift -n '__fish_use_subcommand' -a web-auth -d 'Show, set, or recover Web UI password protection'
-complete -c netshift -n '__fish_use_subcommand' -a web -d 'Web UI language commands'
+complete -c netshift -n '__fish_use_subcommand' -a web -d 'Web UI language and USB trust commands'
 complete -c netshift -n '__fish_use_subcommand' -a web-lang -d 'Show, list, or set the default Web UI language'
 complete -c netshift -n '__fish_use_subcommand' -a interfaces -d 'List WANs or persist a new priority order'
 complete -c netshift -n '__fish_use_subcommand' -a hooks -d 'Show, edit, or dry-run failover hooks'
@@ -350,7 +350,8 @@ complete -c netshift -n '__fish_seen_subcommand_from ipv6 rpfilter' -a 'status m
 complete -c netshift -n '__fish_seen_subcommand_from recovery' -a 'status enable disable on off set trigger'
 complete -c netshift -n '__fish_seen_subcommand_from notify' -a 'list on off test events discord telegram ntfy webhook slack email pushover gotify teams set'
 complete -c netshift -n '__fish_seen_subcommand_from web-auth' -a 'status set disable'
-complete -c netshift -n '__fish_seen_subcommand_from web' -a 'lang language'
+complete -c netshift -n '__fish_seen_subcommand_from web' -a 'lang language trust-usb'
+complete -c netshift -n '__fish_seen_subcommand_from web' -a 'on off status'
 complete -c netshift -n '__fish_seen_subcommand_from web-lang' -a 'list auto status en he ar ru es pt fr de zh'
 complete -c netshift -n '__fish_seen_subcommand_from interfaces' -a reorder
 complete -c netshift -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'

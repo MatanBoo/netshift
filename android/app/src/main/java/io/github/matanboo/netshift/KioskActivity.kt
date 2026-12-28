@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.matanboo.netshift.data.ApiPaths
 import io.github.matanboo.netshift.data.ConnectionSupervisor
 import io.github.matanboo.netshift.data.HeroTone
 import io.github.matanboo.netshift.data.HistoryEvent
@@ -31,7 +32,9 @@ import io.github.matanboo.netshift.data.InterfaceStatus
 import io.github.matanboo.netshift.data.LiveSession
 import io.github.matanboo.netshift.data.Prefs
 import io.github.matanboo.netshift.data.StatusSnapshot
+import io.github.matanboo.netshift.i18n.Lang
 import io.github.matanboo.netshift.i18n.Strings
+import io.github.matanboo.netshift.logic.CommandBodies
 import io.github.matanboo.netshift.logic.ConnectProblem
 import io.github.matanboo.netshift.logic.ConnectionErrors
 import io.github.matanboo.netshift.logic.Formatters
@@ -92,6 +95,12 @@ class KioskActivity : AppCompatActivity() {
             if (snap != null) {
                 status = snap.status
                 history = snap.history
+                val next = Lang.fromDaemon(snap.status.webLanguage)
+                if (next != null && next != prefs.language) {
+                    prefs.language = next
+                    strings = Strings(prefs.language)
+                    applyLanguageChrome()
+                }
             }
             val wasOnline = online
             online = isOnline
@@ -155,10 +164,19 @@ class KioskActivity : AppCompatActivity() {
 
     private fun bindChrome() {
         findViewById<Button>(R.id.btnLang).setOnClickListener {
-            prefs.language = if (prefs.language == "he") "en" else "he"
+            prefs.language = Lang.next(prefs.language)
             strings = Strings(prefs.language)
             applyLanguageChrome()
             render()
+            io.execute {
+                try {
+                    supervisor.mutateRaw(
+                        ApiPaths.WEB_LANG,
+                        CommandBodies.language(prefs.language),
+                    )
+                } catch (_: Exception) {
+                }
+            }
         }
         findViewById<ImageButton>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SetupActivity::class.java))
@@ -183,7 +201,7 @@ class KioskActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.root)
         root.layoutDirection = if (strings.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         findViewById<TextView>(R.id.brand).text = strings.t("app")
-        findViewById<Button>(R.id.btnLang).text = if (prefs.language == "he") "EN" else "עברית"
+        findViewById<Button>(R.id.btnLang).text = Lang.option(prefs.language).name
         findViewById<TextView>(R.id.historyTitle).text = strings.t("history")
         findViewById<Button>(R.id.btnPrimary).text = strings.t("switchPrimary")
         findViewById<Button>(R.id.btnBackup).text = strings.t("switchBackup")

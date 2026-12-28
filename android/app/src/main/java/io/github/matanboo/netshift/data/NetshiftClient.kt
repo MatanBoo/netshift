@@ -23,26 +23,35 @@ class NetshiftClient(
         val cfg = current()
         val auth = getJson(cfg, ApiPaths.AUTH_STATUS, authed = false)
         val status = JsonParsers.parseAuthStatus(auth)
-        if (status.required && cfg.password.isBlank()) {
+        if (status.required && !status.authenticated && !status.usbTrusted && cfg.password.isBlank()) {
             throw ApiException(401, "password required")
         }
-        if (status.required) {
+        if (status.required && !status.authenticated && !status.usbTrusted) {
             login(cfg)
         }
         return fetchStatus()
     }
 
-    fun probe(): Boolean {
+    fun probe(): Boolean = probeAuth() != null
+
+    fun probeAuth(): AuthStatus? {
         return try {
             val cfg = current()
-            getJson(cfg, ApiPaths.HEALTH, authed = false)
-            true
+            val health = try {
+                getJson(cfg, ApiPaths.HEALTH_API, authed = false)
+            } catch (_: Exception) {
+                getJson(cfg, ApiPaths.HEALTH, authed = false)
+            }
+            if (!health.contains("netshift") && !health.contains("\"ok\"")) {
+                // Older servers only returned {"status":"ok"} on /healthz.
+                if (!health.contains("ok")) return null
+            }
+            JsonParsers.parseAuthStatus(getJson(cfg, ApiPaths.AUTH_STATUS, authed = false))
         } catch (_: Exception) {
             try {
-                getJson(current(), ApiPaths.AUTH_STATUS, authed = false)
-                true
+                JsonParsers.parseAuthStatus(getJson(current(), ApiPaths.AUTH_STATUS, authed = false))
             } catch (_: Exception) {
-                false
+                null
             }
         }
     }

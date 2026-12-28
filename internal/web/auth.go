@@ -13,6 +13,7 @@ import (
 
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
+	"github.com/MatanBoo/netshift/internal/tether"
 )
 
 const (
@@ -32,12 +33,14 @@ type LiveAuth interface {
 	ValidSession(id string) bool
 	DropSession(id string)
 	UpdateAuth(api.AuthUpdateRequest) error
+	TrustUSBTether() bool
 }
 
 type staticAuth struct {
-	password string
-	token    string
-	store    *sessionStore
+	password       string
+	token          string
+	trustUSBTether bool
+	store          *sessionStore
 }
 
 type sessionStore struct {
@@ -45,11 +48,12 @@ type sessionStore struct {
 	sessions map[string]time.Time
 }
 
-func newStaticAuth(password, token string) staticAuth {
+func newStaticAuth(password, token string, trustUSB bool) staticAuth {
 	return staticAuth{
-		password: password,
-		token:    token,
-		store:    &sessionStore{sessions: map[string]time.Time{}},
+		password:       password,
+		token:          token,
+		trustUSBTether: trustUSB,
+		store:          &sessionStore{sessions: map[string]time.Time{}},
 	}
 }
 
@@ -121,6 +125,7 @@ func (s staticAuth) DropSession(id string) {
 func (s staticAuth) UpdateAuth(api.AuthUpdateRequest) error {
 	return errString("password changes require the live daemon")
 }
+func (s staticAuth) TrustUSBTether() bool { return s.trustUSBTether }
 
 type combinedAuth struct {
 	live LiveAuth
@@ -171,13 +176,26 @@ func (c combinedAuth) UpdateAuth(req api.AuthUpdateRequest) error {
 	}
 	return c.cfg.UpdateAuth(req)
 }
+func (c combinedAuth) TrustUSBTether() bool {
+	if c.live != nil {
+		return c.live.TrustUSBTether()
+	}
+	return c.cfg.TrustUSBTether()
+}
 
 func resolveAuth(ctrl api.Controller, cfg config.WebConfig) LiveAuth {
-	base := newStaticAuth(strings.TrimSpace(cfg.Password), strings.TrimSpace(cfg.Token))
+	base := newStaticAuth(strings.TrimSpace(cfg.Password), strings.TrimSpace(cfg.Token), cfg.TrustUSBTether)
 	if live, ok := ctrl.(LiveAuth); ok {
 		return combinedAuth{live: live, cfg: base}
 	}
 	return base
+}
+
+func usbRequestTrusted(r *http.Request, auth LiveAuth) bool {
+	if auth == nil || !auth.TrustUSBTether() {
+		return false
+	}
+	return tether.RequestFromUSB(r, tether.CurrentUSBNets())
 }
 
 // AuthLive protects API routes using the current password / session state.
@@ -187,7 +205,7 @@ func AuthLive(auth LiveAuth, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if authorizedLive(r, auth) {
+		if authorizedLive(r, auth) || usbRequestTrusted(r, auth) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -272,10 +290,14 @@ func clearSessionCookie(w http.ResponseWriter) {
 
 func handleAuthStatus(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 	required := auth != nil && auth.AuthRequired()
-	authenticated := !required || authorizedLive(r, auth)
+	usbTrusted := usbRequestTrusted(r, auth)
+	authenticated := !required || authorizedLive(r, auth) || usbTrusted
+	trustUSB := auth != nil && auth.TrustUSBTether()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"required":      required,
-		"authenticated": authenticated,
+		"required":         required,
+		"authenticated":    authenticated,
+		"usb_trusted":      usbTrusted,
+		"trust_usb_tether": trustUSB,
 	})
 }
 

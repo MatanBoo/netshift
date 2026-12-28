@@ -127,6 +127,10 @@ web:
   # Optional default dashboard language: en, he, ar, ru, es, pt, fr, de, or zh.
   # Leave empty (or auto) to follow the browser language, then English.
   language: ""
+  # Off by default. When true, a phone plugged into this server over USB
+  # tethering can open the dashboard without the Web UI password. LAN, Wi-Fi,
+  # and Tailscale still require the password.
+  trust_usb_tether: false
 
 history:
   size: 100

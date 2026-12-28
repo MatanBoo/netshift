@@ -52,6 +52,26 @@ func TestSetProfileLiveAndPersist(t *testing.T) {
 	}
 }
 
+func TestSetTrustUSBTetherLiveAndPersist(t *testing.T) {
+	d, routes := harmonyDaemon(t)
+	if d.TrustUSBTether() || d.Status().TrustUSBTether {
+		t.Fatal("USB trust must default off")
+	}
+	if err := d.SetTrustUSBTether(true); err != nil {
+		t.Fatal(err)
+	}
+	if !d.TrustUSBTether() || !d.Status().TrustUSBTether {
+		t.Fatal("USB trust should be on")
+	}
+	restarted := New(testConfigWithState(d.cfg.StateFile), slog.New(slog.NewTextHandler(io.Discard, nil)), &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, routes)
+	if err := restarted.LoadRuntimeState(); err != nil {
+		t.Fatal(err)
+	}
+	if !restarted.TrustUSBTether() {
+		t.Fatal("USB trust should survive restart")
+	}
+}
+
 func TestSetWebLanguageLiveAndPersist(t *testing.T) {
 	d, routes := harmonyDaemon(t)
 	if err := d.SetWebLanguage("ru"); err != nil {

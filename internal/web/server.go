@@ -52,6 +52,9 @@ func Handler(ctrl api.Controller, cfg config.WebConfig) http.Handler {
 	mux.HandleFunc("/api/v1/auth-status", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
 		handleAuthStatus(w, r, auth)
 	}))
+	mux.HandleFunc("/api/v1/health", method(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "netshift"})
+	}))
 	mux.HandleFunc("/api/v1/logout", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 		handleLogout(w, r, auth)
 	}))
@@ -263,6 +266,12 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller, auth LiveAuth, bus *li
 	mux.HandleFunc("/v1/web-lang", func(w http.ResponseWriter, r *http.Request) {
 		handleWebLanguageAPI(w, r, ctrl)
 	})
+	mux.HandleFunc("/api/v1/trust-usb", func(w http.ResponseWriter, r *http.Request) {
+		handleTrustUSBAPI(w, r, ctrl)
+	})
+	mux.HandleFunc("/v1/trust-usb", func(w http.ResponseWriter, r *http.Request) {
+		handleTrustUSBAPI(w, r, ctrl)
+	})
 	if live, ok := ctrl.(LiveAuth); ok {
 		mux.HandleFunc("/api/v1/auth", method(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
 			handleAuthUpdate(w, r, live)
@@ -284,7 +293,7 @@ func registerAPI(mux *http.ServeMux, ctrl api.Controller, auth LiveAuth, bus *li
 		}))
 	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "netshift"})
 	})
 	registerWave2API(mux, ctrl)
 	api.RegisterReliabilityGuarded(mux, ctrl, func() error {
@@ -535,6 +544,35 @@ func handleProfile(w http.ResponseWriter, r *http.Request, ctrl api.Controller) 
 			return
 		}
 		writeJSON(w, http.StatusOK, ctrl.Status())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleTrustUSBAPI(w http.ResponseWriter, r *http.Request, ctrl api.Controller) {
+	c, ok := ctrl.(api.TrustUSBController)
+	if !ok {
+		writeError(w, http.StatusNotFound, "USB trust is unavailable")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, api.TrustUSBState(ctrl))
+	case http.MethodPost:
+		var req api.TrustUSBRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if req.Enabled == nil {
+			writeError(w, http.StatusBadRequest, "enabled is required")
+			return
+		}
+		if err := c.SetTrustUSBTether(*req.Enabled); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, api.TrustUSBState(ctrl))
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

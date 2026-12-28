@@ -526,6 +526,32 @@ func TestWebLanguageConfigAndState(t *testing.T) {
 	}
 }
 
+func TestTrustUSBTetherConfigAndState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	body := "interfaces:\n  primary:\n    name: eth0\n  backup:\n    name: usb0\nweb:\n  enabled: true\n  listen: 127.0.0.1:8080\n  trust_usb_tether: true\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Web.TrustUSBTether {
+		t.Fatal("expected trust_usb_tether true")
+	}
+	cfg = Defaults()
+	if cfg.Web.TrustUSBTether {
+		t.Fatal("trust_usb_tether must default off")
+	}
+	cfg.Web.TrustUSBTether = true
+	st := RuntimeStateFromConfig(cfg)
+	overlaid := ApplyState(Defaults(), st)
+	if !overlaid.Web.TrustUSBTether {
+		t.Fatal("overlay should restore trust_usb_tether")
+	}
+}
+
 func TestWriteStarterRefusesOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

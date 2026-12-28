@@ -58,6 +58,7 @@ type DemoController struct {
 	nmLast         time.Time
 	balance        api.LoadBalanceStatus
 	webLanguage    string
+	trustUSBTether bool
 	vpnMode        string
 	ctMode         string
 	ctFlushed      bool
@@ -253,6 +254,7 @@ func (d *DemoController) Status() api.Status {
 		RPFilter:            d.rpfilterStatusLocked(),
 		Recovery:            d.recoveryStatusLocked(),
 		WebLanguage:         d.webLanguage,
+		TrustUSBTether:      d.trustUSBTether,
 		ConfigApply:         d.demoApplyStatusLocked(),
 	}
 	st.Thresholds.Profile = st.Profile.Current

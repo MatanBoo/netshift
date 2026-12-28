@@ -57,6 +57,7 @@ object JsonParsers {
             backupInterface = obj.optString("backup_interface"),
             backupProbeInterval = obj.optString("backup_probe_interval"),
             webLanguage = obj.optString("web_language"),
+            trustUsbTether = obj.optBoolean("trust_usb_tether"),
             usage = UsageStatus(resetAt = obj.optJSONObject("usage")?.optString("reset_at").orEmpty()),
             thresholds = parseThresholds(obj.optJSONObject("thresholds")),
             profile = parseProfile(obj.optJSONObject("profile"), obj.optJSONObject("thresholds")),
@@ -98,6 +99,8 @@ object JsonParsers {
         return AuthStatus(
             required = obj.optBoolean("required"),
             authenticated = obj.optBoolean("authenticated"),
+            usbTrusted = obj.optBoolean("usb_trusted"),
+            trustUsbTether = obj.optBoolean("trust_usb_tether"),
         )
     }
 

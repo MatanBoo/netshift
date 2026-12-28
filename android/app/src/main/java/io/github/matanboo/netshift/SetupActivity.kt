@@ -4,21 +4,26 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import io.github.matanboo.netshift.data.ConnectionSupervisor
 import io.github.matanboo.netshift.data.Prefs
+import io.github.matanboo.netshift.data.UsbDiscover
+import io.github.matanboo.netshift.i18n.Lang
 import io.github.matanboo.netshift.i18n.Strings
 import io.github.matanboo.netshift.logic.ConnectProblem
 import io.github.matanboo.netshift.logic.ConnectionErrors
 import io.github.matanboo.netshift.logic.UrlNormalizer
+import io.github.matanboo.netshift.logic.UsbAutoConnect
 import kotlin.concurrent.thread
 
 class SetupActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var strings: Strings
+    private var usbBusy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,6 +31,9 @@ class SetupActivity : AppCompatActivity() {
         strings = Strings(prefs.language)
         setContentView(R.layout.activity_setup)
         bind()
+        if (!prefs.hasServer() || prefs.autoDiscover) {
+            startUsbSearch(autoFinish = !prefs.hasServer())
+        }
     }
 
     private fun bind() {
@@ -82,14 +90,12 @@ class SetupActivity : AppCompatActivity() {
         startHour.setText(prefs.nightStartHour.toString())
         endHour.setText(prefs.nightEndHour.toString())
 
-        findViewById<Button>(R.id.btnLangEn).setOnClickListener {
-            prefs.language = "en"
-            recreate()
-        }
-        findViewById<Button>(R.id.btnLangHe).setOnClickListener {
-            prefs.language = "he"
-            recreate()
-        }
+        bindLanguageButtons()
+
+        val usbBtn = findViewById<Button>(R.id.btnUsbAuto)
+        val usbStatus = findViewById<TextView>(R.id.usbStatus)
+        usbBtn.text = strings.t("usbAutoConnect")
+        usbBtn.setOnClickListener { startUsbSearch(autoFinish = true) }
 
         val status = findViewById<TextView>(R.id.setupStatus)
         val test = findViewById<Button>(R.id.btnTest)
@@ -139,6 +145,98 @@ class SetupActivity : AppCompatActivity() {
             prefs.password = password.text.toString()
             prefs.lastGoodUrl = primary
             finish()
+        }
+
+        usbStatus.text = ""
+    }
+
+    private fun bindLanguageButtons() {
+        val host = findViewById<LinearLayout>(R.id.langButtons)
+        host.removeAllViews()
+        Lang.ALL.chunked(3).forEach { group ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+            }
+            group.forEach { option ->
+                val btn = Button(this).apply {
+                    text = option.name
+                    isAllCaps = false
+                    setTextColor(ContextCompat.getColor(this@SetupActivity, R.color.ink))
+                    setBackgroundResource(
+                        if (option.code == prefs.language) R.drawable.bg_button_accent else R.drawable.bg_button,
+                    )
+                    setOnClickListener {
+                        prefs.language = option.code
+                        recreate()
+                    }
+                }
+                row.addView(
+                    btn,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = 8
+                    },
+                )
+            }
+            host.addView(row)
+        }
+    }
+
+    private fun startUsbSearch(autoFinish: Boolean) {
+        if (usbBusy) return
+        usbBusy = true
+        val usbBtn = findViewById<Button>(R.id.btnUsbAuto)
+        val usbStatus = findViewById<TextView>(R.id.usbStatus)
+        val url = findViewById<EditText>(R.id.inputUrl)
+        val password = findViewById<EditText>(R.id.inputPassword)
+        usbBtn.isEnabled = false
+        usbStatus.setTextColor(ContextCompat.getColor(this, R.color.muted))
+        usbStatus.text = strings.t("usbSearching")
+        val pass = password.text.toString().ifBlank { prefs.password }
+        thread {
+            val found = try {
+                UsbDiscover.discover(pass)
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                usbBusy = false
+                usbBtn.isEnabled = true
+                if (found == null) {
+                    usbStatus.setTextColor(ContextCompat.getColor(this, R.color.muted))
+                    usbStatus.text = strings.t("usbNotFound")
+                    return@runOnUiThread
+                }
+                url.setText(found.url)
+                usbStatus.setTextColor(ContextCompat.getColor(this, R.color.ok))
+                usbStatus.text = strings.t("usbFound")
+                when (
+                    UsbAutoConnect.nextStep(
+                        required = found.auth.required,
+                        authenticated = found.auth.authenticated,
+                        usbTrusted = found.auth.usbTrusted,
+                        password = pass,
+                    )
+                ) {
+                    UsbAutoConnect.Next.DASHBOARD -> {
+                        if (autoFinish) {
+                            prefs.baseUrl = found.url
+                            prefs.lastGoodUrl = found.url
+                            if (pass.isNotBlank()) prefs.password = pass
+                            finish()
+                        }
+                    }
+                    UsbAutoConnect.Next.PASSWORD, UsbAutoConnect.Next.SETUP -> {
+                        usbStatus.setTextColor(ContextCompat.getColor(this, R.color.muted))
+                        usbStatus.text = strings.t("usbPasswordHint")
+                        password.requestFocus()
+                    }
+                }
+            }
         }
     }
 

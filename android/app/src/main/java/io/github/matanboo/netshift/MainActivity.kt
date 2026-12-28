@@ -26,6 +26,7 @@ import io.github.matanboo.netshift.data.NotificationsView
 import io.github.matanboo.netshift.data.Prefs
 import io.github.matanboo.netshift.data.StatusSnapshot
 import java.io.File
+import io.github.matanboo.netshift.i18n.Lang
 import io.github.matanboo.netshift.i18n.Strings
 import io.github.matanboo.netshift.logic.AppTab
 import io.github.matanboo.netshift.logic.CommandBodies
@@ -75,7 +76,10 @@ class MainActivity : AppCompatActivity() {
         }
         supervisor = ConnectionSupervisor(prefs)
         session = LiveSession(supervisor) { snap, isOnline, error, live ->
-            if (snap != null) snapshot = snap
+            if (snap != null) {
+                snapshot = snap
+                syncLanguageFromServer(snap.status.webLanguage)
+            }
             online = isOnline
             lastError = if (isOnline) "" else friendly(error)
             liveMode = live
@@ -116,10 +120,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindChrome() {
         findViewById<Button>(R.id.dashLang).setOnClickListener {
-            prefs.language = if (prefs.language == "he") "en" else "he"
-            strings = Strings(prefs.language)
-            applyLanguage()
-            renderTab()
+            applyLocalLanguage(Lang.next(prefs.language), syncServer = true)
         }
         findViewById<Button>(R.id.dashKiosk).setOnClickListener {
             startActivity(Intent(this, KioskActivity::class.java))
@@ -143,7 +144,7 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.dashRoot)
         root.layoutDirection = if (strings.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         findViewById<TextView>(R.id.dashBrand).text = strings.t("app")
-        findViewById<Button>(R.id.dashLang).text = if (prefs.language == "he") "EN" else "עברית"
+        findViewById<Button>(R.id.dashLang).text = Lang.option(prefs.language).name
         findViewById<Button>(R.id.dashKiosk).text = strings.t("kiosk")
         findViewById<Button>(R.id.navStatus).text = strings.t("tabDashboard")
         findViewById<Button>(R.id.navLinks).text = strings.t("tabLinks")
@@ -854,6 +855,15 @@ class MainActivity : AppCompatActivity() {
         }
         host.addView(auth)
 
+        host.addView(
+            toggleCard(strings.t("trustUsbTether"), status.trustUsbTether) { enabled ->
+                mutateRaw(ApiPaths.TRUST_USB, CommandBodies.enabled(enabled))
+            }.also { card ->
+                card.addView(Ui.muted(this, strings.t("trustUsbTetherHelp")))
+                if (!support.trustUsb) card.addView(Ui.muted(this, strings.t("unsupported")))
+            },
+        )
+
         val cfg = Ui.card(this)
         cfg.addView(Ui.title(this, strings.t("configEditor")))
         cfg.addView(Ui.muted(this, strings.t("configEditorHelp")))
@@ -899,24 +909,37 @@ class MainActivity : AppCompatActivity() {
 
         val lang = Ui.card(this)
         lang.addView(Ui.title(this, strings.t("language")))
-        lang.addView(
-            Ui.rowButtons(
-                this,
-                listOf(
-                    "EN" to {
-                        prefs.language = "en"
-                        if (support.webLang) mutateRaw(ApiPaths.WEB_LANG, CommandBodies.language("en"))
-                        recreate()
+        Lang.ALL.chunked(3).forEach { group ->
+            lang.addView(
+                Ui.rowButtons(
+                    this,
+                    group.map { option ->
+                        option.name to { applyLocalLanguage(option.code, syncServer = true) }
                     },
-                    "עברית" to {
-                        prefs.language = "he"
-                        if (support.webLang) mutateRaw(ApiPaths.WEB_LANG, CommandBodies.language("he"))
-                        recreate()
-                    },
+                    selected = Lang.option(prefs.language).name,
                 ),
-            ),
-        )
+            )
+        }
         host.addView(lang)
+    }
+
+    private fun applyLocalLanguage(code: String, syncServer: Boolean) {
+        prefs.language = code
+        strings = Strings(prefs.language)
+        applyLanguage()
+        renderTab()
+        if (syncServer && support.webLang) {
+            mutateRaw(ApiPaths.WEB_LANG, CommandBodies.language(prefs.language))
+        }
+    }
+
+    private fun syncLanguageFromServer(code: String) {
+        val next = Lang.fromDaemon(code) ?: return
+        if (next == prefs.language) return
+        prefs.language = next
+        strings = Strings(prefs.language)
+        applyLanguage()
+        if (tab == AppTab.SETTINGS) renderTab()
     }
 
     private fun toggleCard(title: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
@@ -1031,6 +1054,7 @@ class MainActivity : AppCompatActivity() {
                 rpfilter = true,
                 balance = true,
                 webLang = true,
+                trustUsb = true,
                 authUpdate = true,
                 config = support.config,
                 supportBundle = support.supportBundle,
@@ -1087,6 +1111,7 @@ class MainActivity : AppCompatActivity() {
             path.contains("notifications") -> support.copy(notifications = false)
             path.contains("interfaces") -> support.copy(interfaces = false)
             path.contains("web-lang") -> support.copy(webLang = false)
+            path.contains("trust-usb") -> support.copy(trustUsb = false)
             path.contains("support-bundle") -> support.copy(supportBundle = false)
             path.contains("config") -> support.copy(config = false)
             else -> support

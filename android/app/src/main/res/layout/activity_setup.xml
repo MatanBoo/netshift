@@ -20,6 +20,23 @@
             android:textSize="28sp"
             android:textStyle="bold" />
 
+        <Button
+            android:id="@+id/btnUsbAuto"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_button_accent"
+            android:textAllCaps="false"
+            android:textColor="@color/ink" />
+
+        <TextView
+            android:id="@+id/usbStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/muted"
+            android:textSize="14sp" />
+
         <TextView
             android:id="@+id/labelUrl"
             android:layout_width="match_parent"
@@ -216,41 +233,19 @@
             android:layout_marginTop="8dp"
             android:textColor="@color/ink" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/labelLang"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:textColor="@color/ink"
+            android:textSize="16sp" />
 
-            <TextView
-                android:id="@+id/labelLang"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="@color/ink"
-                android:textSize="16sp" />
-
-            <Button
-                android:id="@+id/btnLangEn"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:background="@drawable/bg_button"
-                android:minWidth="64dp"
-                android:text="EN"
-                android:textAllCaps="false"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btnLangHe"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_button"
-                android:minWidth="72dp"
-                android:text="עברית"
-                android:textAllCaps="false"
-                android:textColor="@color/ink" />
-        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/langButtons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
     </LinearLayout>
 </ScrollView>

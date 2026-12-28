@@ -51,8 +51,8 @@ class Prefs(context: Context) {
         set(value) { sp.edit().putBoolean(KEY_DISCOVER, value).apply() }
 
     var language: String
-        get() = sp.getString(KEY_LANG, "en") ?: "en"
-        set(value) { sp.edit().putString(KEY_LANG, if (value == "he") "he" else "en").apply() }
+        get() = io.github.matanboo.netshift.i18n.Lang.normalize(sp.getString(KEY_LANG, "en"))
+        set(value) { sp.edit().putString(KEY_LANG, io.github.matanboo.netshift.i18n.Lang.normalize(value)).apply() }
 
     var startInKiosk: Boolean
         get() = sp.getBoolean(KEY_START_KIOSK, false)

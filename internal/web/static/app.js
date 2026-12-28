@@ -384,6 +384,7 @@ function render(snapshot) {
   if (state.doctorReport) renderDoctor(state.doctorReport);
   renderBalance(st);
   renderAuth(st);
+  renderTrustUSB(st);
   renderUsage(st);
   els.grid.innerHTML = (st.interfaces || []).map((iface) => renderWAN(iface, st.active, st)).join("");
   renderChain(st);
@@ -1257,6 +1258,12 @@ function renderAuth(st) {
   if (els.logout) els.logout.hidden = !enabled;
 }
 
+function renderTrustUSB(st) {
+  const toggle = document.getElementById("trust-usb");
+  if (!toggle || document.activeElement === toggle) return;
+  toggle.checked = !!(st && st.trust_usb_tether);
+}
+
 function bindAdvanced() {
   if (els.advancedExpand && els.advancedBody) {
     els.advancedExpand.addEventListener("click", () => {
@@ -1659,6 +1666,7 @@ async function boot() {
   bindRecovery();
   bindDoctor();
   bindReliability();
+  bindTrustUSB();
   bindNetmgr();
   bindLayout();
   try {
@@ -2491,6 +2499,37 @@ async function loadConfigEditor() {
       status.textContent = err.message || t("configPasswordRequired");
     }
   }
+}
+
+function bindTrustUSB() {
+  const trustUsb = document.getElementById("trust-usb");
+  if (!trustUsb || trustUsb.dataset.bound === "1") return;
+  trustUsb.dataset.bound = "1";
+  trustUsb.addEventListener("change", async () => {
+    const status = document.getElementById("trust-usb-status");
+    try {
+      await api("/api/v1/trust-usb", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: trustUsb.checked }),
+      });
+      if (status) {
+        status.hidden = false;
+        status.textContent = t("trustUsbTetherSaved");
+        status.className = "channel-status ok";
+      }
+      toast(t("trustUsbTetherSaved"));
+      await refresh();
+    } catch (err) {
+      trustUsb.checked = !trustUsb.checked;
+      if (status) {
+        status.hidden = false;
+        status.textContent = err.message;
+        status.className = "channel-status bad";
+      }
+      if (err.message !== "auth") toast(err.message);
+    }
+  });
 }
 
 function bindReliability() {

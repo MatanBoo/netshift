@@ -394,6 +394,14 @@ Empty or
 .B auto
 follows the browser language, then English.
 .TP
+.B web.trust_usb_tether
+Allow passwordless Web UI access for a phone connected over USB tethering.
+Default:
+.BR false .
+LAN, Wi-Fi, and Tailscale still require
+.BR web.password .
+Only the real TCP peer on a USB tethering subnet is trusted.
+.TP
 .B prometheus.enabled
 Serve Prometheus text at
 .IR /metrics .
