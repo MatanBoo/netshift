@@ -198,6 +198,14 @@ class Strings(private val lang: String) {
             "usbPasswordHint" to "This server requires a password. Enable Skip password on USB in the Web UI, Android Settings, or with netshift web trust-usb on.",
             "trustUsbTether" to "Allow passwordless access over USB tethering",
             "trustUsbTetherHelp" to "Off by default. Skips the password only for the phone physically plugged into the server over USB tethering. LAN, Wi-Fi, and Tailscale still require the password.",
+            "search" to "Search",
+            "searchHint" to "Search menus",
+            "searchNoResults" to "No matching menus",
+            "back" to "Back",
+            "securityPassword" to "Security & Password",
+            "usbAccess" to "USB access",
+            "kioskDisplay" to "Kiosk & Display",
+            "rawConfig" to "Raw config",
         )
         private val HE = mapOf(
             "app" to "netshift",
@@ -388,6 +396,14 @@ class Strings(private val lang: String) {
             "usbPasswordHint" to "השרת דורש סיסמה. אפשר להפעיל דילוג על סיסמה בחיבור USB בממשק הווב, בהגדרות האפליקציה, או עם netshift web trust-usb on.",
             "trustUsbTether" to "דילוג על סיסמה בחיבור USB",
             "trustUsbTetherHelp" to "כבוי כברירת מחדל. מדלג על הסיסמה רק לטלפון שמחובר פיזית לשרת דרך שיתוף USB. LAN, Wi-Fi ו-Tailscale עדיין דורשים סיסמה.",
+            "search" to "חיפוש",
+            "searchHint" to "חיפוש בתפריטים",
+            "searchNoResults" to "לא נמצאו תפריטים",
+            "back" to "חזרה",
+            "securityPassword" to "אבטחה וסיסמה",
+            "usbAccess" to "גישת USB",
+            "kioskDisplay" to "קיוסק ותצוגה",
+            "rawConfig" to "תצורה גולמית",
         )
 
         internal val PACKS: Map<String, Map<String, String>>

@@ -189,6 +189,14 @@ internal val DE = mapOf(
     "usbPasswordHint" to "Dieser Server verlangt ein Passwort. Aktivieren Sie das Überspringen des Passworts bei USB in der Weboberfläche, in den Android-Einstellungen oder mit netshift web trust-usb on.",
     "trustUsbTether" to "Passwortlosen Zugriff über USB-Tethering erlauben",
     "trustUsbTetherHelp" to "Standardmäßig aus. Überspringt das Passwort nur für das Telefon, das physisch per USB-Tethering am Server steckt. LAN, WLAN und Tailscale verlangen weiterhin das Passwort.",
+    "search" to "Suche",
+    "searchHint" to "Menüs durchsuchen",
+    "searchNoResults" to "Keine passenden Menüs",
+    "back" to "Zurück",
+    "securityPassword" to "Sicherheit und Passwort",
+    "usbAccess" to "USB-Zugriff",
+    "kioskDisplay" to "Kiosk und Anzeige",
+    "rawConfig" to "Rohkonfiguration",
 )
 
 internal val AR = mapOf(
@@ -380,6 +388,14 @@ internal val AR = mapOf(
     "usbPasswordHint" to "هذا الخادم يتطلب كلمة مرور. يمكن تفعيل تخطي كلمة المرور عبر USB من واجهة الويب أو إعدادات أندرويد أو بالأمر netshift web trust-usb on.",
     "trustUsbTether" to "السماح بالدخول دون كلمة مرور عبر ربط USB",
     "trustUsbTetherHelp" to "متوقف افتراضيًا. يتجاوز كلمة المرور فقط للهاتف الموصول فعليًا بالخادم عبر ربط USB. ما زالت الشبكة المحلية وWi-Fi وTailscale تتطلب كلمة المرور.",
+    "search" to "بحث",
+    "searchHint" to "البحث في القوائم",
+    "searchNoResults" to "لا توجد قوائم مطابقة",
+    "back" to "رجوع",
+    "securityPassword" to "الأمان وكلمة المرور",
+    "usbAccess" to "وصول USB",
+    "kioskDisplay" to "الكشك والعرض",
+    "rawConfig" to "الإعداد الخام",
 )
 
 internal val RU = mapOf(
@@ -571,6 +587,14 @@ internal val RU = mapOf(
     "usbPasswordHint" to "Этот сервер требует пароль. Можно включить пропуск пароля по USB в веб-интерфейсе, в настройках Android или командой netshift web trust-usb on.",
     "trustUsbTether" to "Разрешить вход без пароля по USB-модему",
     "trustUsbTetherHelp" to "По умолчанию выключено. Пропускает пароль только для телефона, физически подключённого к серверу через USB-модем. LAN, Wi-Fi и Tailscale по-прежнему требуют пароль.",
+    "search" to "Поиск",
+    "searchHint" to "Поиск по меню",
+    "searchNoResults" to "Подходящих меню нет",
+    "back" to "Назад",
+    "securityPassword" to "Безопасность и пароль",
+    "usbAccess" to "Доступ по USB",
+    "kioskDisplay" to "Киоск и экран",
+    "rawConfig" to "Исходная конфигурация",
 )
 
 internal val ES = mapOf(
@@ -762,6 +786,14 @@ internal val ES = mapOf(
     "usbPasswordHint" to "Este servidor pide contraseña. Puede activar omitir la contraseña por USB en la interfaz web, en los ajustes de Android o con netshift web trust-usb on.",
     "trustUsbTether" to "Permitir acceso sin contraseña por anclaje USB",
     "trustUsbTetherHelp" to "Desactivado por defecto. Omite la contraseña solo para el teléfono conectado físicamente al servidor por anclaje USB. LAN, Wi-Fi y Tailscale siguen pidiendo la contraseña.",
+    "search" to "Buscar",
+    "searchHint" to "Buscar menús",
+    "searchNoResults" to "No hay menús coincidentes",
+    "back" to "Atrás",
+    "securityPassword" to "Seguridad y contraseña",
+    "usbAccess" to "Acceso USB",
+    "kioskDisplay" to "Quiosco y pantalla",
+    "rawConfig" to "Configuración en bruto",
 )
 
 internal val PT = mapOf(
@@ -953,6 +985,14 @@ internal val PT = mapOf(
     "usbPasswordHint" to "Este servidor pede uma palavra-passe. Pode ativar saltar a palavra-passe por USB na interface web, nas definições Android ou com netshift web trust-usb on.",
     "trustUsbTether" to "Permitir acesso sem palavra-passe por partilha USB",
     "trustUsbTetherHelp" to "Desligado por predefinição. Salta a palavra-passe apenas para o telemóvel ligado fisicamente ao servidor por partilha USB. LAN, Wi-Fi e Tailscale continuam a pedir a palavra-passe.",
+    "search" to "Pesquisar",
+    "searchHint" to "Pesquisar menus",
+    "searchNoResults" to "Nenhum menu correspondente",
+    "back" to "Voltar",
+    "securityPassword" to "Segurança e palavra-passe",
+    "usbAccess" to "Acesso USB",
+    "kioskDisplay" to "Quiosque e ecrã",
+    "rawConfig" to "Configuração em bruto",
 )
 
 internal val FR = mapOf(
@@ -1144,6 +1184,14 @@ internal val FR = mapOf(
     "usbPasswordHint" to "Ce serveur exige un mot de passe. Vous pouvez activer le saut du mot de passe en USB dans l’interface web, dans les paramètres Android ou avec netshift web trust-usb on.",
     "trustUsbTether" to "Autoriser l’accès sans mot de passe via le partage USB",
     "trustUsbTetherHelp" to "Désactivé par défaut. Ignore le mot de passe uniquement pour le téléphone branché physiquement au serveur par partage USB. Le LAN, le Wi-Fi et Tailscale exigent toujours le mot de passe.",
+    "search" to "Rechercher",
+    "searchHint" to "Rechercher dans les menus",
+    "searchNoResults" to "Aucun menu correspondant",
+    "back" to "Retour",
+    "securityPassword" to "Sécurité et mot de passe",
+    "usbAccess" to "Accès USB",
+    "kioskDisplay" to "Kiosque et affichage",
+    "rawConfig" to "Configuration brute",
 )
 
 internal val ZH = mapOf(
@@ -1335,6 +1383,14 @@ internal val ZH = mapOf(
     "usbPasswordHint" to "此服务器需要密码。可在网页界面、Android 设置中开启 USB 免密，或运行 netshift web trust-usb on。",
     "trustUsbTether" to "允许通过 USB 共享免密访问",
     "trustUsbTetherHelp" to "默认关闭。仅对通过 USB 共享物理连接到服务器的手机跳过密码。局域网、Wi-Fi 和 Tailscale 仍需密码。",
+    "search" to "搜索",
+    "searchHint" to "搜索菜单",
+    "searchNoResults" to "没有匹配的菜单",
+    "back" to "返回",
+    "securityPassword" to "安全与密码",
+    "usbAccess" to "USB 访问",
+    "kioskDisplay" to "信息屏与显示",
+    "rawConfig" to "原始配置",
 )
 
 

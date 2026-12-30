@@ -5,8 +5,9 @@ Native Android companion for the `netshift` daemon. The app is a full control su
 - Package: `io.github.matanboo.netshift`
 - minSdk 21 (Android 5.0+), targetSdk 34, universal APK (32-bit and 64-bit)
 - Kotlin + AndroidX AppCompat, `HttpURLConnection`, and `org.json`
-- Hebrew (RTL) and English (LTR)
+- Nine UI languages, including Hebrew and Arabic RTL
 - Live SSE (`GET /api/v1/events`) with automatic reconnect and polling fallback
+- Status stays the live dashboard. Links, Network, and Settings open as named menus; the search icon autocompletes those menu names.
 
 ## Build
 

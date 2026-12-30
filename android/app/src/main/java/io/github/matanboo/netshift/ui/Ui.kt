@@ -154,4 +154,44 @@ object Ui {
             gravity = Gravity.START
         }
     }
+
+    fun menuRow(ctx: Context, title: String, subtitle: String, rtl: Boolean, onClick: () -> Unit): LinearLayout {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(ctx, 16).toFloat()
+                setColor(Color.parseColor("#101826"))
+                setStroke(dp(ctx, 1), Color.parseColor("#22FFFFFF"))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(ctx, 8) }
+            minimumHeight = dp(ctx, 56)
+        }
+        val texts = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        texts.addView(title(ctx, title, 16f))
+        if (subtitle.isNotBlank()) texts.addView(muted(ctx, subtitle))
+        val chevron = TextView(ctx).apply {
+            text = if (rtl) "‹" else "›"
+            setTextColor(Color.parseColor("#93A4B5"))
+            textSize = 22f
+            setPadding(dp(ctx, 8), 0, dp(ctx, 4), 0)
+        }
+        row.addView(texts)
+        row.addView(chevron)
+        return row
+    }
+
+    fun searchHit(ctx: Context, title: String, path: String, rtl: Boolean, onClick: () -> Unit): LinearLayout {
+        return menuRow(ctx, title, path, rtl, onClick)
+    }
 }
