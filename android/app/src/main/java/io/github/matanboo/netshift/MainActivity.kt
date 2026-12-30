@@ -3,11 +3,18 @@ package io.github.matanboo.netshift
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import io.github.matanboo.netshift.data.ApiException
@@ -28,6 +35,7 @@ import io.github.matanboo.netshift.data.StatusSnapshot
 import java.io.File
 import io.github.matanboo.netshift.i18n.Lang
 import io.github.matanboo.netshift.i18n.Strings
+import io.github.matanboo.netshift.logic.AppMenu
 import io.github.matanboo.netshift.logic.AppTab
 import io.github.matanboo.netshift.logic.CommandBodies
 import io.github.matanboo.netshift.logic.ConnectProblem
@@ -35,6 +43,7 @@ import io.github.matanboo.netshift.logic.ConnectionErrors
 import io.github.matanboo.netshift.logic.Formatters
 import io.github.matanboo.netshift.logic.HeroHealth
 import io.github.matanboo.netshift.logic.HistoryFilter
+import io.github.matanboo.netshift.logic.MenuSearch
 import io.github.matanboo.netshift.logic.ModeLabels
 import io.github.matanboo.netshift.logic.ScreenLogic
 import io.github.matanboo.netshift.logic.SetupLaunch
@@ -51,6 +60,8 @@ class MainActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
 
     private var tab = AppTab.DASHBOARD
+    private var sectionId: String? = null
+    private var searchOpen = false
     private var snapshot: LiveSnapshot? = null
     private var online = false
     private var lastError = ""
@@ -89,12 +100,33 @@ class MainActivity : AppCompatActivity() {
             lastError = if (isOnline) "" else friendly(error)
             liveMode = live
             renderChrome()
+            if (searchOpen) return@LiveSession
             if (currentFocus == null || tab == AppTab.DASHBOARD || tab == AppTab.EVENTS) {
                 renderTab()
             }
         }
         setContentView(R.layout.activity_dashboard)
         bindChrome()
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (searchOpen) {
+                        closeSearch()
+                        return
+                    }
+                    if (sectionId != null) {
+                        sectionId = null
+                        renderTab()
+                        findViewById<View>(R.id.dashScroll).scrollTo(0, 0)
+                        return
+                    }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            },
+        )
     }
 
     override fun onResume() {
@@ -135,6 +167,24 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.dashKiosk).setOnClickListener {
             startActivity(Intent(this, KioskActivity::class.java))
         }
+        findViewById<ImageButton>(R.id.dashSearch).setOnClickListener { openSearch() }
+        val searchField = findViewById<EditText>(R.id.dashSearchField)
+        searchField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (searchOpen) renderSearchResults(s?.toString().orEmpty())
+            }
+        })
+        searchField.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                val first = MenuSearch.query(MenuSearch.index(prefs.language), searchField.text.toString()).firstOrNull()
+                if (first != null) navigateTo(first.entry.tab, first.entry.sectionId)
+                true
+            } else {
+                false
+            }
+        }
         findViewById<Button>(R.id.navStatus).setOnClickListener { select(AppTab.DASHBOARD) }
         findViewById<Button>(R.id.navLinks).setOnClickListener { select(AppTab.LINKS) }
         findViewById<Button>(R.id.navNetwork).setOnClickListener { select(AppTab.NETWORK) }
@@ -144,7 +194,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun select(next: AppTab) {
+        closeSearch(render = false)
         tab = next
+        sectionId = null
+        renderChrome()
+        renderTab()
+        findViewById<View>(R.id.dashScroll).scrollTo(0, 0)
+    }
+
+    private fun navigateTo(next: AppTab, nextSection: String?) {
+        closeSearch(render = false)
+        tab = next
+        sectionId = nextSection
         renderChrome()
         renderTab()
         findViewById<View>(R.id.dashScroll).scrollTo(0, 0)
@@ -156,12 +217,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.dashBrand).text = strings.t("app")
         findViewById<Button>(R.id.dashLang).text = Lang.option(prefs.language).name
         findViewById<Button>(R.id.dashKiosk).text = strings.t("kiosk")
+        findViewById<ImageButton>(R.id.dashSearch).contentDescription = strings.t("search")
+        findViewById<EditText>(R.id.dashSearchField).hint = strings.t("searchHint")
+        findViewById<EditText>(R.id.dashSearchField).textDirection =
+            if (strings.rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         findViewById<Button>(R.id.navStatus).text = strings.t("tabDashboard")
         findViewById<Button>(R.id.navLinks).text = strings.t("tabLinks")
         findViewById<Button>(R.id.navNetwork).text = strings.t("tabNetwork")
         findViewById<Button>(R.id.navEvents).text = strings.t("tabEvents")
         findViewById<Button>(R.id.navSettings).text = strings.t("tabSettings")
         renderChrome()
+        if (searchOpen) renderSearchResults(findViewById<EditText>(R.id.dashSearchField).text.toString())
     }
 
     private fun renderChrome() {
@@ -212,6 +278,88 @@ class MainActivity : AppCompatActivity() {
             AppTab.NETWORK -> renderNetwork(host, status)
             AppTab.EVENTS -> renderEvents(host)
             AppTab.SETTINGS -> renderSettings(host, status)
+        }
+        if (searchOpen) renderSearchResults(findViewById<EditText>(R.id.dashSearchField).text.toString())
+    }
+
+    private fun renderSectionMenu(host: LinearLayout, menuTab: AppTab) {
+        host.addView(menuSearchField())
+        AppMenu.sectionsFor(menuTab).forEach { node ->
+            host.addView(
+                Ui.menuRow(
+                    this,
+                    strings.t(node.titleKey),
+                    strings.t(AppMenu.tabRoot(menuTab).titleKey),
+                    strings.rtl,
+                ) { navigateTo(menuTab, node.id) },
+            )
+        }
+    }
+
+    private fun menuSearchField(): EditText {
+        val field = Ui.field(this, "", strings.t("searchHint"))
+        field.isFocusable = false
+        field.isClickable = true
+        field.setOnClickListener { openSearch() }
+        return field
+    }
+
+    private fun addSectionHeader(host: LinearLayout, title: String) {
+        host.addView(
+            Ui.button(this, strings.t("back")) {
+                sectionId = null
+                renderTab()
+                findViewById<View>(R.id.dashScroll).scrollTo(0, 0)
+            },
+        )
+        host.addView(Ui.title(this, title, 20f))
+        host.addView(Ui.spacer(this, 8))
+    }
+
+    private fun openSearch() {
+        searchOpen = true
+        val panel = findViewById<View>(R.id.dashSearchPanel)
+        val field = findViewById<EditText>(R.id.dashSearchField)
+        panel.visibility = View.VISIBLE
+        field.hint = strings.t("searchHint")
+        field.requestFocus()
+        renderSearchResults(field.text.toString())
+        field.post {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun closeSearch(render: Boolean = true) {
+        if (!searchOpen && findViewById<View>(R.id.dashSearchPanel).visibility != View.VISIBLE) return
+        searchOpen = false
+        val field = findViewById<EditText>(R.id.dashSearchField)
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(field.windowToken, 0)
+        field.clearFocus()
+        findViewById<View>(R.id.dashSearchPanel).visibility = View.GONE
+        if (render) renderTab()
+    }
+
+    private fun renderSearchResults(raw: String) {
+        val host = findViewById<LinearLayout>(R.id.dashSearchResults)
+        host.removeAllViews()
+        val query = raw.trim()
+        if (query.isEmpty()) {
+            host.addView(Ui.muted(this, strings.t("searchHint")))
+            return
+        }
+        val hits = MenuSearch.query(MenuSearch.index(prefs.language), query)
+        if (hits.isEmpty()) {
+            host.addView(Ui.muted(this, strings.t("searchNoResults")))
+            return
+        }
+        hits.forEach { hit ->
+            host.addView(
+                Ui.searchHit(this, hit.entry.title, hit.entry.path, strings.rtl) {
+                    navigateTo(hit.entry.tab, hit.entry.sectionId)
+                },
+            )
         }
     }
 
@@ -323,10 +471,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderLinks(host: LinearLayout, status: StatusSnapshot?) {
+        if (sectionId == null) {
+            renderSectionMenu(host, AppTab.LINKS)
+            return
+        }
+        addSectionHeader(host, strings.t(AppMenu.node(sectionId)?.titleKey ?: "tabLinks"))
         if (status == null) {
             host.addView(Ui.muted(this, strings.t("offline")))
             return
         }
+        if (sectionId == AppMenu.LINKS_PRIORITY) {
         val chain = Ui.card(this)
         chain.addView(Ui.title(this, strings.t("priorityChain")))
         val names = (interfaces?.interfaces?.map { it.name } ?: status.interfaces.map { it.name }).toMutableList()
@@ -346,7 +500,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (!support.interfaces) chain.addView(Ui.muted(this, strings.t("unsupported")))
         host.addView(chain)
+        }
 
+        if (sectionId == AppMenu.LINKS_BALANCE) {
         val balance = Ui.card(this)
         balance.addView(Ui.title(this, strings.t("loadBalancing")))
         if (!ScreenLogic.showLoadBalance(status, support)) {
@@ -413,7 +569,9 @@ class MainActivity : AppCompatActivity() {
             lb.excluded.forEach { balance.addView(Ui.muted(this, it.name + " · " + it.reason)) }
         }
         host.addView(balance)
+        }
 
+        if (sectionId == AppMenu.LINKS_FAILOVER) {
         val profile = Ui.card(this)
         profile.addView(Ui.title(this, strings.t("failoverProfile")))
         val presets = status.profile.presets.ifEmpty { status.thresholds.presets }
@@ -456,44 +614,157 @@ class MainActivity : AppCompatActivity() {
             },
         )
         host.addView(profile)
+        }
+
+        if (sectionId == AppMenu.LINKS_SAVER) {
+        val saver = Ui.card(this)
+        saver.addView(Ui.title(this, strings.t("cellularSaver")))
+        saver.addView(Ui.switch(this, strings.t("cellularSaver"), status.cellularSaver.enabled) {
+            mutateStatus(ApiPaths.ECO_STANDBY, CommandBodies.ecoStandby(it, null, null))
+        })
+        val interval = Ui.field(this, status.cellularSaver.intervalSeconds.toString(), numeric = true)
+        saver.addView(interval)
+        saver.addView(
+            Ui.rowButtons(
+                this,
+                listOf("10s", "30s", "60s", "120s").map { label ->
+                    label to {
+                        mutateStatus(ApiPaths.ECO_STANDBY, CommandBodies.ecoStandby(null, null, label.removeSuffix("s").toInt()))
+                    }
+                },
+            ),
+        )
+        val selected = status.cellularSaver.interfaces.toMutableSet()
+        status.interfaces.forEach { iface ->
+            saver.addView(Ui.switch(this, iface.name, selected.contains(iface.name) || (selected.isEmpty() && iface.cellular)) {
+                if (it) selected += iface.name else selected -= iface.name
+            })
+        }
+        saver.addView(Ui.button(this, strings.t("apply"), accent = true) {
+            mutateStatus(
+                ApiPaths.ECO_STANDBY,
+                CommandBodies.ecoStandby(null, selected.toList(), interval.text.toString().toIntOrNull()),
+            )
+        })
+        host.addView(saver)
+        }
+
+        if (sectionId == AppMenu.LINKS_USAGE) {
+        val usage = Ui.card(this)
+        usage.addView(Ui.title(this, strings.t("dataUsage")))
+        usage.addView(Ui.muted(this, status.usage.resetAt.ifBlank { "—" }))
+        status.interfaces.forEach {
+            usage.addView(Ui.body(this, it.name + "  " + Formatters.ltr(Formatters.bytes(it.totalBytes))))
+        }
+        usage.addView(Ui.button(this, strings.t("resetUsage")) { mutateStatus(ApiPaths.USAGE_RESET, "{}") })
+        host.addView(usage)
+        }
+
+        if (sectionId == AppMenu.LINKS_CAP) {
+        val cap = Ui.card(this)
+        cap.addView(Ui.title(this, strings.t("dataCap")))
+        cap.addView(Ui.switch(this, strings.t("dataCap"), status.dataCap.enabled) {
+            mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(it, null, null, null, null, null))
+        })
+        val capValue = Ui.field(this, status.dataCap.limitValue.toString(), numeric = true)
+        cap.addView(capValue)
+        cap.addView(
+            Ui.rowButtons(
+                this,
+                listOf(
+                    "MB" to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, "MB", null, null, null)) },
+                    "GB" to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, "GB", null, null, null)) },
+                ),
+                selected = status.dataCap.limitUnit,
+            ),
+        )
+        cap.addView(
+            Ui.rowButtons(
+                this,
+                listOf(
+                    strings.t("alertOnly") to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, null, null, "alert_only", null)) },
+                    strings.t("pauseFailover") to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, null, null, "pause_failover", null)) },
+                ),
+            ),
+        )
+        val capIfaces = status.dataCap.interfaces.toMutableSet()
+        status.interfaces.forEach { iface ->
+            cap.addView(Ui.switch(this, iface.name, capIfaces.contains(iface.name) || (capIfaces.isEmpty() && iface.cellular)) {
+                if (it) capIfaces += iface.name else capIfaces -= iface.name
+            })
+        }
+        cap.addView(Ui.muted(this, Formatters.ltr(Formatters.bytes(status.dataCap.usedBytes)) + " · " + Formatters.ltr(String.format(Locale.US, "%.1f%%", status.dataCap.usedPercent))))
+        cap.addView(Ui.button(this, strings.t("apply"), accent = true) {
+            mutateStatus(
+                ApiPaths.DATA_CAP,
+                CommandBodies.dataCap(null, capValue.text.toString().toDoubleOrNull(), null, capIfaces.toList(), null, null),
+            )
+        })
+        if (status.dataCap.reached) {
+            cap.addView(Ui.button(this, strings.t("manualOverrideCap")) {
+                mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, null, null, null, true))
+            })
+        }
+        host.addView(cap)
+        }
     }
 
     private fun renderNetwork(host: LinearLayout, status: StatusSnapshot?) {
+        if (sectionId == null) {
+            renderSectionMenu(host, AppTab.NETWORK)
+            return
+        }
+        addSectionHeader(host, strings.t(AppMenu.node(sectionId)?.titleKey ?: "tabNetwork"))
         if (status == null) {
             host.addView(Ui.muted(this, strings.t("offline")))
             return
         }
+        if (sectionId == AppMenu.NETWORK_DHCP) {
         host.addView(toggleCard(strings.t("autoDhcp"), status.autoDhcp) { mutate { supervisor.setAutoDhcp(it) } })
+        }
+        if (sectionId == AppMenu.NETWORK_VPN) {
         host.addView(modeCard(strings.t("vpnCompat"), status.vpn.mode, listOf("auto", "protect", "off"), support.vpn) {
             mutateStatus(ApiPaths.VPN, CommandBodies.mode(it))
         }.also { card ->
             status.vpn.interfaces.forEach { card.addView(Ui.muted(this, it.kind + " " + it.name + if (it.up) " up" else " down")) }
             if (status.vpn.reason.isNotBlank()) card.addView(Ui.muted(this, status.vpn.reason))
         })
+        }
+        if (sectionId == AppMenu.NETWORK_DNS) {
         host.addView(modeCard(strings.t("dnsCompat"), status.dns.mode, listOf("auto", "off"), support.dns) {
             mutateRaw(ApiPaths.DNS, CommandBodies.mode(it))
         }.also { card ->
             card.addView(Ui.muted(this, status.dns.backend + " " + status.dns.servers.joinToString()))
             card.addView(Ui.button(this, strings.t("dnsFlush")) { mutateRaw(ApiPaths.DNS, CommandBodies.modeAndAction(null, "flush")) })
         })
+        }
+        if (sectionId == AppMenu.NETWORK_NETMGR) {
         host.addView(modeCard(strings.t("netmgrCompat"), status.networkManager.mode, listOf("auto", "enabled", "disabled"), true) {
             mutateStatus(ApiPaths.NETWORK_MANAGER, CommandBodies.mode(it))
         }.also { card ->
             card.addView(Ui.muted(this, status.networkManager.detectedManagers.joinToString().ifBlank { "—" }))
         })
+        }
+        if (sectionId == AppMenu.NETWORK_CONNTRACK) {
         host.addView(modeCard(strings.t("conntrackCompat"), status.conntrack.mode, listOf("auto", "off"), support.conntrack) {
             mutateRaw(ApiPaths.CONNTRACK, CommandBodies.mode(it))
         }.also { card ->
             card.addView(Ui.muted(this, status.conntrack.detectedBridges.joinToString().ifBlank { "—" }))
             card.addView(Ui.button(this, strings.t("conntrackFlush")) { mutateRaw(ApiPaths.CONNTRACK, CommandBodies.modeAndAction(null, "flush")) })
         })
+        }
+        if (sectionId == AppMenu.NETWORK_IPV6) {
         host.addView(modeCard(strings.t("ipv6Failover"), status.ipv6.mode, listOf("auto", "off"), support.ipv6) {
             mutateRaw(ApiPaths.IPV6, CommandBodies.mode(it))
         })
+        }
+        if (sectionId == AppMenu.NETWORK_RPFILTER) {
         host.addView(modeCard(strings.t("rpfilterCompat"), status.rpFilter.mode, listOf("auto", "off"), support.rpfilter) {
             mutateRaw(ApiPaths.RPFILTER, CommandBodies.mode(it))
         })
+        }
 
+        if (sectionId == AppMenu.NETWORK_RECOVERY) {
         val recovery = Ui.card(this)
         recovery.addView(Ui.title(this, strings.t("autoRecovery")))
         if (!support.recovery) {
@@ -544,7 +815,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         host.addView(recovery)
+        }
 
+        if (sectionId == AppMenu.NETWORK_SPEEDTEST) {
         val speed = Ui.card(this)
         speed.addView(Ui.title(this, strings.t("speedtest")))
         if (!support.speedtest) {
@@ -566,7 +839,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         host.addView(speed)
+        }
 
+        if (sectionId == AppMenu.NETWORK_SIMTEST) {
         val sim = Ui.card(this)
         sim.addView(Ui.title(this, strings.t("simTest")))
         if (status.failoverTest.running) {
@@ -576,7 +851,9 @@ class MainActivity : AppCompatActivity() {
             mutateStatus(ApiPaths.FAILOVER_TEST, CommandBodies.failoverTest(15))
         })
         host.addView(sim)
+        }
 
+        if (sectionId == AppMenu.NETWORK_DOCTOR) {
         val doc = Ui.card(this)
         doc.addView(Ui.title(this, strings.t("doctorTitle")))
         if (!support.doctor) {
@@ -588,10 +865,19 @@ class MainActivity : AppCompatActivity() {
             }
             doc.addView(Ui.button(this, strings.t("doctorRun")) { loadDoctor() })
         }
-        if (support.supportBundle) {
-            doc.addView(Ui.button(this, strings.t("supportBundle")) { saveSupportBundle() })
-        }
         host.addView(doc)
+        }
+
+        if (sectionId == AppMenu.NETWORK_SUPPORT) {
+        val bundle = Ui.card(this)
+        bundle.addView(Ui.title(this, strings.t("supportBundle")))
+        if (!support.supportBundle) {
+            bundle.addView(Ui.muted(this, strings.t("unsupported")))
+        } else {
+            bundle.addView(Ui.button(this, strings.t("supportBundle"), accent = true) { saveSupportBundle() })
+        }
+        host.addView(bundle)
+        }
     }
 
     private fun safeApplyCard(status: StatusSnapshot): LinearLayout {
@@ -646,8 +932,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSettings(host: LinearLayout, status: StatusSnapshot?) {
+        if (sectionId == null) {
+            renderSectionMenu(host, AppTab.SETTINGS)
+            return
+        }
+        addSectionHeader(host, strings.t(AppMenu.node(sectionId)?.titleKey ?: "tabSettings"))
+
+        if (sectionId == AppMenu.SETTINGS_KIOSK) {
         val kiosk = Ui.card(this)
-        kiosk.addView(Ui.title(this, strings.t("kioskSettings")))
+        kiosk.addView(Ui.title(this, strings.t("kioskDisplay")))
         kiosk.addView(Ui.button(this, strings.t("serverSettings")) {
             startActivity(Intent(this, SetupActivity::class.java))
         })
@@ -655,98 +948,33 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, KioskActivity::class.java))
         })
         host.addView(kiosk)
+        return
+        }
+
+        if (sectionId == AppMenu.SETTINGS_LANGUAGE) {
+        val lang = Ui.card(this)
+        lang.addView(Ui.title(this, strings.t("language")))
+        Lang.ALL.chunked(3).forEach { group ->
+            lang.addView(
+                Ui.rowButtons(
+                    this,
+                    group.map { option ->
+                        option.name to { applyLocalLanguage(option.code, syncServer = true) }
+                    },
+                    selected = Lang.option(prefs.language).name,
+                ),
+            )
+        }
+        host.addView(lang)
+        return
+        }
 
         if (status == null) {
             host.addView(Ui.muted(this, strings.t("offline")))
             return
         }
 
-        val saver = Ui.card(this)
-        saver.addView(Ui.title(this, strings.t("cellularSaver")))
-        saver.addView(Ui.switch(this, strings.t("cellularSaver"), status.cellularSaver.enabled) {
-            mutateStatus(ApiPaths.ECO_STANDBY, CommandBodies.ecoStandby(it, null, null))
-        })
-        val interval = Ui.field(this, status.cellularSaver.intervalSeconds.toString(), numeric = true)
-        saver.addView(interval)
-        saver.addView(
-            Ui.rowButtons(
-                this,
-                listOf("10s", "30s", "60s", "120s").map { label ->
-                    label to {
-                        mutateStatus(ApiPaths.ECO_STANDBY, CommandBodies.ecoStandby(null, null, label.removeSuffix("s").toInt()))
-                    }
-                },
-            ),
-        )
-        val selected = status.cellularSaver.interfaces.toMutableSet()
-        status.interfaces.forEach { iface ->
-            saver.addView(Ui.switch(this, iface.name, selected.contains(iface.name) || (selected.isEmpty() && iface.cellular)) {
-                if (it) selected += iface.name else selected -= iface.name
-            })
-        }
-        saver.addView(Ui.button(this, strings.t("apply"), accent = true) {
-            mutateStatus(
-                ApiPaths.ECO_STANDBY,
-                CommandBodies.ecoStandby(null, selected.toList(), interval.text.toString().toIntOrNull()),
-            )
-        })
-        host.addView(saver)
-
-        val usage = Ui.card(this)
-        usage.addView(Ui.title(this, strings.t("dataUsage")))
-        usage.addView(Ui.muted(this, status.usage.resetAt.ifBlank { "—" }))
-        status.interfaces.forEach {
-            usage.addView(Ui.body(this, it.name + "  " + Formatters.ltr(Formatters.bytes(it.totalBytes))))
-        }
-        usage.addView(Ui.button(this, strings.t("resetUsage")) { mutateStatus(ApiPaths.USAGE_RESET, "{}") })
-        host.addView(usage)
-
-        val cap = Ui.card(this)
-        cap.addView(Ui.title(this, strings.t("dataCap")))
-        cap.addView(Ui.switch(this, strings.t("dataCap"), status.dataCap.enabled) {
-            mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(it, null, null, null, null, null))
-        })
-        val capValue = Ui.field(this, status.dataCap.limitValue.toString(), numeric = true)
-        cap.addView(capValue)
-        cap.addView(
-            Ui.rowButtons(
-                this,
-                listOf(
-                    "MB" to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, "MB", null, null, null)) },
-                    "GB" to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, "GB", null, null, null)) },
-                ),
-                selected = status.dataCap.limitUnit,
-            ),
-        )
-        cap.addView(
-            Ui.rowButtons(
-                this,
-                listOf(
-                    strings.t("alertOnly") to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, null, null, "alert_only", null)) },
-                    strings.t("pauseFailover") to { mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, null, null, "pause_failover", null)) },
-                ),
-            ),
-        )
-        val capIfaces = status.dataCap.interfaces.toMutableSet()
-        status.interfaces.forEach { iface ->
-            cap.addView(Ui.switch(this, iface.name, capIfaces.contains(iface.name) || (capIfaces.isEmpty() && iface.cellular)) {
-                if (it) capIfaces += iface.name else capIfaces -= iface.name
-            })
-        }
-        cap.addView(Ui.muted(this, Formatters.ltr(Formatters.bytes(status.dataCap.usedBytes)) + " · " + Formatters.ltr(String.format(Locale.US, "%.1f%%", status.dataCap.usedPercent))))
-        cap.addView(Ui.button(this, strings.t("apply"), accent = true) {
-            mutateStatus(
-                ApiPaths.DATA_CAP,
-                CommandBodies.dataCap(null, capValue.text.toString().toDoubleOrNull(), null, capIfaces.toList(), null, null),
-            )
-        })
-        if (status.dataCap.reached) {
-            cap.addView(Ui.button(this, strings.t("manualOverrideCap")) {
-                mutateStatus(ApiPaths.DATA_CAP, CommandBodies.dataCap(null, null, null, null, null, true))
-            })
-        }
-        host.addView(cap)
-
+        if (sectionId == AppMenu.SETTINGS_NOTIFY) {
         val notify = Ui.card(this)
         notify.addView(Ui.title(this, strings.t("notifications")))
         val view = notifications
@@ -809,7 +1037,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         host.addView(notify)
+        }
 
+        if (sectionId == AppMenu.SETTINGS_HOOKS) {
         val hooks = Ui.card(this)
         hooks.addView(Ui.title(this, strings.t("hooksScripts")))
         if (!support.hooks) {
@@ -837,7 +1067,9 @@ class MainActivity : AppCompatActivity() {
             })
         }
         host.addView(hooks)
+        }
 
+        if (sectionId == AppMenu.SETTINGS_SECURITY) {
         val auth = Ui.card(this)
         auth.addView(Ui.title(this, strings.t("passwordProtection")))
         auth.addView(Ui.muted(this, if (status.authEnabled) strings.t("on") else strings.t("off")))
@@ -864,7 +1096,9 @@ class MainActivity : AppCompatActivity() {
             })
         }
         host.addView(auth)
+        }
 
+        if (sectionId == AppMenu.SETTINGS_USB) {
         host.addView(
             toggleCard(strings.t("trustUsbTether"), status.trustUsbTether) { enabled ->
                 mutateRaw(ApiPaths.TRUST_USB, CommandBodies.enabled(enabled))
@@ -873,7 +1107,9 @@ class MainActivity : AppCompatActivity() {
                 if (!support.trustUsb) card.addView(Ui.muted(this, strings.t("unsupported")))
             },
         )
+        }
 
+        if (sectionId == AppMenu.SETTINGS_CONFIG) {
         val cfg = Ui.card(this)
         cfg.addView(Ui.title(this, strings.t("configEditor")))
         cfg.addView(Ui.muted(this, strings.t("configEditorHelp")))
@@ -904,7 +1140,9 @@ class MainActivity : AppCompatActivity() {
             if (configDoc == null) loadConfig()
         }
         host.addView(cfg)
+        }
 
+        if (sectionId == AppMenu.SETTINGS_INTEGRATIONS) {
         val integ = Ui.card(this)
         integ.addView(Ui.title(this, strings.t("integrations")))
         val info = integrations ?: status.integrations
@@ -916,21 +1154,7 @@ class MainActivity : AppCompatActivity() {
             if (info.homeAssistantYaml.isNotBlank()) integ.addView(Ui.muted(this, info.homeAssistantYaml.take(400)))
         }
         host.addView(integ)
-
-        val lang = Ui.card(this)
-        lang.addView(Ui.title(this, strings.t("language")))
-        Lang.ALL.chunked(3).forEach { group ->
-            lang.addView(
-                Ui.rowButtons(
-                    this,
-                    group.map { option ->
-                        option.name to { applyLocalLanguage(option.code, syncServer = true) }
-                    },
-                    selected = Lang.option(prefs.language).name,
-                ),
-            )
         }
-        host.addView(lang)
     }
 
     private fun applyLocalLanguage(code: String, syncServer: Boolean) {
@@ -949,7 +1173,7 @@ class MainActivity : AppCompatActivity() {
         prefs.language = next
         strings = Strings(prefs.language)
         applyLanguage()
-        if (tab == AppTab.SETTINGS) renderTab()
+        renderTab()
     }
 
     private fun toggleCard(title: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
@@ -1164,7 +1388,7 @@ class MainActivity : AppCompatActivity() {
                         if (configDraft.isBlank()) configDraft = doc.yaml
                         configNote = ""
                     }
-                    if (tab == AppTab.SETTINGS) renderTab()
+                    if (tab == AppTab.SETTINGS && sectionId == AppMenu.SETTINGS_CONFIG) renderTab()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1172,7 +1396,7 @@ class MainActivity : AppCompatActivity() {
                         e is ApiException && e.code == 403 -> strings.t("configPasswordRequired")
                         else -> e.message ?: strings.t("failed")
                     }
-                    if (tab == AppTab.SETTINGS) renderTab()
+                    if (tab == AppTab.SETTINGS && sectionId == AppMenu.SETTINGS_CONFIG) renderTab()
                 }
             }
         }
