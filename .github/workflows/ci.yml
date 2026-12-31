@@ -186,9 +186,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates git \
-            debhelper dpkg-dev fakeroot lintian devscripts \
-            desktop-file-utils python3 python3-pyside6.qtwidgets \
-            python3-pyside6.qtsvg
+            build-essential debhelper dh-python dpkg-dev fakeroot \
+            lintian devscripts desktop-file-utils \
+            python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg
 
       - name: Check out
         uses: actions/checkout@v4
@@ -218,3 +218,10 @@ jobs:
           dpkg-deb -I "$deb"
           dpkg-deb -c "$deb" | grep -q './usr/bin/netshift-desktop'
           dpkg-deb -c "$deb" | grep -q './usr/share/applications/netshift-desktop.desktop'
+
+      - name: Upload netshift-desktop Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: netshift-desktop-deb
+          path: netshift-desktop_*_all.deb
+          if-no-files-found: error
