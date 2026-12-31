@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=netshift
+GenericName=Multi-WAN failover
+Comment=Keep Ethernet, Wi-Fi, and phone tethering online
+Exec=netshift-desktop
+Icon=netshift-desktop
+Terminal=false
+Categories=Network;Monitor;
+Keywords=failover;wan;network;vpn;
+StartupNotify=true
+StartupWMClass=netshift-desktop

@@ -57,6 +57,7 @@ It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi 
 - [Configuration](#configuration)
 - [Web UI and mobile PWA](#web-ui-and-mobile-pwa)
 - [Android App (APK)](#android-app-apk)
+- [Desktop app (Linux)](#desktop-app-linux)
 - [FAQ](#faq)
 - [Support](#support)
 
@@ -557,6 +558,29 @@ cd android
 ```
 
 The current release workflow is configured to attach `netshift-android.apk` to new tagged GitHub Releases (not included in `v0.6.0-beta` or earlier). Pull requests that touch `android/` also upload a debug APK artifact from the Android workflow.
+
+## Desktop app (Linux)
+
+A native Qt desktop client lives in [`desktop/`](desktop/). It is aimed at everyday Linux machines (home PCs and gaming laptops), not at a server dashboard. Debian 13 (trixie) is the first target; the PySide6 UI is portable for a later Windows build.
+
+The window uses sidebar navigation (Overview, Links, Network, History, Settings), menu search with autocomplete, a system tray icon that follows the active link, desktop notifications, and the same nine languages as the Web UI, including Hebrew and Arabic RTL. Closing the window leaves the app in the tray. Start-on-login is an XDG autostart entry and can be toggled in Settings.
+
+The app is a client of the local daemon. It prefers `/run/netshift/netshift.sock` when the current user can open it (add the user to the `netshift` group), then falls back to `http://127.0.0.1:8085` and the Web UI password. Live updates use `/api/v1/events`, with reconnect and polling if the stream drops. Every action goes through the daemon API, so the CLI, Web UI, Android app, and desktop stay in sync.
+
+Once the package is published:
+
+```bash
+sudo apt install netshift-desktop
+```
+
+Until then, run it from a checkout after installing the Qt bindings:
+
+```bash
+sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg
+PYTHONPATH=desktop python3 -m netshift_desktop
+```
+
+If the daemon is stopped, the app says so and suggests `sudo systemctl start netshift`.
 
 ## Notifications
 

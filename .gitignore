@@ -24,6 +24,21 @@ coverage.txt
 *.swp
 .DS_Store
 
+# Desktop
+__pycache__/
+*.pyc
+
+# Desktop Debian packaging
+/desktop/debian/.debhelper/
+/desktop/debian/netshift-desktop/
+/desktop/debian/files
+/desktop/debian/*.substvars
+/desktop/debian/*.debhelper
+/desktop/debian/*.debhelper.log
+/desktop/debian/debhelper-build-stamp
+/netshift-desktop_*.buildinfo
+/netshift-desktop_*.changes
+
 # Android
 android/.gradle/
 android/build/

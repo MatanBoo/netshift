@@ -1,0 +1,20 @@
+#!/usr/bin/python3
+"""Launch the netshift desktop client."""
+
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve()
+# Installed layout: /usr/bin/netshift-desktop and /usr/share/netshift-desktop
+SHARE = Path("/usr/share/netshift-desktop")
+if SHARE.is_dir() and str(SHARE) not in sys.path:
+    sys.path.insert(0, str(SHARE))
+else:
+    ROOT = HERE.parent.parent
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+
+from netshift_desktop.app import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

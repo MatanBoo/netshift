@@ -1,0 +1,6 @@
+netshift-desktop (0.6.0~beta-1) unstable; urgency=medium
+
+  * First native desktop client for Debian 13 (trixie).
+  * Qt/PySide6 window, system tray, notifications, and XDG autostart.
+
+ -- Matan Agai / MatanBoo <agaimatan@pm.me>  Thu, 31 Dec 2026 21:00:00 +0000
