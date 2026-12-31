@@ -42,7 +42,7 @@
 curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh
 ```
 
-Then open `http://<server-lan-ip>:8085` and check `sudo netshift status`. More options (APT repository, `.deb` / `.rpm`, Docker, source) are under [Installation](#quick-start--installation).
+This installs the latest published release. Then open `http://<server-lan-ip>:8085` and check `sudo netshift status`. More options (APT repository, `.deb` / `.rpm`, Docker, source) are under [Installation](#quick-start--installation). This README describes the current `main` branch; some features, such as passwordless access over USB tethering, are newer than the `v0.6.0-beta` release and are available now by [building from source](#5-build-from-source).
 
 It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi with Android or iPhone USB tethering. Existing `primary` + `backup` configs keep working with no changes.
 
@@ -109,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/inst
 Pin a version or remove the service later:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --version v0.1.0
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --version v0.6.0-beta
 curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --uninstall
 ```
 
@@ -166,7 +166,7 @@ sudo netshift status --json
 
 ## Example: three uplinks
 
-A minimal `/etc/netshift/config.yaml` for Ethernet first, Wi-Fi second, and phone USB tethering last. Leave `gateway` empty to auto-detect it.
+A minimal `/etc/netshift/config.yaml` for Ethernet first, Wi-Fi second, and phone USB tethering last. Replace the interface names with the ones on your server. Leave `gateway` empty to auto-detect it.
 
 ```yaml
 interfaces:
@@ -177,17 +177,23 @@ interfaces:
       gateway: ""
     - name: usb0      # or "auto" to detect a USB tether by driver
       gateway: ""
+
+web:
+  enabled: true
+  listen: 0.0.0.0:8085
 ```
 
-Check the file, then see what each link is doing:
+If you replace an existing config, keep its `web` section to preserve your password and other dashboard settings. The built-in default without `web.listen` is `127.0.0.1:8080` (local access only).
+
+Check the file, restart the service to load it, then see what each link is doing:
 
 ```bash
-sudo netshift validate --config /etc/netshift/config.yaml
+sudo netshift validate --config /etc/netshift/config.yaml && sudo systemctl restart netshift
 sudo netshift interfaces
 sudo netshift status
 ```
 
-All other settings keep their defaults. See [Configuration](#configuration) for every key, and [`packaging/config.yaml`](packaging/config.yaml) for the commented template.
+All other settings keep their defaults. See [Configuration](#configuration) for common settings, and [`packaging/config.yaml`](packaging/config.yaml) for the commented template.
 
 ## Compared with doing it by hand
 
@@ -456,7 +462,7 @@ curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/inst
 
 ## Auto-DHCP and USB tethering
 
-On a headless server, plugging in an Android phone often creates a predictable name such as `enxda0c7573d807` instead of `usb0`, and the link stays DOWN until something runs DHCP. With `auto_dhcp: true` (the default), netshift:
+On a headless server, plugging in an Android phone often creates a predictable name such as `enxXXXXXXXXXXXX` instead of `usb0`, and the link stays DOWN until something runs DHCP. With `auto_dhcp: true` (the default), netshift:
 
 1. Detects a USB tethering netdev by driver (`rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`, `qmi_wwan`, `cdc_mbim`) when the backup name is `auto` or the configured backup is missing/down.
 2. Brings that backup link UP. The primary WAN is never touched.
@@ -524,7 +530,7 @@ The app uses a native bottom-navigation layout: Status, Links, Network, Events, 
 
 ### Install on a Galaxy A12 (or any Android 5.0+ phone)
 
-1. Download `netshift-android.apk` from the latest [GitHub Release](https://github.com/MatanBoo/netshift/releases), or build it locally (below).
+1. Download `netshift-android.apk` from [GitHub Releases](https://github.com/MatanBoo/netshift/releases) if the release includes it. The `v0.6.0-beta` release and earlier ones do not include an APK; for now, [build it locally](#build-the-apk) and copy the resulting APK to `netshift-android.apk`.
 2. Enable USB debugging on the phone, or copy the APK onto the device and allow installs from that source.
 3. Sideload:
 
@@ -550,7 +556,7 @@ cd android
 ./gradlew assembleRelease   # sideload-signed release APK
 ```
 
-Tagged GitHub Releases attach `netshift-android.apk`. Pull requests that touch `android/` also upload a debug APK artifact from the Android workflow.
+The current release workflow is configured to attach `netshift-android.apk` to new tagged GitHub Releases (not included in `v0.6.0-beta` or earlier). Pull requests that touch `android/` also upload a debug APK artifact from the Android workflow.
 
 ## Notifications
 
@@ -670,7 +676,7 @@ make build
 make dist               # linux/amd64 and linux/arm64
 ```
 
-Cross-compiled binaries are written to `dist/`. Tagged releases also publish `.tar.gz`, `.deb`, `.rpm`, `netshift-android.apk`, and `checksums.txt`.
+Cross-compiled binaries are written to `dist/`. The current release workflow publishes `.tar.gz`, `.deb`, `.rpm`, `netshift-android.apk`, and `checksums.txt`. Releases up to `v0.6.0-beta` do not include the APK.
 
 Android companion:
 
@@ -683,7 +689,7 @@ cd android
 
 **Does netshift take my main connection down?**
 
-No. It never takes the primary WAN down. It changes default-route metrics so traffic leaves through the chosen link.
+No, not when switching between connections. Failover changes default-route metrics so traffic leaves through the chosen link. Separately, USB / modem auto-recovery (enabled by default) can briefly bounce a stalled USB link, including a USB adapter used as the primary connection, or any interface if you set `recovery.scope: all`. Disable it with `netshift recovery disable`.
 
 **Will it use my phone's cellular data all the time?**
 
@@ -703,7 +709,7 @@ Yes, on 64-bit Raspberry Pi OS with the APT repository or the `arm64` `.deb`. Se
 
 **How do I undo a bad config change from the dashboard?**
 
-Use Safe Apply: `netshift config apply <path> --confirm` restores the previous config and routes if you do not confirm within 60 seconds.
+Use Safe Apply. In the dashboard, leave **Safe Apply (60s auto-rollback)** enabled when saving the YAML editor; netshift restores the previous config unless you confirm within 60 seconds, and you can roll back immediately from the banner. From the CLI, `netshift config apply <path> --confirm` restores the previous config and routes if you do not confirm within 60 seconds.
 
 ## Support
 
