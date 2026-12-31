@@ -1,0 +1,41 @@
+.TH NETSHIFT-DESKTOP 1 "December 2026" "netshift-desktop" "User Commands"
+.SH NAME
+netshift-desktop \- native desktop client for the netshift daemon
+.SH SYNOPSIS
+.B netshift-desktop
+[\fB\-\-minimized\fR]
+[\fB\-\-demo\fR]
+[\fB\-\-socket\fR \fIPATH\fR]
+[\fB\-\-url\fR \fIURL\fR]
+[\fB\-\-lang\fR \fICODE\fR]
+.SH DESCRIPTION
+.B netshift-desktop
+is a Qt desktop application for home and gaming Linux machines.
+It shows live WAN health, lets you switch Auto / Primary / Backup,
+and keeps a system tray icon that follows the active link.
+.PP
+The client prefers
+.I /run/netshift/netshift.sock
+when the current user can open it.
+Otherwise it uses
+.I http://127.0.0.1:8085
+and the Web UI password when one is set.
+.SH OPTIONS
+.TP
+.B \-\-minimized
+Start hidden in the system tray.
+.TP
+.B \-\-demo
+Talk to a built-in mock daemon. Useful for screenshots and UI checks.
+.TP
+.B \-\-socket PATH
+Override the Unix socket path.
+.TP
+.B \-\-url URL
+Override the HTTP API base URL.
+.TP
+.B \-\-lang CODE
+Force the interface language (en, he, ar, de, es, fr, pt, ru, zh).
+.SH SEE ALSO
+.BR netshift (1),
+.BR netshiftd (8)

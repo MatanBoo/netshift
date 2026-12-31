@@ -174,3 +174,54 @@ jobs:
           deb=$(ls ../netshift_*.deb | head -n 1)
           lintian --fail-on error,warning "$deb"
           lintian --info "$deb" || true
+
+  desktop:
+    name: Desktop app tests and Debian package
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install desktop build and test tools
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git \
+            build-essential debhelper dh-python dpkg-dev fakeroot \
+            lintian devscripts desktop-file-utils \
+            python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg
+
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Compile, unit-test, and launch offscreen
+        run: |
+          set -eu
+          python3 -m py_compile desktop/netshift_desktop/*.py desktop/netshift_desktop/ui/*.py
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop:desktop/tests python3 -m unittest discover -s desktop/tests -v
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop python3 -m netshift_desktop --demo --screenshot-dir /tmp/netshift-desktop-shots --lang en
+          test -f /tmp/netshift-desktop-shots/overview-en.png
+          test -f /tmp/netshift-desktop-shots/overview-he-rtl.png
+
+      - name: Build netshift-desktop Debian package
+        run: |
+          set -eu
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE" "$(dirname "$GITHUB_WORKSPACE")"
+          su builder -s /bin/bash -c 'cd desktop && dpkg-buildpackage -us -uc -b'
+
+      - name: Run lintian on netshift-desktop
+        run: |
+          set -eu
+          deb=$(ls netshift-desktop_*.deb | head -n 1)
+          lintian --fail-on error,warning "$deb"
+          lintian --info "$deb" || true
+          dpkg-deb -I "$deb"
+          dpkg-deb -c "$deb" | grep -q './usr/bin/netshift-desktop'
+          dpkg-deb -c "$deb" | grep -q './usr/share/applications/netshift-desktop.desktop'
+
+      - name: Upload netshift-desktop Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: netshift-desktop-deb
+          path: netshift-desktop_*_all.deb
+          if-no-files-found: error

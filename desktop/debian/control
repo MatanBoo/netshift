@@ -1,0 +1,31 @@
+Source: netshift-desktop
+Section: net
+Priority: optional
+Maintainer: Matan Agai / MatanBoo <agaimatan@pm.me>
+Build-Depends: debhelper-compat (= 13),
+               python3,
+               python3-pyside6.qtwidgets,
+               python3-pyside6.qtsvg,
+               desktop-file-utils
+Standards-Version: 4.7.2
+Homepage: https://github.com/MatanBoo/netshift
+Vcs-Browser: https://github.com/MatanBoo/netshift
+Vcs-Git: https://github.com/MatanBoo/netshift.git
+Rules-Requires-Root: no
+
+Package: netshift-desktop
+Architecture: all
+Depends: python3,
+         python3-pyside6.qtwidgets,
+         python3-pyside6.qtsvg,
+         ${misc:Depends}
+Recommends: netshift
+Suggests: gnome-shell-extension-appindicator | plasma-workspace
+Description: Native desktop client for the netshift multi-WAN daemon
+ netshift-desktop is a Qt desktop application for everyday Linux machines.
+ It shows live WAN health, failover history, and the same controls as the
+ CLI and Web UI, with a system tray icon, desktop notifications, and nine
+ interface languages.
+ .
+ The app talks to the local netshift daemon over the Unix socket when
+ permitted, and falls back to the local HTTP API with the Web UI password.

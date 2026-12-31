@@ -1,0 +1,31 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	# Pure Python; nothing to compile.
+
+override_dh_auto_install:
+	install -d debian/netshift-desktop/usr/bin
+	install -d debian/netshift-desktop/usr/share/netshift-desktop
+	install -d debian/netshift-desktop/usr/share/netshift-desktop/web-i18n
+	install -d debian/netshift-desktop/usr/share/applications
+	install -d debian/netshift-desktop/usr/share/icons/hicolor/scalable/apps
+	install -d debian/netshift-desktop/usr/share/man/man1
+	install -m 0755 bin/netshift-desktop debian/netshift-desktop/usr/bin/netshift-desktop
+	cp -a netshift_desktop debian/netshift-desktop/usr/share/netshift-desktop/
+	find debian/netshift-desktop/usr/share/netshift-desktop -name '__pycache__' -type d -prune -exec rm -rf {} +
+	find debian/netshift-desktop/usr/share/netshift-desktop -name '*.pyc' -delete
+	install -m 0644 data/netshift-desktop.desktop debian/netshift-desktop/usr/share/applications/netshift-desktop.desktop
+	install -m 0644 data/icons/netshift-desktop.svg debian/netshift-desktop/usr/share/icons/hicolor/scalable/apps/netshift-desktop.svg
+	install -m 0644 man/netshift-desktop.1 debian/netshift-desktop/usr/share/man/man1/netshift-desktop.1
+	if [ -d ../internal/web/static/i18n ]; then \
+		install -m 0644 ../internal/web/static/i18n/*.json debian/netshift-desktop/usr/share/netshift-desktop/web-i18n/; \
+	fi
+
+override_dh_auto_test:
+	QT_QPA_PLATFORM=offscreen PYTHONPATH=.:tests python3 -m unittest discover -s tests -v
+
+override_dh_installdocs:
+	dh_installdocs README.md
