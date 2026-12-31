@@ -21,17 +21,44 @@
   <a href="docs/debian-packaging.md">Debian packaging</a>
 </p>
 
-Lightweight Linux multi-WAN failover daemon, CLI, and embedded Web UI / mobile PWA. `netshift` keeps two or more uplinks online at the same time, probes each one independently, and moves the IPv4 default route along an ordered priority chain when the active WAN disconnects or stays unstable.
+<p align="center">
+  <b>Keep your Linux server online when the internet drops.</b><br>
+  netshift watches two or more uplinks (Ethernet, Wi-Fi, phone USB tethering) and moves traffic to the next healthy one automatically.
+</p>
 
-It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi with Android or iPhone USB tethering. One static binary serves the daemon, the SSH-friendly CLI, and the dashboard. No Node.js, extra frontend server, or separate dashboard package is required.
+<p align="center">
+  <img src="docs/assets/demo.gif" width="860" alt="Animated diagram: a home server running netshift connected to the internet through Ethernet, Wi-Fi and phone USB tethering. Ethernet goes down and traffic moves to Wi-Fi, Wi-Fi goes down and traffic moves to phone USB tethering, then the links recover and optional Load Balancing splits traffic across Ethernet and Wi-Fi.">
+</p>
 
-Typical layout:
+- **Two or more uplinks, kept online together.** An ordered priority chain across Ethernet, Wi-Fi, USB tethering, or other NICs, with automatic failback.
+- **Reacts to bad connections, not only dead cables.** Each WAN is probed on its own sockets, and failover also triggers on sustained packet loss or latency.
+- **Phone tethering without extra setup.** Built-in Auto-DHCP brings up an Android or iPhone USB tether and gets an IPv4 lease.
+- **One static binary.** Daemon, SSH-friendly CLI, and a web dashboard / mobile PWA. No Node.js or separate dashboard package.
+- **Optional load balancing.** Split traffic across healthy links with Linux ECMP (off by default).
 
-- **Priority 1:** Ethernet or Wi-Fi (for example a TP-Link Archer T4U)
-- **Priority 2:** a second LAN/Wi-Fi uplink
-- **Priority 3:** Android or iPhone USB tethering (`usb0`, `enx…`, or another secondary NIC)
+**Install on a systemd Linux host (one line):**
 
-Existing `primary` + `backup` configs keep working with no changes.
+```bash
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh
+```
+
+This installs the latest published release. Then open `http://<server-lan-ip>:8085` and check `sudo netshift status`. More options (APT repository, `.deb` / `.rpm`, Docker, source) are under [Installation](#quick-start--installation). This README describes the current `main` branch; some features, such as passwordless access over USB tethering, are newer than the `v0.6.0-beta` release and are available now by [building from source](#5-build-from-source).
+
+It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi with Android or iPhone USB tethering. Existing `primary` + `backup` configs keep working with no changes.
+
+## Contents
+
+- [Load Balancing demo](#load-balancing-demo)
+- [Installation](#quick-start--installation)
+- [Example: three uplinks](#example-three-uplinks)
+- [Compared with doing it by hand](#compared-with-doing-it-by-hand)
+- [Key Features](#key-features)
+- [Real-World Performance & Footprint](#real-world-performance--footprint)
+- [Configuration](#configuration)
+- [Web UI and mobile PWA](#web-ui-and-mobile-pwa)
+- [Android App (APK)](#android-app-apk)
+- [FAQ](#faq)
+- [Support](#support)
 
 ## Load Balancing demo
 
@@ -82,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/inst
 Pin a version or remove the service later:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --version v0.1.0
+curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --version v0.6.0-beta
 curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/install.sh | sudo sh -s -- --uninstall
 ```
 
@@ -136,6 +163,48 @@ sudo netshift daemon --config /etc/netshift/config.yaml
 sudo netshift status
 sudo netshift status --json
 ```
+
+## Example: three uplinks
+
+A minimal `/etc/netshift/config.yaml` for Ethernet first, Wi-Fi second, and phone USB tethering last. Replace the interface names with the ones on your server. Leave `gateway` empty to auto-detect it.
+
+```yaml
+interfaces:
+  chain:
+    - name: eth0
+      gateway: ""
+    - name: wlan0
+      gateway: ""
+    - name: usb0      # or "auto" to detect a USB tether by driver
+      gateway: ""
+
+web:
+  enabled: true
+  listen: 0.0.0.0:8085
+```
+
+If you replace an existing config, keep its `web` section to preserve your password and other dashboard settings. The built-in default without `web.listen` is `127.0.0.1:8080` (local access only).
+
+Check the file, restart the service to load it, then see what each link is doing:
+
+```bash
+sudo netshift validate --config /etc/netshift/config.yaml && sudo systemctl restart netshift
+sudo netshift interfaces
+sudo netshift status
+```
+
+All other settings keep their defaults. See [Configuration](#configuration) for common settings, and [`packaging/config.yaml`](packaging/config.yaml) for the commented template.
+
+## Compared with doing it by hand
+
+| | By hand (scripts, `ip route`, cron) | netshift |
+| --- | --- | --- |
+| Detecting a bad link | Usually only link down, unless you write your own checks | Link, address, gateway, or sustained loss / latency, probed per WAN |
+| Flapping | Easy to switch back and forth | Cooldown after a switch, and failback only after a continuous recovery window |
+| USB tethering | Bring the link up and run DHCP yourself | Built-in Auto-DHCP and USB detection |
+| DNS, conntrack, IPv6, `rp_filter` | Easy to forget after a switch | Handled by default, each can be turned off |
+| NetworkManager / systemd-networkd | Can overwrite your routes | Coexists and re-applies route metrics after drift |
+| Visibility | Logs you build yourself | Web dashboard, CLI, history, optional alerts, Prometheus `/metrics` |
 
 ## Key Features
 
@@ -393,7 +462,7 @@ curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/inst
 
 ## Auto-DHCP and USB tethering
 
-On a headless server, plugging in an Android phone often creates a predictable name such as `enxda0c7573d807` instead of `usb0`, and the link stays DOWN until something runs DHCP. With `auto_dhcp: true` (the default), netshift:
+On a headless server, plugging in an Android phone often creates a predictable name such as `enxXXXXXXXXXXXX` instead of `usb0`, and the link stays DOWN until something runs DHCP. With `auto_dhcp: true` (the default), netshift:
 
 1. Detects a USB tethering netdev by driver (`rndis_host`, `cdc_ether`, `cdc_ncm`, `ipheth`, `qmi_wwan`, `cdc_mbim`) when the backup name is `auto` or the configured backup is missing/down.
 2. Brings that backup link UP. The primary WAN is never touched.
@@ -461,7 +530,7 @@ The app uses a native bottom-navigation layout: Status, Links, Network, Events, 
 
 ### Install on a Galaxy A12 (or any Android 5.0+ phone)
 
-1. Download `netshift-android.apk` from the latest [GitHub Release](https://github.com/MatanBoo/netshift/releases), or build it locally (below).
+1. Download `netshift-android.apk` from [GitHub Releases](https://github.com/MatanBoo/netshift/releases) if the release includes it. The `v0.6.0-beta` release and earlier ones do not include an APK; for now, [build it locally](#build-the-apk) and copy the resulting APK to `netshift-android.apk`.
 2. Enable USB debugging on the phone, or copy the APK onto the device and allow installs from that source.
 3. Sideload:
 
@@ -469,7 +538,7 @@ The app uses a native bottom-navigation layout: Status, Links, Network, Events, 
 adb install -r netshift-android.apk
 ```
 
-4. Open **netshift**. On first launch the app searches USB tethering (`rndis0`, `usb0`, `ncm0`, `eth*`) and shows **Searching for netshift over USB...**. Tap **Auto-connect over USB** to retry. If the server is found and no password is required — or **Allow passwordless access over USB tethering** is on — the dashboard opens immediately. If a password is required, the USB URL is filled in and the app asks only for the password. You can also enter the server URL (`http://<server-lan-ip>:8085`, the USB-tether gateway, or a Tailscale name such as `http://debianserver.tail5c878b.ts.net:8085`), optionally add the Web UI password, tap **Test connection**, then **Save**.
+4. Open **netshift**. On first launch the app searches USB tethering (`rndis0`, `usb0`, `ncm0`, `eth*`) and shows **Searching for netshift over USB...**. Tap **Auto-connect over USB** to retry. If the server is found and no password is required — or **Allow passwordless access over USB tethering** is on — the dashboard opens immediately. If a password is required, the USB URL is filled in and the app asks only for the password. You can also enter the server URL (`http://<server-lan-ip>:8085`, the USB-tether gateway, or a Tailscale name such as `http://<tailscale-name>:8085`), optionally add the Web UI password, tap **Test connection**, then **Save**.
 5. Leave the phone on a stand next to the server. **Keep screen on** is enabled by default (and also while charging). Night dim schedule defaults to 22:00–07:00; tap the screen to wake, and failover/outage alerts also restore brightness. **Start on boot** relaunches the dashboard after a reboot.
 
 The app talks to the same Web UI API as the dashboard: `POST /api/v1/login` (session cookie `netshift_session` plus `Authorization: Bearer`), `GET /api/v1/events` for live SSE snapshots, and the same mutation endpoints used by the browser. If SSE drops, it reconnects and falls back to polling `/api/v1/status`. Successful Web UI or Android mutations push a fresh SSE snapshot immediately so both surfaces stay in sync. Cleartext HTTP is allowed so LAN, USB tethering, and Tailscale URLs work without TLS. If the USB-tether DHCP address changes after a replug or reboot, the app retries the last good URL, an optional fallback URL, then re-runs USB discovery on port 8085 before scanning the local `/24`. Setup errors distinguish timeout/firewall, connection refused/wrong port, unreachable host, DNS, and password failures. Optional older-server endpoints that return 404 are hidden instead of crashing the app.
@@ -487,7 +556,7 @@ cd android
 ./gradlew assembleRelease   # sideload-signed release APK
 ```
 
-Tagged GitHub Releases attach `netshift-android.apk`. Pull requests that touch `android/` also upload a debug APK artifact from the Android workflow.
+The current release workflow is configured to attach `netshift-android.apk` to new tagged GitHub Releases (not included in `v0.6.0-beta` or earlier). Pull requests that touch `android/` also upload a debug APK artifact from the Android workflow.
 
 ## Notifications
 
@@ -607,7 +676,7 @@ make build
 make dist               # linux/amd64 and linux/arm64
 ```
 
-Cross-compiled binaries are written to `dist/`. Tagged releases also publish `.tar.gz`, `.deb`, `.rpm`, `netshift-android.apk`, and `checksums.txt`.
+Cross-compiled binaries are written to `dist/`. The current release workflow publishes `.tar.gz`, `.deb`, `.rpm`, `netshift-android.apk`, and `checksums.txt`. Releases up to `v0.6.0-beta` do not include the APK.
 
 Android companion:
 
@@ -615,6 +684,32 @@ Android companion:
 cd android
 ./gradlew testDebugUnitTest assembleDebug assembleRelease
 ```
+
+## FAQ
+
+**Does netshift take my main connection down?**
+
+No, not when switching between connections. Failover changes default-route metrics so traffic leaves through the chosen link. Separately, USB / modem auto-recovery (enabled by default) can briefly bounce a stalled USB link, including a USB adapter used as the primary connection, or any interface if you set `recovery.scope: all`. Disable it with `netshift recovery disable`.
+
+**Will it use my phone's cellular data all the time?**
+
+By default, no. Traffic stays on the highest-priority healthy link, and Cellular Saver slows probes on the standby phone link. Load Balancing is off by default, and cellular / metered links stay out of it unless `load_balance.allow_metered` is enabled.
+
+**Does it work with Tailscale, WireGuard, or other VPNs?**
+
+Yes. `vpn.mode: auto` detects common VPN tunnels, never treats them as WANs, and moves VPN endpoint routes along on failover.
+
+**Does it work with Docker?**
+
+Yes. Container and VM interfaces such as `docker0` and `br-*` are never treated as WAN links. To run netshift itself in a container, see [docs/docker.md](docs/docker.md).
+
+**Can I run it on a Raspberry Pi?**
+
+Yes, on 64-bit Raspberry Pi OS with the APT repository or the `arm64` `.deb`. See [docs/raspberry-pi.md](docs/raspberry-pi.md).
+
+**How do I undo a bad config change from the dashboard?**
+
+Use Safe Apply. In the dashboard, leave **Safe Apply (60s auto-rollback)** enabled when saving the YAML editor; netshift restores the previous config unless you confirm within 60 seconds, and you can roll back immediately from the banner. From the CLI, `netshift config apply <path> --confirm` restores the previous config and routes if you do not confirm within 60 seconds.
 
 ## Support
 
