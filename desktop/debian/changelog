@@ -6,6 +6,8 @@ netshift-desktop (0.6.3~beta-1) unstable; urgency=medium
     delete finished workers, and refresh only the visible page.
   * Start tray-only without building every page, ship PNG tray icons,
     and keep the SSE reader alive across brief CPU jitter.
+  * Ship AppStream metadata so Discover and GNOME Software can open
+    the desktop .deb on double-click.
 
  -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 04:20:00 +0000
 

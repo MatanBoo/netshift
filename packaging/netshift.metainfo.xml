@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="console-application">
+  <id>io.github.matanboo.netshift</id>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>netshift</name>
+  <summary>Keep two or more internet uplinks online together</summary>
+  <description>
+    <p>
+      netshift watches Ethernet, Wi-Fi, and phone USB tethering, then moves
+      traffic to the next healthy uplink when the active connection drops or
+      stays unstable. This package provides the daemon, CLI, and embedded Web UI.
+    </p>
+  </description>
+  <categories>
+    <category>Network</category>
+  </categories>
+  <url type="homepage">https://github.com/MatanBoo/netshift</url>
+  <url type="bugtracker">https://github.com/MatanBoo/netshift/issues</url>
+  <icon type="stock">netshift</icon>
+  <provides>
+    <binary>netshift</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

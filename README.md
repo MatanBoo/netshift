@@ -81,7 +81,17 @@ Optional Load Balancing mode can split parallel downloads across two healthy WAN
 
 Project site: [https://matanboo.github.io/netshift/](https://matanboo.github.io/netshift/). After a successful install, open the Web UI at `http://<server-lan-ip>:8085` and confirm health with `netshift status`.
 
-### 1. APT repository (Debian / Ubuntu / Raspberry Pi OS)
+### 1. Graphical installer (Debian / Ubuntu desktop)
+
+The easy path on a Debian or Ubuntu desktop is the graphical installer. Download `netshift-installer.run` from [GitHub Releases](https://github.com/MatanBoo/netshift/releases), allow executing the file if the browser saved it without the execute bit, then double-click it. The wizard walks through Next, Next, Finish with no terminal commands.
+
+It asks for your password through the normal PolicyKit dialog, adds the signed APT repository so later updates arrive with the rest of the system, and lets you choose the desktop edition (default) or the server edition. If netshift is already installed, Setup offers Upgrade or Repair instead of installing a second copy. The same wizard can uninstall netshift. Setup does not take the current internet connection down.
+
+On KDE the wizard uses `kdialog`. On GNOME and other desktops it uses `zenity` when that tool is present, then GTK. Both `kdialog` and `zenity` ship with the usual KDE and GNOME desktops.
+
+`.deb` files from the same release also open in Discover and GNOME Software on double-click.
+
+### 2. APT repository (Debian / Ubuntu / Raspberry Pi OS)
 
 The signed repository lives at [https://matanboo.github.io/netshift/apt/](https://matanboo.github.io/netshift/apt/). Use a `signed-by` keyring. Do not use deprecated `apt-key`.
 
@@ -99,7 +109,7 @@ sudo apt-get install -y netshift
 
 This works on Debian 12/13, Ubuntu 22.04/24.04, and 64-bit Raspberry Pi OS. See [docs/raspberry-pi.md](docs/raspberry-pi.md) for USB tethering notes.
 
-### 2. Headless servers (one-line install)
+### 3. Headless servers (one-line install)
 
 On a systemd Linux host, this downloads the latest public GitHub Release, verifies the SHA256 checksum, installs `/usr/local/bin/netshift`, writes a first-run config if needed, and starts the service:
 
@@ -116,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/MatanBoo/netshift/main/scripts/inst
 
 The installer never overwrites an existing `/etc/netshift/config.yaml`. Uninstall leaves that file and `/var/lib/netshift` in place.
 
-### 3. Desktop Linux (`.deb` / `.rpm`)
+### 4. Desktop Linux (`.deb` / `.rpm`)
 
 Download the matching package from [GitHub Releases](https://github.com/MatanBoo/netshift/releases):
 
@@ -125,7 +135,7 @@ Download the matching package from [GitHub Releases](https://github.com/MatanBoo
 
 The package installs the same systemd service, creates the `netshift` user, and starts the daemon. If `/etc/netshift/config.yaml` is still the unedited packaged template, post-install detects the current default-route interface as primary and a secondary USB, Ethernet, or Wi-Fi NIC as backup. Upgrades never clobber an edited config.
 
-### 4. Docker and Raspberry Pi
+### 5. Docker and Raspberry Pi
 
 Docker needs host networking so the daemon can see real WAN interfaces:
 
@@ -137,7 +147,7 @@ docker compose up -d --build
 
 Details: [docs/docker.md](docs/docker.md). On a 64-bit Pi, prefer the APT instructions above or the `arm64` `.deb`; [docs/raspberry-pi.md](docs/raspberry-pi.md) covers USB tethering and low-footprint tips.
 
-### 5. Build from source
+### 6. Build from source
 
 ```bash
 sudo apt update

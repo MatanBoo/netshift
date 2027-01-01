@@ -10,6 +10,9 @@ netshift (0.6.3~beta-1) unstable; urgency=medium
     and let SSE clients disconnect cleanly on daemon shutdown.
   * Mark /etc/resolv.conf optional in the systemd unit so a missing
     file cannot block startup.
+  * Create the netshift user before unpack, ship AppStream metadata,
+    and keep package files root-owned so Discover and GNOME Software
+    can open the .deb on double-click.
 
  -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 04:20:00 +0000
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Privileged helper invoked through pkexec. Do not run this from a terminal
+# unless you are repairing an install as root.
+set -eu
+
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+export NETSHIFT_INSTALLER_ROOT="$DIR"
+export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
+
+exec python3 -m netshift_installer.helper "$@"

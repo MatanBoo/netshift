@@ -94,16 +94,21 @@
 
     <section id="install">
       <h2>Install</h2>
-      <p class="section-lead">Debian, Ubuntu, and Raspberry Pi OS can use the signed APT repository. Headless hosts can use the one-line installer. Docker is available when you want host networking without a host package.</p>
+      <p class="section-lead">On a Debian or Ubuntu desktop, download the graphical installer and click Next, Next, Finish. APT commands stay available as the alternative. Headless hosts can use the one-line installer. Docker is available when you want host networking without a host package.</p>
 
       <div class="tabs" role="tablist" aria-label="Install methods">
-        <button class="tab" type="button" role="tab" data-tab="apt" aria-selected="true">APT</button>
+        <button class="tab" type="button" role="tab" data-tab="gui" aria-selected="true">Graphical installer</button>
+        <button class="tab" type="button" role="tab" data-tab="apt" aria-selected="false">APT</button>
         <button class="tab" type="button" role="tab" data-tab="script" aria-selected="false">One-line script</button>
         <button class="tab" type="button" role="tab" data-tab="docker" aria-selected="false">Docker Compose</button>
         <button class="tab" type="button" role="tab" data-tab="packages" aria-selected="false">.deb / .rpm</button>
       </div>
 
-      <article class="card panel is-active" data-panel="apt" role="tabpanel">
+      <article class="card panel is-active" data-panel="gui" role="tabpanel">
+        <p>Download <code>netshift-installer.run</code> from <a href="https://github.com/MatanBoo/netshift/releases">GitHub Releases</a> and double-click it. The wizard adds the signed APT repository, installs the desktop or server edition, and starts the service. A password dialog appears when files need to be written. The current internet connection stays up.</p>
+      </article>
+
+      <article class="card panel" data-panel="apt" role="tabpanel">
         <p>Works on Debian 12/13, Ubuntu 22.04/24.04, and 64-bit Raspberry Pi OS with modern <code>signed-by</code> keyrings. Do not use deprecated <code>apt-key</code>.</p>
         <div class="code">
           <button class="btn copy" type="button" data-copy="apt-cmd">Copy</button>

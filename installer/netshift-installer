@@ -1,0 +1,17 @@
+#!/bin/sh
+# Graphical netshift installer entry point. Double-click this file, or run it
+# from a file manager. Root is requested later through pkexec.
+set -eu
+
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+export NETSHIFT_INSTALLER_ROOT="$DIR"
+export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
+
+if ! command -v python3 >/dev/null 2>&1; then
+	echo "netshift installer: python3 is required" >&2
+	exit 1
+fi
+
+# Make a downloaded .run executable-friendly: if the payload was extracted
+# without +x on helper scripts, Python still launches the wizard.
+exec python3 -m netshift_installer "$@"
