@@ -103,30 +103,11 @@ func (LinuxAdmin) ApplyLease(iface, primary string, lease Lease, metric int) err
 		return nil
 	}
 
-	view, err := LinuxAdmin{}.Inspect(iface)
-	if err != nil {
-		return err
-	}
-	route.RememberGateway(iface, lease.Gateway)
-	if view.HasDefaultRoute {
-		if route.GatewayChanged(view.Gateway, lease.Gateway) {
-			return route.RefreshLinkGateway(iface, lease.Gateway)
-		}
-		// Leave the existing default-route metric to the failover reconciler.
-		return nil
-	}
-	if metric <= 0 {
-		metric = SafeBackupMetric(100, 500)
-	}
-	route := netlink.Route{
-		LinkIndex: link.Attrs().Index,
-		Dst:       &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)},
-		Gw:        lease.Gateway.To4(),
-		Priority:  metric,
-	}
-	if err := netlink.RouteReplace(&route); err != nil {
-		return fmt.Errorf("install backup default route on %s metric %d: %w", iface, metric, err)
-	}
+	route.RememberLeaseGateway(iface, lease.Gateway)
+	// The default route is installed or retargeted by the daemon route guard.
+	// Auto-DHCP only records the lease gateway, including a renewed lease
+	// whose router address changed.
+	_ = metric
 	return nil
 }
 

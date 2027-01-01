@@ -18,6 +18,8 @@ func InstallDesktopDefault(string, net.IP, int) error { return nil }
 
 func DeleteDesktopDefault(string, net.IP, int) error { return nil }
 
+func RaiseDefaultMetric(string, net.IP, int) error { return nil }
+
 func RestoreSavedDefault(SavedDefault) error { return nil }
 
 func IfaceCarrier(string) bool { return false }
@@ -29,3 +31,7 @@ func LowestDefaultMetricExcept(string, net.IP, int) int { return 0 }
 func GatewayOnLink(string, net.IP) bool { return false }
 
 func ProcGateway(string) net.IP { return nil }
+
+func BackupDefaultIsOSOwned(string) bool { return false }
+
+func RetargetOwnedDefault(string, net.IP, net.IP, int) error { return nil }

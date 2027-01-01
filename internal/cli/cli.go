@@ -495,6 +495,9 @@ func printStatus(st api.Status) {
 	if st.MonitorOnly || st.UsableConnections == 1 {
 		fmt.Println(oneConnectionMessage())
 	}
+	if st.RouteNote != "" {
+		fmt.Printf("Route:       %s\n", st.RouteNote)
+	}
 	if st.Profile.Current != "" {
 		fmt.Printf("Profile:     %s\n", st.Profile.Current)
 	}

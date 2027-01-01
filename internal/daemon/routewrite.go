@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"net"
 	"strings"
 
 	"github.com/MatanBoo/netshift/internal/failover"
@@ -44,8 +45,165 @@ func (d *Daemon) commitRoutes(reason string) error {
 	if err != nil {
 		d.log.Warn("route update failed", "reason", reason, "err", err)
 	}
+	d.applyRemovedInterfaceRoutes()
+	d.retargetLeaseGateway()
+	d.keepPrimaryPreferred()
+	d.applyIPv6()
+	if reason == "shutdown" {
+		d.clearOwnedDesktopRoute()
+	}
 	d.ensureDefaultRoute(reason)
 	return err
+}
+
+// keepPrimaryPreferred raises a backup default whose metric would beat a
+// healthy primary. Desktop NetworkManager Wi-Fi often uses metric 600, so a
+// backup lease at 500 must be moved above that primary metric.
+func (d *Daemon) keepPrimaryPreferred() {
+	if _, memory := d.routes.(*route.Memory); memory {
+		return
+	}
+	d.mu.Lock()
+	now := d.clock()
+	snaps := d.snapshotsLocked(now)
+	primary, backup := d.primaryBackupSnapsLocked(snaps)
+	active := ""
+	if d.engine != nil {
+		active = d.engine.Active()
+	}
+	d.mu.Unlock()
+	if !usableConnection(backup) || !usableConnection(primary) {
+		return
+	}
+	// A real failover may install a better backup metric. While the primary
+	// is still the active uplink, the backup must stay worse than the primary.
+	if active == backup.Name {
+		return
+	}
+	// Exclude the whole backup interface. Passing metric 0 only hid a route
+	// whose metric was already 0, so a backup at 500 climbed by one per commit.
+	primaryMetric := route.LowestDefaultMetricExcept(backup.Name, nil, 0)
+	if primaryMetric <= 0 {
+		return
+	}
+	d.mu.Lock()
+	desktop := d.desktop
+	managed := d.nmSnap.Managed(backup.Name)
+	d.mu.Unlock()
+	if desktop && (managed || route.BackupDefaultIsOSOwned(backup.Name)) {
+		// Desktop mode never rewrites a NetworkManager default route.
+		d.noteOSManagedBackup(backup.Name, primaryMetric)
+		return
+	}
+	backupMetric := 0
+	for _, row := range route.ListSavedDefaults() {
+		if row.Iface != backup.Name {
+			continue
+		}
+		if backupMetric == 0 || (row.Metric > 0 && row.Metric < backupMetric) {
+			backupMetric = row.Metric
+		}
+	}
+	if backupMetric > primaryMetric {
+		if desktop {
+			d.mu.Lock()
+			d.routeNote = ""
+			d.mu.Unlock()
+		}
+		return
+	}
+	gw := parseIP(backup.Gateway)
+	if gw == nil {
+		gw = route.LeaseGateway(backup.Name)
+	}
+	if gw == nil {
+		gw = route.CachedGateway(backup.Name)
+	}
+	if gw == nil {
+		return
+	}
+	metric := primaryMetric + 1
+	if err := route.RaiseDefaultMetric(backup.Name, gw, metric); err != nil {
+		d.log.Warn("could not keep backup metric above the primary", "iface", backup.Name, "metric", metric, "err", err)
+		return
+	}
+	if desktop {
+		d.mu.Lock()
+		d.desktopRoute = route.Spec{Iface: backup.Name, Gateway: append(net.IP(nil), gw...), Metric: metric}
+		d.desktopRouteRole = desktopRouteStandby
+		d.routeNote = ""
+		d.mu.Unlock()
+	}
+}
+
+// noteOSManagedBackup leaves an OS-owned backup route alone and records why
+// a lower backup metric was not raised. Desktop mode must not rewrite it.
+func (d *Daemon) noteOSManagedBackup(iface string, primaryMetric int) {
+	metric := 0
+	for _, row := range route.ListSavedDefaults() {
+		if row.Iface != iface {
+			continue
+		}
+		if metric == 0 || (row.Metric > 0 && row.Metric < metric) {
+			metric = row.Metric
+		}
+	}
+	if metric <= 0 || primaryMetric <= 0 || metric > primaryMetric {
+		d.mu.Lock()
+		d.routeNote = ""
+		d.mu.Unlock()
+		return
+	}
+	note := "OS-managed backup " + iface + " has a default route at or below the primary metric; leaving it unchanged"
+	d.mu.Lock()
+	prev := d.routeNote
+	d.routeNote = note
+	d.mu.Unlock()
+	if prev != note {
+		d.log.Info("desktop backup route left unchanged", "iface", iface, "metric", metric, "primary_metric", primaryMetric, "reason", note)
+	}
+}
+
+// retargetLeaseGateway points a netshift-owned backup default at a renewed
+// lease gateway. Call only from commitRoutes.
+func (d *Daemon) retargetLeaseGateway() {
+	if _, memory := d.routes.(*route.Memory); memory {
+		return
+	}
+	d.mu.Lock()
+	backup := ""
+	if d.backup != nil {
+		backup = d.backup.cfg.Name
+	}
+	owned := d.desktopRoute
+	desktop := d.desktop
+	managed := backup != "" && d.nmSnap.Managed(backup)
+	d.mu.Unlock()
+	if backup == "" || strings.EqualFold(backup, "auto") {
+		return
+	}
+	next := route.LeaseGateway(backup)
+	if next == nil {
+		return
+	}
+	if desktop && (managed || route.BackupDefaultIsOSOwned(backup)) {
+		return
+	}
+	oldGW := owned.Gateway
+	metric := owned.Metric
+	if owned.Iface != backup {
+		oldGW = nil
+		metric = 0
+	}
+	if err := route.RetargetOwnedDefault(backup, oldGW, next, metric); err != nil {
+		d.log.Warn("could not update backup gateway after DHCP renewal", "iface", backup, "err", err)
+		return
+	}
+	if desktop && owned.Iface == backup {
+		d.mu.Lock()
+		d.desktopRoute.Gateway = append(net.IP(nil), next...)
+		d.mu.Unlock()
+	}
 }
 
 func (d *Daemon) refreshLinksLocked() {
@@ -87,7 +245,6 @@ func (d *Daemon) reconcileServerRoutes() error {
 	d.mu.Unlock()
 	plan = d.excludeUnusableRouteTargets(plan, snaps)
 	err := d.applyRoutePlan(plan)
-	d.applyIPv6()
 	d.applyRPFilter()
 	return err
 }
@@ -141,19 +298,36 @@ func (d *Daemon) applyRoutePlan(plan route.Plan) error {
 	return err
 }
 
-func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
+func (d *Daemon) queueRemovedInterfaceRoutes(ifaces []string) {
 	if len(ifaces) == 0 {
 		return
 	}
 	d.mu.Lock()
+	d.removedIfaces = append(d.removedIfaces, ifaces...)
+	d.mu.Unlock()
+	_ = d.commitRoutes("interface-removed")
+}
+
+// dropRemovedInterfaceRoutes deletes defaults for removed interfaces.
+// Call only from commitRoutes.
+func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
+	d.applyRemovedInterfaceRoutes()
+	_ = ifaces
+}
+
+// applyRemovedInterfaceRoutes deletes defaults for interfaces the daemon no
+// longer manages. Call only from commitRoutes.
+func (d *Daemon) applyRemovedInterfaceRoutes() {
+	d.mu.Lock()
+	ifaces := append([]string(nil), d.removedIfaces...)
+	d.removedIfaces = nil
 	desktop := d.desktop
 	d.mu.Unlock()
-	if desktop {
+	if desktop || len(ifaces) == 0 {
 		// NetworkManager owns these defaults. Desktop mode never deletes them.
 		return
 	}
 	if err := route.DropRemoved(d.routes, ifaces...); err != nil {
 		d.log.Warn("could not remove stale default route after interface change", "interfaces", strings.Join(ifaces, ","), "err", err)
 	}
-	d.ensureDefaultRoute("interface-removed")
 }

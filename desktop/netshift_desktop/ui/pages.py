@@ -127,7 +127,11 @@ class OverviewPage(QWidget):
             or iface.get("role") in {"primary", "backup"}
         ]
         monitor = bool(status.get("monitor_only")) or int(status.get("usable_connections") or len(usable)) < 2
-        if monitor or len(usable) < 2:
+        route_note = str(status.get("route_note") or "")
+        if route_note:
+            self.backup_hint.setText(route_note)
+            self.backup_hint.show()
+        elif monitor or len(usable) < 2:
             self.backup_hint.setText(self.tr.t("oneConnectionNoBackup"))
             self.backup_hint.show()
         else:

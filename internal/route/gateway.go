@@ -20,7 +20,8 @@ type DefaultRouteView struct {
 	Multipath []PathHop
 }
 
-var gatewayCache sync.Map // iface name -> net.IP
+var gatewayCache sync.Map      // iface name -> net.IP
+var leaseGatewayCache sync.Map // iface name -> gateway from our DHCP lease
 
 // GatewayForLink returns the IPv4 default gateway for linkIndex.
 // Unicast defaults are preferred; ECMP multipath nexthops are consulted next
@@ -75,18 +76,48 @@ func CachedGateway(iface string) net.IP {
 	return ipv4Gateway(gw)
 }
 
+// RememberLeaseGateway records the router from a lease this process obtained.
+// Inspect must prefer it over a default route that still names the previous router.
+func RememberLeaseGateway(iface string, gw net.IP) {
+	if iface == "" {
+		return
+	}
+	if v4 := ipv4Gateway(gw); v4 != nil {
+		leaseGatewayCache.Store(iface, v4)
+		gatewayCache.Store(iface, v4)
+	}
+}
+
+// LeaseGateway returns the router from the latest lease applied by this process.
+func LeaseGateway(iface string) net.IP {
+	if iface == "" {
+		return nil
+	}
+	v, ok := leaseGatewayCache.Load(iface)
+	if !ok {
+		return nil
+	}
+	gw, _ := v.(net.IP)
+	return ipv4Gateway(gw)
+}
+
 // ForgetGateway drops a cached gateway, for example after link or address loss.
 func ForgetGateway(iface string) {
 	if iface == "" {
 		return
 	}
 	gatewayCache.Delete(iface)
+	leaseGatewayCache.Delete(iface)
 }
 
 // ResetGatewayCache clears every remembered gateway. Tests use this to isolate cases.
 func ResetGatewayCache() {
 	gatewayCache.Range(func(key, _ any) bool {
 		gatewayCache.Delete(key)
+		return true
+	})
+	leaseGatewayCache.Range(func(key, _ any) bool {
+		leaseGatewayCache.Delete(key)
 		return true
 	})
 }

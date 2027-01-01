@@ -1,5 +1,14 @@
 netshift (0.6.2~beta-1) unstable; urgency=medium
 
+  * Keep auto-DHCP, IPv6 toggles, and interface removal behind the same
+    route guard, and keep a backup lease from beating a healthy primary.
+  * Ignore host manager state from another network namespace, raise a
+    backup metric above the primary in one step, and apply IPv6 mode
+    changes on desktop and while the daemon is monitor-only.
+  * Replace a desktop standby backup route with a preferred route on
+    failover, and restore the standby metric after failback.
+  * Keep enough failed probe samples in the health window for 100%
+    loss to fail over after probe timeouts stretch the sample cadence.
   * Route every default-route write through one guard so NetworkManager
     drift, reload, and manual switch cannot bypass monitor-only rules.
   * Keep every install safe: one usable link is monitor-only, and a

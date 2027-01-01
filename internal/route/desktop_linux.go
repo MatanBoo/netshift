@@ -103,7 +103,45 @@ func DeleteDesktopDefault(iface string, gw net.IP, metric int) error {
 		if r.Priority != metric || !gwEqual(r.Gw, gw) {
 			continue
 		}
+		// NetworkManager DHCP defaults stay owned by NetworkManager.
+		if int(r.Protocol) == dhcpRouteProtocol {
+			continue
+		}
 		// Never delete the last default route on the host.
+		if onlyDefaultLeft(r) {
+			continue
+		}
+		if err := netlink.RouteDel(&r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RaiseDefaultMetric installs gw at metric and removes better defaults on the
+// same interface, so a backup lease cannot beat a healthy primary.
+func RaiseDefaultMetric(iface string, gw net.IP, metric int) error {
+	if err := InstallDesktopDefault(iface, gw, metric); err != nil {
+		return err
+	}
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		return nil
+	}
+	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if !isDefault(r) || len(r.MultiPath) > 0 {
+			continue
+		}
+		if r.Priority >= metric {
+			continue
+		}
+		if int(r.Protocol) == dhcpRouteProtocol {
+			continue
+		}
 		if onlyDefaultLeft(r) {
 			continue
 		}
@@ -160,12 +198,14 @@ func LowestDefaultMetric() int {
 	return LowestDefaultMetricExcept("", nil, 0)
 }
 
-// LowestDefaultMetricExcept ignores one route netshift itself installed so a
-// failover metric cannot ratchet downward on every tick.
+const dhcpRouteProtocol = 16
+
+// LowestDefaultMetricExcept ignores every default on iface so a backup route
+// cannot hide the primary metric or climb by one on each commit.
 func LowestDefaultMetricExcept(iface string, gw net.IP, metric int) int {
 	best := 0
 	for _, row := range ListSavedDefaults() {
-		if iface != "" && row.Iface == iface && row.Metric == metric && gw != nil && row.Gateway != nil && row.Gateway.Equal(gw) {
+		if iface != "" && row.Iface == iface {
 			continue
 		}
 		if best == 0 || (row.Metric > 0 && row.Metric < best) {
@@ -195,4 +235,53 @@ func GatewayOnLink(iface string, gw net.IP) bool {
 		}
 	}
 	return false
+}
+
+// BackupDefaultIsOSOwned reports whether iface has a NetworkManager DHCP default.
+func BackupDefaultIsOSOwned(iface string) bool {
+	for _, row := range ListSavedDefaults() {
+		if row.Iface == iface && row.Protocol == dhcpRouteProtocol {
+			return true
+		}
+	}
+	return false
+}
+
+// RetargetOwnedDefault moves a default route netshift installed onto a new gateway.
+// NetworkManager DHCP routes are left unchanged.
+func RetargetOwnedDefault(iface string, oldGW, newGW net.IP, metric int) error {
+	if iface == "" || newGW == nil {
+		return nil
+	}
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		return err
+	}
+	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if !isDefault(r) || len(r.MultiPath) > 0 {
+			continue
+		}
+		if metric > 0 && r.Priority != metric {
+			continue
+		}
+		if oldGW != nil && !gwEqual(r.Gw, oldGW) {
+			continue
+		}
+		if int(r.Protocol) == dhcpRouteProtocol {
+			continue
+		}
+		if gwEqual(r.Gw, newGW) {
+			continue
+		}
+		updated := r
+		updated.Gw = append(net.IP(nil), newGW.To4()...)
+		if err := netlink.RouteReplace(&updated); err != nil {
+			return err
+		}
+	}
+	return nil
 }

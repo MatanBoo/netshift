@@ -27,15 +27,25 @@ type Maintainer struct {
 	Log    *slog.Logger
 	Now    func() time.Time
 
-	mu          sync.Mutex
-	cancel      context.CancelFunc
-	iface       string
-	primary     string
-	metric      int
-	managed     bool
-	lease       Lease
-	running     bool
-	managedByOS func(string) bool
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	iface        string
+	primary      string
+	metric       int
+	managed      bool
+	lease        Lease
+	running      bool
+	managedByOS  func(string) bool
+	leaseApplied func(string, Lease)
+	skipReason   string
+}
+
+// SetLeaseApplied notifies the daemon after a lease address is applied.
+// The daemon route guard installs any default route.
+func (m *Maintainer) SetLeaseApplied(fn func(string, Lease)) {
+	m.mu.Lock()
+	m.leaseApplied = fn
+	m.mu.Unlock()
 }
 
 // SetManagedByOS skips Auto-DHCP when another OS manager already owns iface.
@@ -138,11 +148,11 @@ func (m *Maintainer) tick(ctx context.Context, iface, primary string, metric int
 		return
 	}
 	if err := CanManage(iface, primary); err != nil {
-		m.log().Debug("auto-dhcp skipped", "iface", iface, "err", err)
+		m.logSkip(iface, err.Error())
 		return
 	}
 	if m.osManaged(iface) {
-		m.log().Debug("auto-dhcp skipped; interface already managed", "iface", iface)
+		m.logSkip(iface, "interface already managed")
 		m.setManaged(false, Lease{})
 		return
 	}
@@ -155,6 +165,7 @@ func (m *Maintainer) tick(ctx context.Context, iface, primary string, metric int
 		return
 	}
 	if !view.Exists {
+		m.logSkip(iface, "interface does not exist")
 		m.setManaged(false, Lease{})
 		return
 	}
@@ -162,6 +173,7 @@ func (m *Maintainer) tick(ctx context.Context, iface, primary string, metric int
 	// up and do not send DHCPDiscover into a dead link, even if the NIC is
 	// administratively up.
 	if !view.Carrier {
+		m.logSkip(iface, "interface has no carrier")
 		m.setManaged(false, Lease{})
 		return
 	}
@@ -183,8 +195,10 @@ func (m *Maintainer) tick(ctx context.Context, iface, primary string, metric int
 
 	if AlreadyConfigured(view) && !managed {
 		// NetworkManager, dhcpcd, or another client already owns this link.
+		m.logSkip(iface, "interface already has an address and default route")
 		return
 	}
+	m.logSkip(iface, "")
 	if managed && !lease.RenewDue(m.now()) && view.HasIPv4 && view.HasDefaultRoute {
 		return
 	}
@@ -238,12 +252,29 @@ func (m *Maintainer) obtainAndApply(ctx context.Context, iface, primary string, 
 		return err
 	}
 	m.setManaged(true, lease)
+	m.mu.Lock()
+	hook := m.leaseApplied
+	m.mu.Unlock()
+	if hook != nil {
+		hook(iface, lease)
+	}
 	gw := ""
 	if lease.Gateway != nil {
 		gw = lease.Gateway.String()
 	}
 	m.log().Info("auto-dhcp lease applied", "iface", iface, "address", lease.IP.String(), "gateway", gw, "metric", metric)
 	return nil
+}
+
+func (m *Maintainer) logSkip(iface, reason string) {
+	m.mu.Lock()
+	prev := m.skipReason
+	m.skipReason = reason
+	m.mu.Unlock()
+	if reason == "" || reason == prev {
+		return
+	}
+	m.log().Info("dhcp skipped", "iface", iface, "reason", reason)
 }
 
 func (m *Maintainer) setManaged(managed bool, lease Lease) {

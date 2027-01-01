@@ -497,6 +497,29 @@ func TestCellularSaverDefaultsToBackupAndHonorsSelection(t *testing.T) {
 	}
 }
 
+func TestHealthWindowCoversFailedProbeCadence(t *testing.T) {
+	cfg := testConfig()
+	cfg.Probes.Interval = config.Duration(500 * time.Millisecond)
+	cfg.Probes.Timeout = config.Duration(400 * time.Millisecond)
+	cfg.Probes.Window = config.Duration(2 * time.Second)
+	cfg.Failover.MinSamples = 3
+	checker := &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := New(cfg, log, checker, &fakeProber{success: map[string]bool{"eth0": true, "usb0": true}}, &route.Memory{})
+	isolateVPN(d)
+
+	d.mu.Lock()
+	got := d.windowDurationLocked(d.primary, time.Now())
+	d.mu.Unlock()
+	want := (500 + 400) * time.Millisecond * 4
+	if got < want {
+		t.Fatalf("health window %s is shorter than the failed-probe cadence window %s", got, want)
+	}
+}
+
 func writeSysfsIface(t *testing.T, root, name, driver, operstate string) {
 	t.Helper()
 	dir := filepath.Join(root, "class", "net", name, "device")

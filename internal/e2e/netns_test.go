@@ -106,6 +106,8 @@ type lab struct {
 	backup      string
 	primaryAddr string
 	lossMode    string
+	lossPeerNS  string
+	lossPeerIf  string
 	procs       []*exec.Cmd
 	daemonLog   string
 }
@@ -268,39 +270,176 @@ func restorePrimary(t *testing.T, lab *lab) {
 
 func (l *lab) impairPrimary(t *testing.T) {
 	t.Helper()
+	if l.primaryProbeUnreachable(t) {
+		t.Fatalf("primary probe target 9.9.9.9:443 was already unreachable before impairment\n%s", l.failoverDump(t, "", ""))
+	}
 	cmd := exec.Command("ip", "netns", "exec", l.hostNS, "tc", "qdisc", "replace", "dev", l.primary, "root", "netem", "loss", "100%")
 	if out, err := cmd.CombinedOutput(); err == nil {
 		l.lossMode = "netem"
-		return
+		if l.primaryProbeUnreachable(t) {
+			t.Logf("primary impaired with tc netem loss 100%% on %s", l.primary)
+			return
+		}
+		// netem is egress-only, and a local drop can be hidden from the
+		// sender. Put the same loss on the peer so the probe path is cut
+		// on the far side of the veth as well.
+		peerNS, peerIf, ok := l.vethPeer(t, l.hostNS, l.primary)
+		if ok {
+			peerCmd := exec.Command("ip", "netns", "exec", peerNS, "tc", "qdisc", "replace", "dev", peerIf, "root", "netem", "loss", "100%")
+			if peerOut, peerErr := peerCmd.CombinedOutput(); peerErr == nil {
+				l.lossMode = "netem-both"
+				l.lossPeerNS = peerNS
+				l.lossPeerIf = peerIf
+				if l.primaryProbeUnreachable(t) {
+					t.Logf("primary netem on %s still passed probes; peer %s/%s netem made the probe target unreachable", l.primary, peerNS, peerIf)
+					return
+				}
+			} else {
+				t.Logf("peer tc netem failed (%v: %s)", peerErr, peerOut)
+			}
+		}
+		t.Logf("tc netem on %s did not make 9.9.9.9:443 unreachable from the primary; dropping primary egress instead\n%s", l.primary, l.qdiscStats(t))
+		l.restorePrimaryPath(t)
 	} else {
 		t.Logf("tc netem unavailable (%v: %s); dropping primary egress instead", err, out)
 	}
 	if _, err := exec.LookPath("iptables"); err == nil {
 		l.run(t, "ip", "netns", "exec", l.hostNS, "iptables", "-I", "OUTPUT", "-o", l.primary, "-j", "DROP")
 		l.lossMode = "iptables"
-		return
+		if l.primaryProbeUnreachable(t) {
+			t.Logf("primary impaired with iptables DROP on %s", l.primary)
+			return
+		}
+		l.restorePrimaryPath(t)
 	}
 	if _, err := exec.LookPath("nft"); err == nil {
 		l.run(t, "ip", "netns", "exec", l.hostNS, "nft", "add", "table", "ip", "netshift_e2e")
 		l.run(t, "ip", "netns", "exec", l.hostNS, "nft", "add", "chain", "ip", "netshift_e2e", "output", "{ type filter hook output priority 0 ; }")
 		l.run(t, "ip", "netns", "exec", l.hostNS, "nft", "add", "rule", "ip", "netshift_e2e", "output", "oifname", l.primary, "drop")
 		l.lossMode = "nft"
-		return
+		if l.primaryProbeUnreachable(t) {
+			t.Logf("primary impaired with nft drop on %s", l.primary)
+			return
+		}
+		l.restorePrimaryPath(t)
 	}
-	t.Fatal("need tc netem, iptables, or nft to simulate sustained packet loss")
+	t.Fatalf("primary probe target 9.9.9.9:443 stayed reachable after impairment\n%s", l.failoverDump(t, "", ""))
 }
 
 func (l *lab) restorePrimaryPath(t *testing.T) {
 	t.Helper()
 	switch l.lossMode {
-	case "netem":
+	case "netem", "netem-both":
 		_ = exec.Command("ip", "netns", "exec", l.hostNS, "tc", "qdisc", "del", "dev", l.primary, "root").Run()
+		if l.lossPeerNS != "" && l.lossPeerIf != "" {
+			_ = exec.Command("ip", "netns", "exec", l.lossPeerNS, "tc", "qdisc", "del", "dev", l.lossPeerIf, "root").Run()
+		}
 	case "iptables":
 		_ = exec.Command("ip", "netns", "exec", l.hostNS, "iptables", "-D", "OUTPUT", "-o", l.primary, "-j", "DROP").Run()
 	case "nft":
 		_ = exec.Command("ip", "netns", "exec", l.hostNS, "nft", "delete", "table", "ip", "netshift_e2e").Run()
 	}
 	l.lossMode = ""
+	l.lossPeerNS = ""
+	l.lossPeerIf = ""
+}
+
+// primaryProbeUnreachable dials the probe target the same way the daemon does:
+// TCP to 9.9.9.9:443, sourced from the primary address and bound to that NIC.
+func (l *lab) primaryProbeUnreachable(t *testing.T) bool {
+	t.Helper()
+	src := l.ifaceIPv4(t, l.primary)
+	script := `
+import socket, sys
+iface, src = sys.argv[1], sys.argv[2]
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(1.0)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())
+s.bind((src, 0))
+try:
+    s.connect(("9.9.9.9", 443))
+except Exception:
+    sys.exit(1)
+sys.exit(0)
+`
+	for i := 0; i < 3; i++ {
+		cmd := exec.Command("ip", "netns", "exec", l.hostNS, "python3", "-c", script, l.primary, src)
+		if err := cmd.Run(); err == nil {
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return true
+}
+
+func (l *lab) ifaceIPv4(t *testing.T, iface string) string {
+	t.Helper()
+	out := l.output(t, "ip", "netns", "exec", l.hostNS, "ip", "-4", "-o", "addr", "show", "dev", iface)
+	for _, field := range strings.Fields(out) {
+		if strings.Contains(field, ".") && strings.Contains(field, "/") {
+			return strings.Split(field, "/")[0]
+		}
+	}
+	t.Fatalf("no IPv4 address on %s:\n%s", iface, out)
+	return ""
+}
+
+func (l *lab) vethPeer(t *testing.T, ns, iface string) (string, string, bool) {
+	t.Helper()
+	iflink := strings.TrimSpace(l.output(t, "ip", "netns", "exec", ns, "cat", "/sys/class/net/"+iface+"/iflink"))
+	for _, other := range []string{l.priNS, l.bakNS, l.inetNS, l.hostNS} {
+		if other == "" || other == ns {
+			continue
+		}
+		listing := l.output(t, "ip", "netns", "exec", other, "ip", "-o", "link", "show")
+		for _, line := range strings.Split(listing, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			idx := strings.TrimSuffix(fields[0], ":")
+			name := strings.TrimSuffix(fields[1], ":")
+			name = strings.Split(name, "@")[0]
+			if idx == iflink {
+				return other, name, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func (l *lab) qdiscStats(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(l.outputAllowFail("ip", "netns", "exec", l.hostNS, "tc", "-s", "qdisc", "show", "dev", l.primary))
+	if l.lossPeerNS != "" && l.lossPeerIf != "" {
+		b.WriteString(l.outputAllowFail("ip", "netns", "exec", l.lossPeerNS, "tc", "-s", "qdisc", "show", "dev", l.lossPeerIf))
+	}
+	return b.String()
+}
+
+func (l *lab) failoverDump(t *testing.T, bin, sock string) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("routes:\n")
+	b.WriteString(l.outputAllowFail("ip", "netns", "exec", l.hostNS, "ip", "route"))
+	b.WriteString("\nqdisc:\n")
+	b.WriteString(l.qdiscStats(t))
+	if bin != "" && sock != "" {
+		b.WriteString("status:\n")
+		b.WriteString(l.outputAllowFail("ip", "netns", "exec", l.hostNS, bin, "status", "--json", "--socket", sock))
+		b.WriteString("\n")
+	}
+	logs, _ := os.ReadFile(l.daemonLog)
+	b.WriteString("logs:\n")
+	b.Write(logs)
+	return b.String()
+}
+
+func (l *lab) outputAllowFail(args ...string) string {
+	cmd := exec.Command(args[0], args[1:]...)
+	out, _ := cmd.CombinedOutput()
+	return string(out)
 }
 
 func netshiftBin(t *testing.T) string {
@@ -376,8 +515,7 @@ func waitActive(t *testing.T, lab *lab, bin, sock, want string, timeout time.Dur
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	logs, _ := os.ReadFile(lab.daemonLog)
-	t.Fatalf("timed out waiting for active %s, last active=%s mode=%s\n%s", want, last.Active, last.Mode, logs)
+	t.Fatalf("timed out waiting for active %s, last active=%s mode=%s\n%s", want, last.Active, last.Mode, lab.failoverDump(t, bin, sock))
 }
 
 func mustStatus(t *testing.T, lab *lab, bin, sock string) api.Status {

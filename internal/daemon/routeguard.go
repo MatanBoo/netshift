@@ -4,6 +4,9 @@ import (
 	"github.com/MatanBoo/netshift/internal/route"
 )
 
+// ensureDefaultRoute is the guarded emergency restore. It may install a
+// default route only when the host currently has none. Normal route changes
+// go through commitRoutes.
 func (d *Daemon) ensureDefaultRoute(reason string) {
 	d.mu.Lock()
 	now := d.clock()

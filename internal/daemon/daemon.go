@@ -65,6 +65,7 @@ type Daemon struct {
 	cfgPath   string
 
 	autoDHCP          bool
+	dhcpSkip          string
 	ecoStandby        bool
 	configuredPrimary string
 	configuredBackup  string
@@ -73,7 +74,10 @@ type Daemon struct {
 	lastPrimaryLive   string
 	lastBackupLive    string
 	savedDefaults     []route.SavedDefault
+	removedIfaces     []string
 	desktopRoute      route.Spec
+	desktopRouteRole  string
+	routeNote         string
 	routeBackoffUntil time.Time
 	detector          tether.Detector
 	maintainer        *dhcp.Maintainer
@@ -200,6 +204,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 	d.refreshManagersLocked()
 	d.initRuntime()
 	d.syncEngineSettingsLocked()
+	d.bindMaintainer(d.maintainer)
 	return d
 }
 
@@ -247,6 +252,19 @@ func (d *Daemon) SetMaintainer(m *dhcp.Maintainer) {
 	d.mu.Lock()
 	d.maintainer = m
 	d.mu.Unlock()
+	d.bindMaintainer(m)
+}
+
+func (d *Daemon) bindMaintainer(m *dhcp.Maintainer) {
+	if m == nil {
+		return
+	}
+	m.SetLeaseApplied(func(iface string, lease dhcp.Lease) {
+		if lease.Gateway != nil {
+			route.RememberGateway(iface, lease.Gateway)
+		}
+		_ = d.commitRoutes("dhcp-lease")
+	})
 }
 
 // SetDetector overrides USB tethering detection. Used by tests.
@@ -567,6 +585,16 @@ func (d *Daemon) rememberGatewayLocked(iface *ifaceRuntime, link probe.LinkStatu
 	if iface == nil {
 		return link
 	}
+	// A renewed lease can advertise a new router while the old default route
+	// is still installed. Prefer that lease gateway until the route guard
+	// retargets the route; otherwise the stale nexthop is cached again.
+	if leaseGW := cloneIPv4(route.LeaseGateway(iface.cfg.Name)); leaseGW != nil && link.Exists && link.LinkUp && link.HasIP && route.GatewayOnLink(iface.cfg.Name, leaseGW) {
+		link.Gateway = leaseGW
+		link.HasGW = true
+		iface.lastGW = leaseGW
+		route.RememberGateway(iface.cfg.Name, leaseGW)
+		return link
+	}
 	if link.HasGW && link.Gateway != nil {
 		if gw := cloneIPv4(link.Gateway); gw != nil {
 			iface.lastGW = gw
@@ -846,6 +874,7 @@ func (d *Daemon) Status() api.Status {
 	if d.desktop {
 		st.DesktopProfile = true
 	}
+	st.RouteNote = d.routeNote
 	d.fillStatusLocked(&st)
 	if ev, ok := d.hist.Last(); ok {
 		st.LastSwitch = &api.LastSwitch{
@@ -1122,7 +1151,7 @@ func (d *Daemon) maintainPrimary() {
 	}
 	d.mu.Unlock()
 	if removed != "" {
-		d.dropRemovedInterfaceRoutes([]string{removed})
+		d.queueRemovedInterfaceRoutes([]string{removed})
 	}
 }
 
@@ -1214,19 +1243,26 @@ func (d *Daemon) maintainBackup() {
 	}
 	d.mu.Unlock()
 	if removed != "" {
-		d.dropRemovedInterfaceRoutes([]string{removed})
+		d.queueRemovedInterfaceRoutes([]string{removed})
 	}
 
 	if maintainer == nil {
 		return
 	}
 	if !autoDHCP {
+		d.logDHCPSkip(live, "auto_dhcp is disabled")
+		maintainer.Stop()
+		return
+	}
+	if live == "" || strings.EqualFold(live, "auto") {
+		d.logDHCPSkip(live, "backup interface is not resolved")
 		maintainer.Stop()
 		return
 	}
 	d.mu.Lock()
 	d.refreshManagersLocked()
 	managed := d.nmSnap.Managed(live)
+	owner := d.nmSnap.Owner(live)
 	d.mu.Unlock()
 	maintainer.SetManagedByOS(func(iface string) bool {
 		d.mu.Lock()
@@ -1235,10 +1271,23 @@ func (d *Daemon) maintainBackup() {
 	})
 	if managed {
 		// NetworkManager, systemd-networkd, or dhcpcd already owns DHCP here.
+		d.logDHCPSkip(live, "interface is managed by "+owner)
 		maintainer.Stop()
 		return
 	}
+	d.logDHCPSkip(live, "")
 	maintainer.Ensure(live, primary, metric)
+}
+
+func (d *Daemon) logDHCPSkip(iface, reason string) {
+	d.mu.Lock()
+	prev := d.dhcpSkip
+	d.dhcpSkip = reason
+	d.mu.Unlock()
+	if reason == "" || reason == prev {
+		return
+	}
+	d.log.Info("dhcp skipped", "iface", iface, "reason", reason)
 }
 
 func ParseLogLevel(level string) slog.Level {
@@ -1398,7 +1447,15 @@ func (d *Daemon) windowDurationLocked(iface *ifaceRuntime, now time.Time) time.D
 	if minSamples < 1 {
 		minSamples = 1
 	}
-	need := interval * time.Duration(minSamples+1)
+	// A failed probe occupies the timeout before the next interval starts.
+	// Sizing the window from the interval alone can leave fewer than
+	// min_samples failed rounds, so 100% loss stays unknown and never
+	// fails over.
+	timeout := d.cfg.Probes.Timeout.Duration()
+	if timeout < 0 {
+		timeout = 0
+	}
+	need := (interval + timeout) * time.Duration(minSamples+1)
 	if need > base {
 		return need
 	}

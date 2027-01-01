@@ -50,6 +50,16 @@ func (d *Daemon) applyIPv6() {
 	snaps := d.snapshotsLocked(now)
 	plan := d.buildRoutePlanLocked(active, snaps)
 	req := ipv6RequestFromPlan(d.cfg.IPv6.Mode, active, plan)
+	if d.desktop {
+		kept := req.WANs[:0]
+		for _, wan := range req.WANs {
+			if d.nmSnap.Managed(wan.Name) {
+				continue
+			}
+			kept = append(kept, wan)
+		}
+		req.WANs = kept
+	}
 	d.mu.Unlock()
 	if mgr == nil {
 		return
@@ -151,6 +161,8 @@ func (d *Daemon) UpdateIPv6(req api.IPv6Request) error {
 			d.log.Warn("could not persist ipv6.mode to config.yaml; keeping the runtime setting", "path", path, "err", err)
 		}
 	}
-	d.applyIPv6()
+	if err := d.commitRoutes("ipv6-mode"); err != nil {
+		d.log.Warn("route reconcile failed after ipv6 mode update", "err", err)
+	}
 	return d.persistRuntimeState()
 }
