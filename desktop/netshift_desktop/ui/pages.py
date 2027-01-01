@@ -34,6 +34,7 @@ from ..settings_store import SettingsStore
 from .widgets import Card, LatencyGraph, LinkCard
 
 Mutate = Callable[[], None]
+RequestFn = Callable[..., None]
 
 
 def _scroll(inner: QWidget) -> QScrollArea:
@@ -125,12 +126,14 @@ class LinksPage(QWidget):
         tr: Translator,
         client: ApiClient,
         on_changed: Mutate,
+        request: RequestFn | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.tr = tr
         self.client = client
         self.on_changed = on_changed
+        self.request = request
         inner = QWidget()
         self.layout_inner = QVBoxLayout(inner)
         self.priority = QGroupBox()
@@ -354,6 +357,15 @@ class LinksPage(QWidget):
         self._post("/switch", {"target": role})
 
     def _post(self, path: str, payload: dict | None = None) -> None:
+        if self.request:
+            self.request(
+                "post",
+                path,
+                payload or {},
+                on_ok=lambda _data: self.on_changed(),
+                on_fail=lambda message: QMessageBox.warning(self, self.tr.t("requestFailed"), message),
+            )
+            return
         try:
             self.client.post(path, payload or {})
             self.on_changed()
@@ -367,12 +379,14 @@ class NetworkPage(QWidget):
         tr: Translator,
         client: ApiClient,
         on_changed: Mutate,
+        request: RequestFn | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.tr = tr
         self.client = client
         self.on_changed = on_changed
+        self.request = request
         inner = QWidget()
         layout = QVBoxLayout(inner)
         self.dhcp = QGroupBox()
@@ -543,19 +557,35 @@ class NetworkPage(QWidget):
         self._post("/auto-dhcp", {"enabled": enabled})
 
     def _speedtest(self) -> None:
-        try:
-            result = self.client.post("/speedtest", {"interface": self.speed_iface.currentData()})
+        def _show(data: dict) -> None:
+            result = data.get("result") if isinstance(data, dict) else data
+            if not isinstance(result, dict):
+                result = {}
             self.speed_result.setText(
                 f"{self.tr.t('download')} {ltr(str(result.get('download_mbps')) + ' Mbps')}  "
                 f"{self.tr.t('upload')} {ltr(str(result.get('upload_mbps')) + ' Mbps')}  "
                 f"{self.tr.t('ping')} {ltr(str(result.get('ping_ms')) + ' ms')}"
             )
+
+        if self.request:
+            self.request(
+                "post",
+                "/speedtest",
+                {"interface": self.speed_iface.currentData()},
+                on_ok=_show,
+                on_fail=lambda message: QMessageBox.warning(self, self.tr.t("requestFailed"), message),
+            )
+            return
+        try:
+            _show({"result": self.client.post("/speedtest", {"interface": self.speed_iface.currentData()})})
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, self.tr.t("requestFailed"), str(exc))
 
     def _doctor(self) -> None:
-        try:
-            report = self.client.doctor()
+        def _show(data: dict) -> None:
+            report = data.get("doctor") if isinstance(data, dict) and "doctor" in data else data
+            if not isinstance(report, dict):
+                report = {}
             lines = [
                 self.tr.t(
                     "doctorSummary",
@@ -567,10 +597,29 @@ class NetworkPage(QWidget):
             for check in report.get("checks") or []:
                 lines.append(f"{check.get('status', '').upper()}  {check.get('name')}: {check.get('detail')}")
             self.doctor_out.setText("\n".join(lines))
+
+        if self.request:
+            self.request(
+                "doctor",
+                on_ok=_show,
+                on_fail=lambda message: QMessageBox.warning(self, self.tr.t("requestFailed"), message),
+            )
+            return
+        try:
+            _show(self.client.doctor())
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, self.tr.t("requestFailed"), str(exc))
 
     def _post(self, path: str, payload: dict | None = None) -> None:
+        if self.request:
+            self.request(
+                "post",
+                path,
+                payload or {},
+                on_ok=lambda _data: self.on_changed(),
+                on_fail=lambda message: QMessageBox.warning(self, self.tr.t("requestFailed"), message),
+            )
+            return
         try:
             self.client.post(path, payload or {})
             self.on_changed()

@@ -34,6 +34,22 @@ Run the monitoring and failover service.
 See
 .BR netshiftd (8).
 .TP
+.B service " [status|start|stop|restart|desktop\-defaults]"
+Show or change the systemd unit.
+.B start
+runs
+.BR "systemctl enable \-\-now netshift" .
+.B desktop\-defaults
+applies the laptop profile used by
+.BR netshift\-desktop :
+localhost Web UI, NetworkManager coexistence,
+.BR primary=auto ,
+and
+.BR backup=auto .
+These commands match the desktop
+.B Install / Start service
+action.
+.TP
 .B status " [" \-\-json "] [" \-\-socket " path] [" \-\-config " path]"
 Print the active interface, mode, per-WAN health, uptime, and last switch.
 .TP

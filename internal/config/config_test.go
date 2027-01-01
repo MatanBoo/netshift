@@ -295,11 +295,16 @@ auto_detect_usb: false
 	}
 }
 
-func TestValidateRejectsPrimaryAuto(t *testing.T) {
+func TestValidateAllowsPrimaryAuto(t *testing.T) {
 	cfg := Defaults()
 	cfg.Interfaces.Primary.Name = "auto"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "cannot be") {
-		t.Fatalf("expected primary auto rejection, got %v", err)
+	cfg.Interfaces.Backup.Name = "auto"
+	cfg.NormalizeInterfaces()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("primary auto should be valid for laptops: %v", err)
+	}
+	if !cfg.PrimaryIsAuto() || !cfg.BackupIsAuto() {
+		t.Fatalf("expected auto roles, got primary=%s backup=%s", cfg.Interfaces.Primary.Name, cfg.Interfaces.Backup.Name)
 	}
 }
 

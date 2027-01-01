@@ -36,8 +36,15 @@ class LaunchTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             window.reconnect()
-            self.app.processEvents()
+            deadline = __import__("time").monotonic() + 3.0
+            while not window.connected and __import__("time").monotonic() < deadline:
+                self.app.processEvents()
+                __import__("time").sleep(0.02)
             self.assertTrue(window.connected)
+            deadline = __import__("time").monotonic() + 2.0
+            while (not window.status or window.status.get("active") != "eth0") and __import__("time").monotonic() < deadline:
+                self.app.processEvents()
+                __import__("time").sleep(0.02)
             self.assertEqual(window.status.get("active"), "eth0")
             pixmap = window.grab()
             self.assertFalse(pixmap.isNull())

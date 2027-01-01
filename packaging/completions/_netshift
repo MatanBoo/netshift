@@ -5,6 +5,7 @@ _netshift() {
 	local -a commands
 	commands=(
 		'daemon:run the monitoring and failover service'
+		'service:show or change the systemd unit'
 		'status:show active interface, mode, and per-WAN health'
 		'switch:force traffic onto one WAN and enter manual mode'
 		'auto:return to automatic failover'
@@ -114,6 +115,9 @@ _netshift() {
 					;;
 				validate|daemon)
 					_arguments '--config[config file]:file:_files'
+					;;
+				service)
+					_arguments '1:action:(status start stop restart desktop-defaults)'
 					;;
 				config)
 					_arguments '1:action:(show validate apply confirm rollback status)' '2:path:_files' '--confirm' '--timeout[rollback window]:timeout:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'

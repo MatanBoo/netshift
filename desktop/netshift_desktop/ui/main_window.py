@@ -24,19 +24,13 @@ from PySide6.QtWidgets import (
 )
 
 from ..api_client import ApiClient
-from ..errors import (
-    AuthRequired,
-    DaemonNotInstalled,
-    DaemonNotRunning,
-    SocketPermissionDenied,
-    WrongPassword,
-)
 from ..formatutil import ltr
-from ..i18n import Translator, is_rtl
-from ..live import LiveWorker
+from ..i18n import Translator
+from ..live import ConnectWorker, LiveWorker, RequestWorker, ServiceWorker
 from ..menu import PAGES
 from ..paths import LANGS
 from ..search import SearchEntry, build_index, query
+from ..service import daemon_missing, needed_action
 from ..settings_store import SettingsStore
 from ..tray_state import active_metrics, detect_events, tray_state
 from .icons import app_icon, tray_icon
@@ -78,6 +72,11 @@ class MainWindow(QMainWindow):
         self.live_mode = "down"
         self._prev_status: dict[str, Any] | None = None
         self.worker: LiveWorker | None = None
+        self.connector: ConnectWorker | None = None
+        self.requests: list[RequestWorker] = []
+        self.service_worker: ServiceWorker | None = None
+        self._connect_attempts = 0
+        self._service_busy = False
         self.setObjectName("central")
         self.resize(1040, 700)
         self.setWindowIcon(app_icon())
@@ -103,8 +102,8 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.empty = EmptyState()
         self.overview = OverviewPage(self.tr)
-        self.links = LinksPage(self.tr, self.client, self.refresh_now)
-        self.network = NetworkPage(self.tr, self.client, self.refresh_now)
+        self.links = LinksPage(self.tr, self.client, self.refresh_now, self._run_request)
+        self.network = NetworkPage(self.tr, self.client, self.refresh_now, self._run_request)
         self.history_page = HistoryPage(self.tr)
         self.settings_page = SettingsPage(self.tr, self.store, self.apply_settings)
         self.stack.addWidget(self.empty)
@@ -122,6 +121,7 @@ class MainWindow(QMainWindow):
         self.search.textEdited.connect(self._update_search)
         self.search.returnPressed.connect(self._activate_search)
         self.completer.activated.connect(self._activate_completion)
+        self.empty.action.clicked.connect(self._install_or_start_service)
 
         self.tray = QSystemTrayIcon(tray_icon("down"), self)
         self.tray_menu = QMenu()
@@ -200,54 +200,73 @@ class MainWindow(QMainWindow):
 
     def reconnect(self) -> None:
         self._stop_worker()
-        try:
-            self.client.connect()
-            self.connected = True
-            self._show_pages()
-            self.refresh_now()
-            self._start_worker()
-        except AuthRequired:
-            self._ask_password()
-        except WrongPassword:
-            self.connected = False
-            self._show_empty("wrongPassword", "wrongPasswordHelp")
-        except SocketPermissionDenied:
-            # Fall back already attempted inside connect(); if we land here HTTP also failed.
-            try:
-                self.client.transport = "http"
-                self.client._ensure_http_auth()
-                self.client.status()
-                self.connected = True
-                self._show_pages()
-                self.refresh_now()
-                self._start_worker()
-            except AuthRequired:
-                self._ask_password()
-            except Exception:
-                self.connected = False
-                self._show_empty("socketPermission", "socketPermissionHelp")
-        except DaemonNotInstalled:
-            self.connected = False
-            self._show_empty("daemonNotInstalled", "daemonNotInstalledHelp")
-        except DaemonNotRunning:
-            self.connected = False
-            self._show_empty("daemonNotRunning", "daemonNotRunningHelp")
-        except Exception as exc:  # noqa: BLE001
-            self.connected = False
-            self._show_empty("daemonNotRunning", "daemonNotRunningHelp")
-            self.conn_label.setText(str(exc))
+        self._stop_connector()
+        self.connected = False
+        self._show_connecting()
+        self.connector = ConnectWorker(self.client, parent=self, loop=True)
+        self.connector.succeeded.connect(self._on_connected)
+        self.connector.failed.connect(self._on_connect_failed)
+        self.connector.attempt.connect(self._on_connect_attempt)
+        self.connector.start()
         self._update_tray()
 
     def refresh_now(self) -> None:
         if not self.connected:
             return
-        try:
-            status = self.client.status()
-            history = self.client.history(50)
-            self._apply_snapshot({"status": status, "history": history})
-        except Exception:
-            self.connected = False
+        self._run_request("status")
+
+    def _on_connect_attempt(self, count: int) -> None:
+        self._connect_attempts = count
+
+    def _on_connected(self, client: ApiClient) -> None:
+        if self.sender() is not self.connector:
+            return
+        self.client.adopt(client)
+        self.connected = True
+        self._show_pages()
+        self.refresh_now()
+        self._start_worker()
+        self._update_tray()
+
+    def _on_connect_failed(self, kind: str, message: str) -> None:
+        if self.sender() is not self.connector:
+            return
+        self.connected = False
+        if kind == "AuthRequired":
+            self._stop_connector()
+            self._ask_password()
+            return
+        if kind == "WrongPassword":
+            self._stop_connector()
+            self._show_empty("wrongPassword", "wrongPasswordHelp")
             self._update_tray()
+            return
+        if kind == "SocketPermissionDenied":
+            self._show_empty("socketPermission", "socketPermissionHelp", action=False)
+            self._update_tray()
+            return
+        if kind == "DaemonNotInstalled" or daemon_missing():
+            self._show_service_screen("daemonNotInstalled", "daemonNotInstalledHelp")
+        else:
+            self._show_service_screen("daemonNotRunning", "daemonNotRunningHelp")
+        if message:
+            self.empty.set_status(message)
+        self._update_tray()
+
+    def _show_connecting(self) -> None:
+        self.empty.set_text(self.tr.t("connectingDaemon"), self.tr.t("connectingDaemonHelp"))
+        self.empty.set_action("", False)
+        self.empty.set_status("")
+        self.stack.setCurrentWidget(self.empty)
+
+    def _show_service_screen(self, title_key: str, detail_key: str) -> None:
+        action = needed_action()
+        label = self.tr.t("installService") if action == "install" else self.tr.t("startService")
+        self.empty.set_text(self.tr.t(title_key), self.tr.t(detail_key))
+        self.empty.set_action(label, True)
+        self.stack.setCurrentWidget(self.empty)
+        self.status = None
+        self._refresh_pages()
 
     def _apply_snapshot(self, payload: dict[str, Any]) -> None:
         status = payload.get("status") if isinstance(payload.get("status"), dict) else payload
@@ -283,8 +302,10 @@ class MainWindow(QMainWindow):
         row = max(self.sidebar.currentRow(), 0)
         self.stack.setCurrentIndex(self._page_index[PAGES[row].page])
 
-    def _show_empty(self, title_key: str, detail_key: str) -> None:
+    def _show_empty(self, title_key: str, detail_key: str, action: bool = False) -> None:
         self.empty.set_text(self.tr.t(title_key), self.tr.t(detail_key))
+        self.empty.set_action("", action)
+        self.empty.set_status("")
         self.stack.setCurrentWidget(self.empty)
         self.status = None
         self._refresh_pages()
@@ -329,19 +350,72 @@ class MainWindow(QMainWindow):
         self.search.clear()
 
     def _start_worker(self) -> None:
-        self.worker = LiveWorker(self.client)
+        self._stop_worker()
+        self._stop_connector()
+        self.worker = LiveWorker(self.client, parent=self)
         self.worker.snapshot.connect(self._apply_snapshot)
         self.worker.connection.connect(self._set_live_mode)
-        self.worker.failed.connect(lambda _msg: None)
+        self.worker.failed.connect(self._on_live_failed)
         self.worker.start()
 
     def _stop_worker(self) -> None:
         if self.worker:
-            self.worker.stop()
-            if not self.worker.wait(3000):
-                self.worker.terminate()
-                self.worker.wait(1000)
+            worker = self.worker
+            worker.stop()
+            finished = worker.wait(5000)
+            if not finished:
+                worker.terminate()
+                worker.wait(1000)
             self.worker = None
+
+    def _stop_connector(self) -> None:
+        if self.connector:
+            self.connector.stop()
+            self.connector.wait(2500)
+            self.connector = None
+
+    def _on_live_failed(self, _msg: str) -> None:
+        # LiveWorker already backs off. Keep the window responsive and show
+        # the service screen if the daemon disappeared.
+        self.connected = False
+        if daemon_missing():
+            self._show_service_screen("daemonNotInstalled", "daemonNotInstalledHelp")
+        else:
+            self._show_service_screen("daemonNotRunning", "daemonNotRunningHelp")
+        self._update_tray()
+
+    def _run_request(
+        self,
+        method: str,
+        path: str = "",
+        payload: dict | None = None,
+        on_ok=None,
+        on_fail=None,
+    ) -> None:
+        worker = RequestWorker(self.client, method, path, payload or {}, parent=self)
+        self.requests.append(worker)
+
+        def _ok(payload_out: object) -> None:
+            data = payload_out if isinstance(payload_out, dict) else {}
+            client = data.get("client")
+            if isinstance(client, ApiClient):
+                self.client.adopt(client)
+            if on_ok:
+                on_ok(data)
+            elif method == "status":
+                self._apply_snapshot(data)
+            if worker in self.requests:
+                self.requests.remove(worker)
+
+        def _fail(message: str) -> None:
+            if on_fail:
+                on_fail(message)
+            if worker in self.requests:
+                self.requests.remove(worker)
+
+        worker.succeeded.connect(_ok)
+        worker.failed.connect(_fail)
+        worker.start()
 
     def _set_live_mode(self, mode: str) -> None:
         self.live_mode = mode
@@ -387,38 +461,34 @@ class MainWindow(QMainWindow):
         self.store.set("password", text)
         self.store.save()
         self.client.password = text
-        try:
-            self.client.transport = "http"
-            self.client.login(text)
-            self.client.status()
+        self.client.transport = "http"
+
+        def _ok(data: dict) -> None:
             self.connected = True
             self._show_pages()
             self.refresh_now()
             self._start_worker()
-        except WrongPassword:
-            self.connected = False
-            self._show_empty("wrongPassword", "wrongPasswordHelp")
-        except Exception:
+
+        def _fail(_message: str) -> None:
             self.connected = False
             self._show_empty("wrongPassword", "wrongPasswordHelp")
 
+        self._run_request("login", payload={"password": text}, on_ok=_ok, on_fail=_fail)
+
     def _quick(self, path: str) -> None:
-        try:
-            self.client.post(path, {})
-            self.refresh_now()
-        except Exception:
-            pass
+        self._run_request("post", path, {}, on_ok=lambda _data: self.refresh_now())
 
     def _quick_role(self, role: str) -> None:
         if not self.status:
             return
         for iface in self.status.get("interfaces") or []:
             if iface.get("role") == role or (role == "primary" and iface.get("priority") == 1):
-                try:
-                    self.client.post("/switch", {"target": iface.get("name")})
-                    self.refresh_now()
-                except Exception:
-                    pass
+                self._run_request(
+                    "post",
+                    "/switch",
+                    {"target": iface.get("name")},
+                    on_ok=lambda _data: self.refresh_now(),
+                )
                 return
 
     def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
@@ -441,6 +511,39 @@ class MainWindow(QMainWindow):
         self._stop_worker()
         event.accept()
 
+    def _install_or_start_service(self) -> None:
+        if self._service_busy:
+            return
+        self._service_busy = True
+        action = needed_action()
+        self.empty.set_status(self.tr.t("serviceActionBusy"))
+        self.service_worker = ServiceWorker(action, parent=self)
+        self.service_worker.finished_with.connect(self._on_service_finished)
+        self.service_worker.start()
+
+    def _on_service_finished(self, code: int, detail: str) -> None:
+        self._service_busy = False
+        self.service_worker = None
+        if code != 0:
+            self.empty.set_status(self.tr.t("serviceActionFailed", error=detail or str(code)))
+            return
+        self.empty.set_status(self.tr.t("serviceActionDone"))
+        self.reconnect()
+
     def shutdown(self) -> None:
+        self._stop_connector()
         self._stop_worker()
+        if self.service_worker:
+            self.service_worker.wait(2500)
+            self.service_worker = None
+        for worker in list(self.requests):
+            worker.wait(2500)
+        self.requests.clear()
+        from PySide6.QtCore import QThread
+
+        for thread in self.findChildren(QThread):
+            if thread.isRunning():
+                if hasattr(thread, "stop"):
+                    thread.stop()
+                thread.wait(2500)
         self.tray.hide()

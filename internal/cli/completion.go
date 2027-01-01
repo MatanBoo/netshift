@@ -33,7 +33,7 @@ func completionScript(shell string) (string, bool) {
 	}
 }
 
-const completionCommands = "daemon status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate config support-bundle completion version help"
+const completionCommands = "daemon service status switch auto auto-dhcp cellular-saver usage data-cap test-failover thresholds profile nm network-manager netmgr balance vpn metrics notify web-auth web web-lang interfaces hooks dns conntrack ipv6 rpfilter rp-filter rp_filter recovery doctor speedtest integrations history init validate config support-bundle completion version help"
 
 const bashCompletion = `# bash completion for netshift
 _netshift() {
@@ -135,6 +135,10 @@ _netshift() {
 			COMPREPLY=( $(compgen -W "--config" -- "${cur}") )
 			COMPREPLY+=( $(compgen -f -- "${cur}") )
 			;;
+		service)
+			COMPREPLY=( $(compgen -W "status start stop restart desktop-defaults" -- "${cur}") )
+			return 0
+			;;
 		config)
 			COMPREPLY=( $(compgen -W "show validate apply confirm rollback status --confirm --timeout --json --socket --config" -- "${cur}") )
 			COMPREPLY+=( $(compgen -f -- "${cur}") )
@@ -162,6 +166,7 @@ _netshift() {
 	local -a commands
 	commands=(
 		'daemon:run the monitoring and failover service'
+		'service:show or change the systemd unit'
 		'status:show active interface, mode, and per-WAN health'
 		'switch:force traffic onto one WAN and enter manual mode'
 		'auto:return to automatic failover'
@@ -272,6 +277,9 @@ _netshift() {
 				validate|daemon)
 					_arguments '--config[config file]:file:_files'
 					;;
+				service)
+					_arguments '1:action:(status start stop restart desktop-defaults)'
+					;;
 				config)
 					_arguments '1:action:(show validate apply confirm rollback status)' '2:path:_files' '--confirm' '--timeout[rollback window]:timeout:' '--json' '--socket[daemon Unix socket]:path:_files' '--config[config file]:file:_files'
 					;;
@@ -295,6 +303,7 @@ _netshift "$@"
 const fishCompletion = `# fish completion for netshift
 complete -c netshift -f
 complete -c netshift -n '__fish_use_subcommand' -a daemon -d 'Run the monitoring and failover service'
+complete -c netshift -n '__fish_use_subcommand' -a service -d 'Show or change the systemd unit'
 complete -c netshift -n '__fish_use_subcommand' -a status -d 'Show active interface, mode, and per-WAN health'
 complete -c netshift -n '__fish_use_subcommand' -a switch -d 'Force traffic onto one WAN'
 complete -c netshift -n '__fish_use_subcommand' -a auto -d 'Return to automatic failover'

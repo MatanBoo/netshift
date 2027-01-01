@@ -96,6 +96,89 @@ func TestResolveBackup(t *testing.T) {
 	}
 }
 
+func TestDetectBluetoothPAN(t *testing.T) {
+	root := t.TempDir()
+	writeIface(t, root, "wlan0", "iwlwifi", "up")
+	writeIface(t, root, "bnep0", "bnep", "up")
+	d := Detector{SysRoot: root}
+	if !d.IsTether("bnep0", "wlan0") {
+		t.Fatal("Bluetooth PAN should count as a tether")
+	}
+	if got := d.Detect("wlan0"); got != "bnep0" {
+		t.Fatalf("Detect bluetooth: %q", got)
+	}
+}
+
+func TestDetectPrimaryPrefersDefaultRouteWifi(t *testing.T) {
+	root := t.TempDir()
+	writeIface(t, root, "wlan0", "iwlwifi", "up")
+	writeIface(t, root, "enp1s0", "e1000e", "down")
+	writeIface(t, root, "usb0", "cdc_ether", "up")
+	route := filepath.Join(t.TempDir(), "route")
+	body := "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n" +
+		"wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n" +
+		"usb0\t00000000\t81A8C0\t0003\t0\t0\t700\t00000000\t0\t0\t0\n"
+	if err := os.WriteFile(route, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := Detector{SysRoot: root, RoutePath: route}
+	if got := d.DetectPrimary(); got != "wlan0" {
+		t.Fatalf("primary=%q", got)
+	}
+	if got := d.DetectStandby("wlan0"); got != "usb0" {
+		t.Fatalf("backup=%q", got)
+	}
+}
+
+func TestDetectPrimaryFollowsEthernetWhenItBecomesDefault(t *testing.T) {
+	root := t.TempDir()
+	writeIface(t, root, "wlan0", "iwlwifi", "up")
+	writeIface(t, root, "enp1s0", "e1000e", "up")
+	route := filepath.Join(t.TempDir(), "route")
+	body := "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n" +
+		"enp1s0 00000000 0101A8C0 0003 0 0 100 00000000 0 0 0\n" +
+		"wlan0 00000000 0101A8C0 0003 0 0 600 00000000 0 0 0\n"
+	if err := os.WriteFile(route, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := Detector{SysRoot: root, RoutePath: route}
+	if got := d.DetectPrimary(); got != "enp1s0" {
+		t.Fatalf("primary=%q", got)
+	}
+	if got := d.DetectStandby("enp1s0"); got != "wlan0" {
+		t.Fatalf("backup=%q", got)
+	}
+}
+
+func TestDetectPrimaryKeepsWifiWhenOnlyTetherHasDefaultRoute(t *testing.T) {
+	root := t.TempDir()
+	writeIface(t, root, "wlan0", "iwlwifi", "down")
+	writeIface(t, root, "usb0", "cdc_ether", "up")
+	route := filepath.Join(t.TempDir(), "route")
+	body := "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n" +
+		"usb0 00000000 81A8C0 0003 0 0 100 00000000 0 0 0\n"
+	if err := os.WriteFile(route, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := Detector{SysRoot: root, RoutePath: route}
+	if got := d.DetectPrimary(); got != "wlan0" {
+		t.Fatalf("primary=%q", got)
+	}
+}
+
+func TestDetectStandbySecondAdapter(t *testing.T) {
+	root := t.TempDir()
+	writeIface(t, root, "wlan0", "iwlwifi", "up")
+	writeIface(t, root, "enp1s0", "e1000e", "up")
+	d := Detector{SysRoot: root}
+	if got := d.Detect("wlan0"); got != "" {
+		t.Fatalf("USB detect should ignore ethernet, got %q", got)
+	}
+	if got := d.DetectStandby("wlan0"); got != "enp1s0" {
+		t.Fatalf("standby adapter: %q", got)
+	}
+}
+
 func TestSkipName(t *testing.T) {
 	skipped := []string{"lo", "eth0", "tailscale0", "docker0", "br-lan", "veth0", "auto"}
 	for _, name := range skipped {

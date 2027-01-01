@@ -32,7 +32,7 @@ From the repository root:
 dpkg-buildpackage -us -uc -b
 ```
 
-That writes `../netshift_0.5.0~beta-1_<arch>.deb`.
+That writes `../netshift_0.6.1~beta-1_<arch>.deb`.
 
 To build the source package as well:
 

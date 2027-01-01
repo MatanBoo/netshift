@@ -130,6 +130,14 @@ func dataCapFromState(st config.DataCapState) dataCapRuntime {
 
 func (d *Daemon) runtimeStateLocked() config.RuntimeState {
 	st := config.RuntimeStateFromConfig(d.cfg)
+	if len(st.Interfaces) > 0 {
+		if strings.EqualFold(d.configuredPrimary, "auto") {
+			st.Interfaces[0].Name = "auto"
+		}
+		if strings.EqualFold(d.configuredBackup, "auto") {
+			st.Interfaces[len(st.Interfaces)-1].Name = "auto"
+		}
+	}
 	if d.usage != nil {
 		exp := d.usage.Export()
 		usageState := config.UsageState{ResetAt: exp.ResetAt, Interfaces: map[string]config.UsageCounts{}}

@@ -1,9 +1,11 @@
 package tether
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/MatanBoo/netshift/internal/virtif"
@@ -17,11 +19,13 @@ var KnownDrivers = map[string]struct{}{
 	"ipheth":     {},
 	"qmi_wwan":   {},
 	"cdc_mbim":   {},
+	"bnep":       {},
 }
 
 // Detector inspects sysfs to find USB tethering interfaces.
 type Detector struct {
-	SysRoot string
+	SysRoot   string
+	RoutePath string
 }
 
 func System() Detector {
@@ -37,6 +41,13 @@ func (d Detector) sysRoot() string {
 
 func (d Detector) netDir() string {
 	return filepath.Join(d.sysRoot(), "class", "net")
+}
+
+func (d Detector) routePath() string {
+	if strings.TrimSpace(d.RoutePath) == "" {
+		return "/proc/net/route"
+	}
+	return d.RoutePath
 }
 
 // Driver returns the kernel driver name for iface, or empty if unknown.
@@ -105,13 +116,191 @@ func (d Detector) List(primary string) []string {
 	return append(up, down...)
 }
 
-// Detect returns the best USB tethering interface, or empty if none is present.
+// Detect returns the best USB or Bluetooth tethering interface, or empty if none is present.
 func (d Detector) Detect(primary string) string {
 	found := d.List(primary)
 	if len(found) == 0 {
 		return ""
 	}
 	return found[0]
+}
+
+// DetectPrimary returns the laptop primary WAN: current default-route
+// Wi-Fi or Ethernet when present, otherwise another home adapter, then any
+// remaining physical WAN such as a phone tether.
+func (d Detector) DetectPrimary() string {
+	def := d.DefaultRouteIface()
+	if def != "" && !SkipName(def, "") && isHomeWANName(def) {
+		return def
+	}
+	if home := d.pickHomeWAN(); home != "" {
+		return home
+	}
+	if def != "" && !SkipName(def, "") && isPhysicalWANName(def) {
+		return def
+	}
+	return d.pickPhysicalWAN("")
+}
+
+// DefaultRouteIface returns the IPv4 default-route interface with the lowest metric.
+func (d Detector) DefaultRouteIface() string {
+	f, err := os.Open(d.routePath())
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	best := ""
+	bestMetric := int(^uint(0) >> 1)
+	sc := bufio.NewScanner(f)
+	first := true
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		if first {
+			first = false
+			if strings.HasPrefix(strings.ToLower(line), "iface") {
+				continue
+			}
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 7 {
+			continue
+		}
+		if fields[1] != "00000000" {
+			continue
+		}
+		metric, err := strconv.Atoi(fields[6])
+		if err != nil {
+			metric = 0
+		}
+		if best == "" || metric < bestMetric {
+			best = fields[0]
+			bestMetric = metric
+		}
+	}
+	return best
+}
+
+func (d Detector) pickHomeWAN() string {
+	return d.pickNamedWAN(isHomeWANName, "")
+}
+
+func (d Detector) pickPhysicalWAN(primary string) string {
+	return d.pickNamedWAN(isPhysicalWANName, primary)
+}
+
+func (d Detector) pickNamedWAN(match func(string) bool, primary string) string {
+	entries, err := os.ReadDir(d.netDir())
+	if err != nil {
+		return ""
+	}
+	var up, down []string
+	for _, ent := range entries {
+		name := ent.Name()
+		if SkipName(name, primary) || !match(name) {
+			continue
+		}
+		if d.LinkUp(name) {
+			up = append(up, name)
+		} else {
+			down = append(down, name)
+		}
+	}
+	sort.Strings(up)
+	sort.Strings(down)
+	if len(up) > 0 {
+		return preferEthernetThenWifi(up)
+	}
+	if len(down) > 0 {
+		return preferEthernetThenWifi(down)
+	}
+	return ""
+}
+
+func preferEthernetThenWifi(names []string) string {
+	for _, name := range names {
+		if isEthernetName(name) {
+			return name
+		}
+	}
+	for _, name := range names {
+		if isWifiName(name) {
+			return name
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}
+
+func isHomeWANName(name string) bool {
+	return isEthernetName(name) || isWifiName(name)
+}
+
+func isEthernetName(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	prefixes := []string{"eth", "enp", "eno", "ens"}
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(n, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWifiName(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(n, "wl") || strings.HasPrefix(n, "wlan")
+}
+
+// DetectStandby returns a USB/Bluetooth tether, or another physical adapter
+// that is not the primary. Used when backup is "auto" on a laptop.
+func (d Detector) DetectStandby(primary string) string {
+	if tether := d.Detect(primary); tether != "" {
+		return tether
+	}
+	entries, err := os.ReadDir(d.netDir())
+	if err != nil {
+		return ""
+	}
+	var up, down []string
+	for _, ent := range entries {
+		name := ent.Name()
+		if SkipName(name, primary) || d.IsTether(name, primary) {
+			continue
+		}
+		if !isPhysicalWANName(name) {
+			continue
+		}
+		if d.LinkUp(name) {
+			up = append(up, name)
+		} else {
+			down = append(down, name)
+		}
+	}
+	sort.Strings(up)
+	sort.Strings(down)
+	if len(up) > 0 {
+		return up[0]
+	}
+	if len(down) > 0 {
+		return down[0]
+	}
+	return ""
+}
+
+func isPhysicalWANName(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	prefixes := []string{"eth", "enp", "eno", "ens", "enx", "wl", "wlan", "usb", "bnep", "wwan"}
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(n, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // SkipName reports interfaces that Auto-DHCP and USB detection must never touch.

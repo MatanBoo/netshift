@@ -1,0 +1,61 @@
+#!/bin/sh
+# Privileged helper for netshift-desktop. Invoked via pkexec.
+# Usage: netshift-service-helper install|start|restart
+set -eu
+
+action=${1:-start}
+
+have_systemd() {
+	command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+}
+
+install_daemon() {
+	if command -v netshift >/dev/null 2>&1 && [ -f /lib/systemd/system/netshift.service -o -f /usr/lib/systemd/system/netshift.service ]; then
+		return 0
+	fi
+	if command -v apt-get >/dev/null 2>&1; then
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get install -y netshift
+		return 0
+	fi
+	echo "netshift is not installed and apt-get is unavailable" >&2
+	exit 1
+}
+
+apply_desktop_defaults() {
+	if [ -x /usr/libexec/netshift/apply-desktop-defaults ]; then
+		/usr/libexec/netshift/apply-desktop-defaults || true
+	elif [ -x /usr/lib/netshift/apply-desktop-defaults ]; then
+		/usr/lib/netshift/apply-desktop-defaults || true
+	fi
+}
+
+start_service() {
+	if ! have_systemd; then
+		echo "systemd is not running" >&2
+		exit 1
+	fi
+	systemctl daemon-reload
+	systemctl enable --now netshift.service
+}
+
+case "$action" in
+install | start | restart)
+	install_daemon
+	if have_systemd; then
+		systemctl stop netshift.service >/dev/null 2>&1 || true
+	fi
+	apply_desktop_defaults
+	if [ "$action" = "restart" ]; then
+		systemctl restart netshift.service || start_service
+	else
+		start_service
+		systemctl restart netshift.service >/dev/null 2>&1 || true
+	fi
+	echo "netshift.service is enabled and running"
+	;;
+*)
+	echo "usage: netshift-service-helper install|start|restart" >&2
+	exit 2
+	;;
+esac

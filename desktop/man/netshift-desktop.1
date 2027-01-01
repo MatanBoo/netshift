@@ -20,6 +20,11 @@ when the current user can open it.
 Otherwise it uses
 .I http://127.0.0.1:8085
 and the Web UI password when one is set.
+.PP
+If the daemon is missing or stopped, the window stays responsive and offers
+.B Install / Start service
+through PolicyKit. The same action is
+.BR "sudo netshift service start" .
 .SH OPTIONS
 .TP
 .B \-\-minimized

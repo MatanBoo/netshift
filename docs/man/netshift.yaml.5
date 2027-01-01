@@ -31,13 +31,15 @@ Highest-priority WAN when
 is omitted.
 Default:
 .BR eth0 .
-Cannot be
-.BR auto .
+.B auto
+follows the current Wi-Fi or Ethernet default route, which is the laptop
+profile used by
+.BR netshift\-desktop .
 .TP
 .B interfaces.backup.name
 Lowest-priority WAN, or
 .B auto
-to detect a USB tether.
+to detect a USB or Bluetooth tether, or a second physical adapter.
 Default:
 .BR usb0 .
 .TP

@@ -13,6 +13,8 @@ Unit tests:
 QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop python3 -m unittest discover -s desktop/tests -v
 ```
 
+The Debian package depends on `netshift`, ships a polkit helper for **Install / Start service**, and applies laptop-friendly daemon defaults.
+
 Debian package (from this directory, with the parent repo present so Web UI language packs can be installed):
 
 ```bash

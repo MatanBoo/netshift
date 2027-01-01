@@ -1,3 +1,12 @@
+netshift-desktop (0.6.1~beta-1) unstable; urgency=medium
+
+  * Keep the window responsive when the daemon is missing or stopped.
+  * Depend on the netshift daemon package and start it automatically.
+  * Apply laptop-friendly daemon defaults: localhost Web UI, NetworkManager
+    coexistence, primary=auto, and backup=auto.
+
+ -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 00:30:00 +0000
+
 netshift-desktop (0.6.0~beta-1) unstable; urgency=medium
 
   * First native desktop client for Debian 13 (trixie).

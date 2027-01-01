@@ -187,6 +187,23 @@ func (e *Engine) SetHold(hold bool) { e.hold = hold }
 // SetBackupBlocked prevents automatic failover onto the backup WAN.
 func (e *Engine) SetBackupBlocked(blocked bool) { e.backupBlocked = blocked }
 
+// SetPrimaryName updates the live primary interface after a laptop roam.
+func (e *Engine) SetPrimaryName(name string) {
+	old := e.settings.PrimaryName
+	if name == "" || name == old {
+		return
+	}
+	e.settings.PrimaryName = name
+	chain := e.settings.chain()
+	if len(chain) > 0 {
+		chain[0] = name
+		e.settings.Chain = chain
+	}
+	if e.active == old {
+		e.active = name
+	}
+}
+
 // SetBackupName updates the live backup interface after USB re-enumeration.
 func (e *Engine) SetBackupName(name string) {
 	old := e.settings.BackupName
