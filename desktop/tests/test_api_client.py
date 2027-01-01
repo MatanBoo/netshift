@@ -6,7 +6,14 @@ from pathlib import Path
 
 import envsetup  # noqa: F401
 
-from netshift_desktop.api_client import ApiClient, inspect_socket
+from netshift_desktop.api_client import (
+    ACTION_TIMEOUT,
+    LONG_TIMEOUT,
+    STATUS_TIMEOUT,
+    ApiClient,
+    inspect_socket,
+    timeout_for,
+)
 from netshift_desktop.errors import (
     AuthRequired,
     DaemonNotInstalled,
@@ -15,6 +22,29 @@ from netshift_desktop.errors import (
 )
 from netshift_desktop.paths import daemon_installed
 from netshift_desktop.mock_daemon import MockDaemon
+
+
+class TimeoutSelectionTests(unittest.TestCase):
+    def test_status_probes_stay_short(self) -> None:
+        for path in ("/status", "/history", "/api/v1/status", "/v1/metrics"):
+            self.assertEqual(timeout_for(path), STATUS_TIMEOUT)
+            self.assertEqual(STATUS_TIMEOUT, 2.0)
+
+    def test_long_operations_are_not_capped_at_two_seconds(self) -> None:
+        for path in (
+            "/speedtest",
+            "/support-bundle",
+            "/doctor",
+            "/config/apply",
+            "/config/rollback",
+            "/api/v1/config/confirm",
+        ):
+            self.assertEqual(timeout_for(path), LONG_TIMEOUT)
+            self.assertGreater(LONG_TIMEOUT, STATUS_TIMEOUT)
+
+    def test_ordinary_actions_are_longer_than_status(self) -> None:
+        self.assertEqual(timeout_for("/auto"), ACTION_TIMEOUT)
+        self.assertGreater(ACTION_TIMEOUT, STATUS_TIMEOUT)
 
 
 class ApiClientTests(unittest.TestCase):

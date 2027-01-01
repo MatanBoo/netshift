@@ -279,7 +279,9 @@ curl -fsSL https://matanboo.github.io/netshift/apt/gpg.key \
 echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/netshift-archive-keyring.gpg] https://matanboo.github.io/netshift/apt stable main" \
   | sudo tee /etc/apt/sources.list.d/netshift.list
 sudo apt-get update
-sudo apt-get install -y netshift</pre>
+sudo apt-get install -y netshift
+sudo apt-get install -y netshift-desktop</pre>
+    <p>The desktop package depends on <code>netshift</code> and starts the service with laptop-friendly defaults. The daemon package alone keeps the existing server install path.</p>
     <p>Public key: <a href="gpg.key">gpg.key</a> · keyring: <a href="netshift-archive-keyring.gpg">netshift-archive-keyring.gpg</a></p>
   </main>
 </body>

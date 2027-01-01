@@ -27,6 +27,8 @@ func Run(args []string) int {
 	switch args[0] {
 	case "daemon":
 		return cmdDaemon(args[1:])
+	case "service":
+		return cmdService(args[1:])
 	case "status":
 		return cmdStatus(args[1:])
 	case "switch":
@@ -113,6 +115,7 @@ func printUsage() {
 
 Usage:
   netshift daemon [--config path]
+  netshift service [status|start|stop|restart|desktop-defaults]
   netshift status [--json] [--socket path] [--config path]
   netshift switch <primary|backup|interface> [--json] [--socket path] [--config path]
   netshift auto [--json] [--socket path] [--config path]

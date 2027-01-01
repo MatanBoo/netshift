@@ -1,0 +1,48 @@
+#!/bin/sh
+# Apply laptop-friendly netshift defaults when the packaged server template
+# is still in place. Leaves a customized server config untouched.
+set -eu
+
+CONF_PATH="/etc/netshift/config.yaml"
+MARKER="/etc/netshift/desktop-profile"
+
+[ -f "$CONF_PATH" ] || exit 0
+
+# Only rewrite the packaged server listen address. A customized bind is left alone.
+if ! grep -q 'listen: 0.0.0.0:8085' "$CONF_PATH"; then
+	exit 0
+fi
+if [ -f "$MARKER" ]; then
+	exit 0
+fi
+
+# primary=auto follows the current Wi-Fi or Ethernet default route as the
+# laptop roams. backup=auto picks up a phone USB/Bluetooth tether or a
+# second adapter when it appears. A single link is monitored only.
+tmp=$(mktemp)
+awk '
+	/^[[:space:]]*primary:[[:space:]]*$/ { role = "primary" }
+	/^[[:space:]]*backup:[[:space:]]*$/ { role = "backup" }
+	role == "primary" && $1 == "name:" {
+		sub(/name:[[:space:]]*.*/, "name: auto")
+		role = ""
+	}
+	role == "backup" && $1 == "name:" {
+		sub(/name:[[:space:]]*.*/, "name: auto")
+		role = ""
+	}
+	/^[[:space:]]*listen:[[:space:]]*/ {
+		sub(/listen:[[:space:]]*.*/, "listen: 127.0.0.1:8085")
+	}
+	{ print }
+' "$CONF_PATH" >"$tmp"
+cat "$tmp" >"$CONF_PATH"
+rm -f "$tmp"
+chmod 0600 "$CONF_PATH"
+if getent passwd netshift >/dev/null 2>&1; then
+	chown netshift:netshift "$CONF_PATH" || true
+fi
+mkdir -p /etc/netshift
+printf '%s\n' "desktop" >"$MARKER"
+chmod 0644 "$MARKER"
+echo "netshift: applied desktop defaults primary=auto backup=auto listen=127.0.0.1:8085"

@@ -573,6 +573,8 @@ Once the package is published:
 sudo apt install netshift-desktop
 ```
 
+`netshift-desktop` depends on the `netshift` daemon package, so APT installs and starts the service automatically. On a laptop the desktop package binds the Web UI to `127.0.0.1:8085`, leaves NetworkManager in charge of Wi-Fi and Ethernet, sets primary to `auto` so the current Wi-Fi or Ethernet uplink is followed across roam and sleep, and sets backup to `auto` so a phone USB or Bluetooth tether or a second adapter can appear later. A single link is monitored only. Installing `netshift` alone still uses the existing server defaults.
+
 Until then, run it from a checkout after installing the Qt bindings:
 
 ```bash
@@ -580,7 +582,11 @@ sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg
 PYTHONPATH=desktop python3 -m netshift_desktop
 ```
 
-If the daemon is stopped, the app says so and suggests `sudo systemctl start netshift`.
+If the daemon is missing or stopped, the window stays responsive and shows **Install / Start service**. That button uses PolicyKit (`pkexec`) to run the same action as `sudo netshift service start` (or install the package first). The package adds the installing user (`SUDO_USER` or `PKEXEC_UID`) to the `netshift` group when that user is known. Otherwise join the group yourself and log out and back in:
+
+```bash
+sudo usermod -aG netshift $USER
+```
 
 ## Notifications
 

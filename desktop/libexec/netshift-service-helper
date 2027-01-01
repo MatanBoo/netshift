@@ -1,0 +1,100 @@
+#!/bin/sh
+# Privileged helper for netshift-desktop. Invoked via pkexec.
+# Usage: netshift-service-helper install|start|restart
+set -eu
+
+action=${1:-start}
+
+have_systemd() {
+	command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+}
+
+# Debian packages install the unit under /lib or /usr/lib. The nfpm release
+# package installs it under /etc/systemd/system. Ask systemd instead of
+# hardcoding one path, so a release install is not reinstalled with apt.
+unit_installed() {
+	if command -v systemctl >/dev/null 2>&1; then
+		if systemctl cat netshift.service >/dev/null 2>&1; then
+			return 0
+		fi
+		if systemctl list-unit-files --no-legend netshift.service 2>/dev/null | grep -q '^netshift\.service'; then
+			return 0
+		fi
+	fi
+	return 1
+}
+
+daemon_present() {
+	if command -v netshift >/dev/null 2>&1 || [ -x /usr/bin/netshift ] || [ -x /usr/local/bin/netshift ]; then
+		return 0
+	fi
+	unit_installed
+}
+
+install_daemon() {
+	if daemon_present; then
+		return 0
+	fi
+	if command -v apt-get >/dev/null 2>&1; then
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get install -y netshift
+		return 0
+	fi
+	echo "netshift is not installed and apt-get is unavailable" >&2
+	exit 1
+}
+
+add_invoking_user() {
+	getent group netshift >/dev/null 2>&1 || return 0
+	name=""
+	if [ -n "${PKEXEC_UID:-}" ]; then
+		name=$(getent passwd "$PKEXEC_UID" | cut -d: -f1 || true)
+	elif [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+		name=$SUDO_USER
+	fi
+	if [ -n "$name" ] && [ "$name" != "root" ]; then
+		usermod -aG netshift "$name" >/dev/null 2>&1 || true
+		echo "added $name to group netshift; log out and back in, or run: sudo usermod -aG netshift \$USER"
+	else
+		echo "add your user to the daemon socket group: sudo usermod -aG netshift \$USER"
+	fi
+}
+
+apply_desktop_defaults() {
+	if [ -x /usr/libexec/netshift/apply-desktop-defaults ]; then
+		/usr/libexec/netshift/apply-desktop-defaults || true
+	elif [ -x /usr/lib/netshift/apply-desktop-defaults ]; then
+		/usr/lib/netshift/apply-desktop-defaults || true
+	fi
+}
+
+start_service() {
+	if ! have_systemd; then
+		echo "systemd is not running" >&2
+		exit 1
+	fi
+	systemctl daemon-reload
+	systemctl enable --now netshift.service
+}
+
+case "$action" in
+install | start | restart)
+	install_daemon
+	add_invoking_user
+	if have_systemd; then
+		systemctl stop netshift.service >/dev/null 2>&1 || true
+	fi
+	apply_desktop_defaults
+	if [ "$action" = "restart" ]; then
+		systemctl restart netshift.service || start_service
+	else
+		start_service
+		systemctl restart netshift.service >/dev/null 2>&1 || true
+	fi
+	echo "netshift.service is enabled and running"
+	;;
+*)
+	echo "usage: netshift-service-helper install|start|restart" >&2
+	exit 2
+	;;
+esac

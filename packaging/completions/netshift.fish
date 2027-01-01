@@ -1,6 +1,7 @@
 # fish completion for netshift
 complete -c netshift -f
 complete -c netshift -n '__fish_use_subcommand' -a daemon -d 'Run the monitoring and failover service'
+complete -c netshift -n '__fish_use_subcommand' -a service -d 'Show or change the systemd unit'
 complete -c netshift -n '__fish_use_subcommand' -a status -d 'Show active interface, mode, and per-WAN health'
 complete -c netshift -n '__fish_use_subcommand' -a switch -d 'Force traffic onto one WAN'
 complete -c netshift -n '__fish_use_subcommand' -a auto -d 'Return to automatic failover'

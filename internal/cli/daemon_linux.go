@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/MatanBoo/netshift/internal/config"
@@ -28,10 +29,23 @@ func cmdDaemon(args []string) int {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
+	yamlPrimary, yamlBackup := cfg.Interfaces.Primary.Name, cfg.Interfaces.Backup.Name
 	if overlaid, overlayErr := config.OverlayStateFile(cfg); overlayErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: %v\n", overlayErr)
 	} else {
 		cfg = overlaid
+		if strings.EqualFold(yamlPrimary, "auto") {
+			cfg.Interfaces.Primary.Name = "auto"
+			if len(cfg.Interfaces.Chain) > 0 {
+				cfg.Interfaces.Chain[0].Name = "auto"
+			}
+		}
+		if strings.EqualFold(yamlBackup, "auto") {
+			cfg.Interfaces.Backup.Name = "auto"
+			if n := len(cfg.Interfaces.Chain); n > 0 {
+				cfg.Interfaces.Chain[n-1].Name = "auto"
+			}
+		}
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: daemon.ParseLogLevel(cfg.Log.Level)}))
 	d := daemon.New(

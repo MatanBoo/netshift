@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>netshift</vendor>
+  <vendor_url>https://github.com/MatanBoo/netshift</vendor_url>
+  <action id="io.github.matanboo.netshift.manage-service">
+    <description>Install or start the netshift service</description>
+    <description xml:lang="he">התקנה או הפעלה של שירות netshift</description>
+    <description xml:lang="de">Den netshift-Dienst installieren oder starten</description>
+    <description xml:lang="ar">تثبيت خدمة netshift أو تشغيلها</description>
+    <description xml:lang="es">Instalar o iniciar el servicio netshift</description>
+    <description xml:lang="fr">Installer ou démarrer le service netshift</description>
+    <description xml:lang="pt">Instalar ou iniciar o serviço netshift</description>
+    <description xml:lang="ru">Установить или запустить службу netshift</description>
+    <description xml:lang="zh">安装或启动 netshift 服务</description>
+    <message>Authentication is required to install or start the netshift service</message>
+    <message xml:lang="he">נדרש אימות כדי להתקין או להפעיל את שירות netshift</message>
+    <message xml:lang="de">Zum Installieren oder Starten des netshift-Dienstes ist eine Authentifizierung erforderlich</message>
+    <message xml:lang="ar">المصادقة مطلوبة لتثبيت خدمة netshift أو تشغيلها</message>
+    <message xml:lang="es">Se necesita autenticación para instalar o iniciar el servicio netshift</message>
+    <message xml:lang="fr">Une authentification est requise pour installer ou démarrer le service netshift</message>
+    <message xml:lang="pt">É necessária autenticação para instalar ou iniciar o serviço netshift</message>
+    <message xml:lang="ru">Для установки или запуска службы netshift требуется аутентификация</message>
+    <message xml:lang="zh">安装或启动 netshift 服务需要身份验证</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/netshift/netshift-service-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+</policyconfig>

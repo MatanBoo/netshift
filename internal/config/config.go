@@ -570,9 +570,6 @@ func (c Config) Validate() error {
 	if primary == "" {
 		errs = append(errs, "interfaces.primary.name is required")
 	}
-	if strings.EqualFold(primary, "auto") {
-		errs = append(errs, "interfaces.primary.name cannot be \"auto\"")
-	}
 	if virtif.IsVirtualContainerOrVMInterface(primary) {
 		errs = append(errs, "interfaces.primary.name cannot be a container or VM virtual interface")
 	}
@@ -582,7 +579,7 @@ func (c Config) Validate() error {
 	if backup == "" {
 		errs = append(errs, "interfaces.backup.name is required")
 	}
-	if primary != "" && primary == backup {
+	if primary != "" && primary == backup && !strings.EqualFold(primary, "auto") {
 		errs = append(errs, "interfaces.primary.name and interfaces.backup.name must be different")
 	}
 	if gw := strings.TrimSpace(c.Interfaces.Primary.Gateway); gw != "" && net.ParseIP(gw) == nil {
@@ -770,6 +767,12 @@ func (c Config) InterfaceNames() (primary, backup string) {
 	}
 	primary = chain[0].Name
 	backup = chain[len(chain)-1].Name
+	if c.Interfaces.Primary.Name != "" {
+		primary = c.Interfaces.Primary.Name
+		if len(chain) > 0 && !strings.EqualFold(c.Interfaces.Primary.Name, "auto") {
+			primary = chain[0].Name
+		}
+	}
 	if c.Interfaces.Backup.Name != "" {
 		backup = c.Interfaces.Backup.Name
 		if len(chain) > 1 && !strings.EqualFold(c.Interfaces.Backup.Name, "auto") {
@@ -832,7 +835,9 @@ func (c *Config) NormalizeInterfaces() {
 		c.Interfaces.Primary = cleaned[0]
 	}
 	if len(cleaned) > 0 {
-		c.Interfaces.Primary.Name = cleaned[0].Name
+		if strings.TrimSpace(c.Interfaces.Primary.Name) == "" || !strings.EqualFold(c.Interfaces.Primary.Name, "auto") {
+			c.Interfaces.Primary.Name = cleaned[0].Name
+		}
 		if cleaned[0].Gateway != "" {
 			c.Interfaces.Primary.Gateway = cleaned[0].Gateway
 		}
@@ -876,9 +881,6 @@ func validateInterfaceChain(c Config) []string {
 		if name == "" {
 			errs = append(errs, fmt.Sprintf("interfaces.chain[%d].name is required", i))
 			continue
-		}
-		if i == 0 && strings.EqualFold(name, "auto") {
-			errs = append(errs, "the highest-priority interface cannot be \"auto\"")
 		}
 		if virtif.IsVirtualContainerOrVMInterface(name) {
 			errs = append(errs, fmt.Sprintf("interfaces.chain[%d].name %q is a container or VM virtual interface and cannot be used as a WAN", i, name))
@@ -1026,6 +1028,11 @@ func IsMaskedOrEmpty(v string) bool {
 // WantsClearSecret reports whether the caller asked to wipe a stored secret.
 func WantsClearSecret(v string) bool {
 	return strings.TrimSpace(v) == ClearSecret
+}
+
+// PrimaryIsAuto reports whether the primary WAN should follow Wi-Fi or Ethernet.
+func (c Config) PrimaryIsAuto() bool {
+	return strings.EqualFold(strings.TrimSpace(c.Interfaces.Primary.Name), "auto")
 }
 
 // BackupIsAuto reports whether the backup interface should be discovered.

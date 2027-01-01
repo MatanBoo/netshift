@@ -1,3 +1,13 @@
+netshift (0.6.1~beta-1) unstable; urgency=medium
+
+  * Leave service enable/start to debhelper so the daemon comes up on install.
+  * Detect Bluetooth PAN tethers and, when backup is auto, a second
+    physical adapter. Resume cleanly after laptop sleep.
+  * Allow primary=auto so a laptop can follow the current Wi-Fi or
+    Ethernet uplink. Server installs keep eth0/usb0 and 0.0.0.0:8085.
+
+ -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 00:30:00 +0000
+
 netshift (0.5.0~beta-1) unstable; urgency=medium
 
   * Initial Debian packaging for the official archive.

@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+# Add only the user who invoked sudo or pkexec. A root shell has no
+# installing user; they join the socket group themselves:
+#   sudo usermod -aG netshift $USER
+installing_user() {
+	if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+		printf '%s\n' "$SUDO_USER"
+		return 0
+	fi
+	if [ -n "${PKEXEC_UID:-}" ]; then
+		name=$(getent passwd "$PKEXEC_UID" | cut -d: -f1)
+		if [ -n "$name" ] && [ "$name" != "root" ]; then
+			printf '%s\n' "$name"
+			return 0
+		fi
+	fi
+	return 1
+}
+
+if [ "$1" = "configure" ]; then
+	if [ -x /usr/libexec/netshift/apply-desktop-defaults ]; then
+		/usr/libexec/netshift/apply-desktop-defaults || true
+	fi
+	if getent group netshift >/dev/null 2>&1; then
+		if user=$(installing_user); then
+			usermod -aG netshift "$user" >/dev/null 2>&1 || true
+			echo "netshift-desktop: added $user to group netshift (log out and back in to use the socket)"
+		else
+			echo "netshift-desktop: add your user to the daemon socket group, then log out and back in: sudo usermod -aG netshift \$USER"
+		fi
+	fi
+	# netshift Depends already enabled the unit. Restart so the daemon
+	# picks up localhost / auto-WAN desktop defaults.
+	if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+		deb-systemd-invoke restart netshift.service >/dev/null 2>&1 || true
+	fi
+fi
+
+#DEBHELPER#
+
+exit 0

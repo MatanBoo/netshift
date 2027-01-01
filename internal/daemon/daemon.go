@@ -65,6 +65,7 @@ type Daemon struct {
 
 	autoDHCP          bool
 	ecoStandby        bool
+	configuredPrimary string
 	configuredBackup  string
 	detector          tether.Detector
 	maintainer        *dhcp.Maintainer
@@ -162,27 +163,28 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 			window: health.NewWindow(cfg.Probes.Window.Duration()),
 			ring:   health.NewRing(health.DefaultRingSize),
 		},
-		autoDHCP:         cfg.AutoDHCP,
-		ecoStandby:       cfg.EcoStandby,
-		configuredBackup: cfg.Interfaces.Backup.Name,
-		detector:         defaultDetector(),
-		maintainer:       defaultMaintainer(log),
-		primaryWake:      make(chan struct{}, 1),
-		backupWake:       make(chan struct{}, 1),
-		wakes:            map[string]chan struct{}{},
-		slowWait:         map[string]bool{},
-		dnsMgr:           dns.New(),
-		speed:            speedtest.New(nil),
-		degradedSeen:     map[string]bool{},
-		now:              time.Now,
-		nmDetect:         defaultNMDetect,
-		vpnScan:          defaultVPNScanner(),
-		vpnTable:         defaultVPNTable(),
-		ctMgr:            defaultConntrackManager(),
-		lastWANIP:        map[string]string{},
-		v6Mgr:            defaultIPv6Manager(),
-		rpMgr:            defaultRPFilterManager(),
-		recovery:         defaultRecoveryEngine(),
+		autoDHCP:          cfg.AutoDHCP,
+		ecoStandby:        cfg.EcoStandby,
+		configuredPrimary: cfg.Interfaces.Primary.Name,
+		configuredBackup:  cfg.Interfaces.Backup.Name,
+		detector:          defaultDetector(),
+		maintainer:        defaultMaintainer(log),
+		primaryWake:       make(chan struct{}, 1),
+		backupWake:        make(chan struct{}, 1),
+		wakes:             map[string]chan struct{}{},
+		slowWait:          map[string]bool{},
+		dnsMgr:            dns.New(),
+		speed:             speedtest.New(nil),
+		degradedSeen:      map[string]bool{},
+		now:               time.Now,
+		nmDetect:          defaultNMDetect,
+		vpnScan:           defaultVPNScanner(),
+		vpnTable:          defaultVPNTable(),
+		ctMgr:             defaultConntrackManager(),
+		lastWANIP:         map[string]string{},
+		v6Mgr:             defaultIPv6Manager(),
+		rpMgr:             defaultRPFilterManager(),
+		recovery:          defaultRecoveryEngine(),
 	}
 	d.wakes[primary] = d.primaryWake
 	d.wakes[backup] = d.backupWake
@@ -213,6 +215,7 @@ func (d *Daemon) LoadRuntimeState() error {
 		d.notify.SetConfig(d.cfg.Notifications)
 	}
 	d.applyLoadedState(st)
+	d.restoreConfiguredAutoLocked()
 	d.syncConfiguredBackupLocked()
 	d.rebuildIfacesLocked()
 	d.syncEngineSettingsLocked()
@@ -264,6 +267,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
 	d.probeCtx = probeCtx
 	d.mu.Unlock()
+	d.maintainPrimary()
+	d.maintainBackup()
 	d.startProbeLoops(probeCtx)
 	d.startNMHarmony(probeCtx)
 	d.ensureDefaultRoute("startup")
@@ -285,6 +290,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	ticker := time.NewTicker(evalEvery)
 	defer ticker.Stop()
+	lastTick := d.clock()
 
 	d.maintainBackup()
 	d.sampleUsageAndCap()
@@ -330,6 +336,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			return nil
 		case now := <-ticker.C:
+			if now.Sub(lastTick) > 15*time.Second {
+				d.handleResume(now)
+			}
+			lastTick = now
+			d.maintainPrimary()
 			d.maintainBackup()
 			d.evaluate(now)
 			d.maybeRecover(now)
@@ -338,6 +349,23 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case <-metricsTick.C:
 			d.persistMetrics()
 		}
+	}
+}
+
+func (d *Daemon) handleResume(now time.Time) {
+	d.log.Info("host resumed after sleep or a clock jump; refreshing links and routes", "at", now.UTC())
+	d.mu.Lock()
+	d.refreshManagersLocked()
+	active := ""
+	if d.engine != nil {
+		active = d.engine.Active()
+	}
+	d.mu.Unlock()
+	d.maintainPrimary()
+	d.maintainBackup()
+	d.ensureDefaultRoute("resume")
+	if active != "" {
+		d.syncDNSAsync(active, false)
 	}
 }
 
@@ -456,6 +484,9 @@ func (d *Daemon) wakeProbe(ch chan struct{}) {
 
 func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout time.Duration) {
 	name, gateway := d.ifaceTarget(iface)
+	if strings.EqualFold(name, "auto") {
+		return
+	}
 	link, err := d.checker.Inspect(name, gateway)
 	if err != nil {
 		d.log.Debug("link inspect failed", "iface", name, "err", err)
@@ -991,6 +1022,70 @@ func uniqueIfaceNames(in []string) []string {
 	return out
 }
 
+func (d *Daemon) restoreConfiguredAutoLocked() {
+	if strings.EqualFold(d.configuredPrimary, "auto") {
+		d.cfg.Interfaces.Primary.Name = "auto"
+		if len(d.cfg.Interfaces.Chain) > 0 {
+			d.cfg.Interfaces.Chain[0].Name = "auto"
+		}
+	}
+	if strings.EqualFold(d.configuredBackup, "auto") {
+		d.cfg.Interfaces.Backup.Name = "auto"
+		if n := len(d.cfg.Interfaces.Chain); n > 0 {
+			d.cfg.Interfaces.Chain[n-1].Name = "auto"
+		}
+	}
+}
+
+func (d *Daemon) maintainPrimary() {
+	d.mu.Lock()
+	configured := d.configuredPrimary
+	detector := d.detector
+	window := d.cfg.Probes.Window.Duration()
+	d.mu.Unlock()
+	if !strings.EqualFold(configured, "auto") {
+		return
+	}
+	live := detector.DetectPrimary()
+	if live == "" {
+		live = "auto"
+	}
+
+	d.mu.Lock()
+	removed := ""
+	if live != "" && live != d.primary.cfg.Name {
+		d.log.Info("primary interface resolved", "configured", configured, "live", live)
+		old := d.primary.cfg.Name
+		d.primary.cfg.Name = live
+		if old != "" && old != live && !strings.EqualFold(old, "auto") {
+			removed = old
+		}
+		if n := len(d.cfg.Interfaces.Chain); n > 0 {
+			d.cfg.Interfaces.Chain[0].Name = live
+		}
+		if d.wakes != nil {
+			if ch, ok := d.wakes[old]; ok {
+				d.wakes[live] = ch
+			} else if d.primaryWake != nil {
+				d.wakes[live] = d.primaryWake
+			}
+		}
+		d.engine.SetPrimaryName(live)
+		d.primary.window = health.NewWindow(window)
+		d.primary.ring = health.NewRing(health.DefaultRingSize)
+		d.primary.link = probe.LinkStatus{}
+		d.primary.linkInit = false
+		d.primary.stats = health.Stats{}
+		d.primary.lastGW = nil
+		route.ForgetGateway(old)
+		route.ForgetGateway(live)
+	}
+	d.mu.Unlock()
+	if removed != "" {
+		d.dropRemovedInterfaceRoutes([]string{removed})
+	}
+}
+
 func (d *Daemon) maintainBackup() {
 	d.mu.Lock()
 	autoDHCP := d.autoDHCP
@@ -1010,7 +1105,11 @@ func (d *Daemon) maintainBackup() {
 	}
 	detected := ""
 	if detectUSB {
-		detected = detector.Detect(primary)
+		if strings.EqualFold(configured, "auto") {
+			detected = detector.DetectStandby(primary)
+		} else {
+			detected = detector.Detect(primary)
+		}
 	}
 	live := tether.ResolveBackup(configured, primary, detectUSB, exists, up, detected)
 

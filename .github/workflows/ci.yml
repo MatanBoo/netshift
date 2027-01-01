@@ -50,6 +50,9 @@ jobs:
           sh -n debian/netshift.postinst
           sh -n debian/netshift.prerm
           sh -n debian/netshift.postrm
+          sh -n desktop/libexec/netshift-service-helper
+          sh -n desktop/libexec/apply-desktop-defaults
+          sh -n desktop/debian/netshift-desktop.postinst
 
       - name: Validate workflow YAML and landing site files
         run: |
@@ -171,9 +174,18 @@ jobs:
       - name: Run lintian
         run: |
           set -eu
+          mkdir -p dist-deb
           deb=$(ls ../netshift_*.deb | head -n 1)
-          lintian --fail-on error,warning "$deb"
-          lintian --info "$deb" || true
+          cp "$deb" dist-deb/
+          lintian --fail-on error,warning "dist-deb/$(basename "$deb")"
+          lintian --info "dist-deb/$(basename "$deb")" || true
+
+      - name: Upload netshift Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: netshift-deb
+          path: dist-deb/netshift_*.deb
+          if-no-files-found: error
 
   desktop:
     name: Desktop app tests and Debian package
@@ -197,6 +209,9 @@ jobs:
         run: |
           set -eu
           python3 -m py_compile desktop/netshift_desktop/*.py desktop/netshift_desktop/ui/*.py
+          sh -n desktop/libexec/netshift-service-helper
+          sh -n desktop/libexec/apply-desktop-defaults
+          sh -n desktop/debian/netshift-desktop.postinst
           QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop:desktop/tests python3 -m unittest discover -s desktop/tests -v
           QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop python3 -m netshift_desktop --demo --screenshot-dir /tmp/netshift-desktop-shots --lang en
           test -f /tmp/netshift-desktop-shots/overview-en.png
@@ -218,6 +233,9 @@ jobs:
           dpkg-deb -I "$deb"
           dpkg-deb -c "$deb" | grep -q './usr/bin/netshift-desktop'
           dpkg-deb -c "$deb" | grep -q './usr/share/applications/netshift-desktop.desktop'
+          dpkg-deb -c "$deb" | grep -q './usr/libexec/netshift/netshift-service-helper'
+          dpkg-deb -c "$deb" | grep -q './usr/share/polkit-1/actions/io.github.matanboo.netshift.policy'
+          dpkg-deb -I "$deb" | grep -q 'netshift'
 
       - name: Upload netshift-desktop Debian package
         uses: actions/upload-artifact@v4

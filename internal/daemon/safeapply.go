@@ -301,6 +301,7 @@ func (d *Daemon) writeAndReload(yamlBytes []byte) error {
 func (d *Daemon) reloadConfig(cfg config.Config) error {
 	d.mu.Lock()
 	d.cfg = cfg
+	d.configuredPrimary = cfg.Interfaces.Primary.Name
 	d.configuredBackup = cfg.Interfaces.Backup.Name
 	d.autoDHCP = cfg.AutoDHCP
 	d.ecoStandby = cfg.EcoStandby

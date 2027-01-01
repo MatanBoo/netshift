@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -41,12 +42,29 @@ class EmptyState(QWidget):
         self.detail.setWordWrap(True)
         self.detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.detail.setObjectName("heroMeta")
+        self.action = QPushButton()
+        self.action.setObjectName("emptyAction")
+        self.action.hide()
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setObjectName("heroMeta")
         layout.addWidget(self.title)
         layout.addWidget(self.detail)
+        layout.addWidget(self.action)
+        layout.addWidget(self.status)
 
     def set_text(self, title: str, detail: str) -> None:
         self.title.setText(title)
         self.detail.setText(detail)
+
+    def set_action(self, label: str, visible: bool = True) -> None:
+        self.action.setText(label)
+        self.action.setVisible(visible and bool(label))
+
+    def set_status(self, text: str) -> None:
+        self.status.setText(text)
+
 
 
 class LatencyGraph(QWidget):
