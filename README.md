@@ -578,7 +578,7 @@ sudo apt install netshift-desktop
 Until then, run it from a checkout after installing the Qt bindings:
 
 ```bash
-sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg
+sudo apt install python3-pyside6.qtwidgets
 PYTHONPATH=desktop python3 -m netshift_desktop
 ```
 

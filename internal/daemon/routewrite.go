@@ -13,11 +13,28 @@ import (
 // switch, interface edits, load balancing, and VPN — must come through
 // here so monitor-only, desktop, no-carrier, and last-route rules apply.
 func (d *Daemon) commitRoutes(reason string) error {
-	d.refreshSavedDefaults()
+	d.routeMu.Lock()
+	defer d.routeMu.Unlock()
 
 	d.mu.Lock()
-	d.refreshLinksLocked()
 	desktop := d.desktop
+	d.mu.Unlock()
+	if reason == "shutdown" && desktop {
+		d.clearOwnedDesktopRoute()
+		d.ensureDefaultRoute(reason)
+		d.mu.Lock()
+		d.routesDirty = false
+		d.lastRouteCommit = d.clock()
+		d.mu.Unlock()
+		return nil
+	}
+
+	d.refreshSavedDefaults()
+	d.refreshLinks()
+	d.refreshVPN()
+
+	d.mu.Lock()
+	desktop = d.desktop
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
 	primary, _ := d.primaryBackupSnapsLocked(snaps)
@@ -53,6 +70,14 @@ func (d *Daemon) commitRoutes(reason string) error {
 		d.clearOwnedDesktopRoute()
 	}
 	d.ensureDefaultRoute(reason)
+	d.mu.Lock()
+	if err == nil {
+		d.routesDirty = false
+	}
+	now = d.clock()
+	d.lastRouteCommit = now
+	d.lastRouteKey = d.routeStateKeyLocked(now)
+	d.mu.Unlock()
 	return err
 }
 
@@ -206,39 +231,11 @@ func (d *Daemon) retargetLeaseGateway() {
 	}
 }
 
-func (d *Daemon) refreshLinksLocked() {
-	if d.checker == nil {
-		return
-	}
-	for _, iface := range d.ifaces {
-		if iface == nil {
-			continue
-		}
-		name := iface.cfg.Name
-		if name == "" || strings.EqualFold(name, "auto") {
-			continue
-		}
-		link, err := d.checker.Inspect(name, iface.cfg.Gateway)
-		if err != nil {
-			continue
-		}
-		// Unit tests inject link state without teaching the fake checker.
-		// Keep that state when the checker has no record and nothing has
-		// been probed yet. A live checker that reports the NIC gone still
-		// clears a previously probed link.
-		if !link.Exists && iface.link.Exists && !iface.linkInit {
-			continue
-		}
-		iface.link = d.rememberGatewayLocked(iface, link)
-	}
-}
-
 // reconcileServerRoutes writes the server metric plan. Call only from commitRoutes.
 func (d *Daemon) reconcileServerRoutes() error {
 	d.mu.Lock()
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
-	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
 	plan := d.buildRoutePlanLocked(active, snaps)
@@ -285,8 +282,7 @@ func (d *Daemon) excludeUnusableRouteTargets(plan route.Plan, snaps []failover.S
 
 // applyRoutePlan is the low-level writer. Call only from reconcileServerRoutes.
 func (d *Daemon) applyRoutePlan(plan route.Plan) error {
-	d.routeMu.Lock()
-	defer d.routeMu.Unlock()
+	// commitRoutes holds routeMu for the whole write path.
 	err := route.ReconcilePlan(d.routes, plan)
 	if err != nil {
 		if guardErr := route.GuardPlan(d.routes, plan.Specs...); guardErr != nil {
@@ -306,13 +302,6 @@ func (d *Daemon) queueRemovedInterfaceRoutes(ifaces []string) {
 	d.removedIfaces = append(d.removedIfaces, ifaces...)
 	d.mu.Unlock()
 	_ = d.commitRoutes("interface-removed")
-}
-
-// dropRemovedInterfaceRoutes deletes defaults for removed interfaces.
-// Call only from commitRoutes.
-func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
-	d.applyRemovedInterfaceRoutes()
-	_ = ifaces
 }
 
 // applyRemovedInterfaceRoutes deletes defaults for interfaces the daemon no

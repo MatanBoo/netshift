@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.url:
         store.set("base_url", args.url)
 
-    window = MainWindow(store, demo=bool(demo))
+    window = MainWindow(store, demo=bool(demo), defer_ui=bool(args.minimized) and not args.screenshot_dir)
     if args.screenshot_dir:
         def finish() -> None:
             _save_screenshots(window, Path(args.screenshot_dir), app)

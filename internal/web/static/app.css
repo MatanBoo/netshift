@@ -414,7 +414,6 @@ html[dir="rtl"] .saver-expand[aria-expanded="true"] .chevron { transform: scaleX
 .wan-actions, .wan-toggles { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .wan-actions .btn { flex: 1 1 120px; }
 .speed-line { margin: 0; }
-.dns-ifaces { display: grid; gap: 10px; }
 #ha-yaml, #prom-url, #ha-url {
   direction: ltr;
   unicode-bidi: isolate;
@@ -503,7 +502,7 @@ html[dir="rtl"] .saver-expand[aria-expanded="true"] .chevron { transform: scaleX
   background: var(--idle-bg);
   color: var(--idle);
 }
-.pill-ok, .pill-healthy { background: var(--ok-bg); color: var(--ok); }
+.pill-healthy { background: var(--ok-bg); color: var(--ok); }
 .pill-degraded { background: var(--warn-bg); color: var(--warn); }
 .pill-down { background: var(--bad-bg); color: var(--bad); }
 .pill-active { background: var(--active-bg); color: var(--active); }
@@ -562,17 +561,6 @@ html[dir="rtl"] .saver-expand[aria-expanded="true"] .chevron { transform: scaleX
 
 .notify { padding: 18px; display: grid; gap: 14px; }
 .notify-head { align-items: center; }
-.notify-toggle-head {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  display: grid;
-  gap: 2px;
-}
-.notify-toggle-head h2 { margin: 0; font-size: 1.1rem; }
 .notify-body { display: grid; gap: 14px; }
 .notify-body[hidden] { display: none; }
 .notify-help { margin: 0; font-size: 0.9rem; }
@@ -666,7 +654,6 @@ html[dir="rtl"] .saver-row { text-align: start; }
 
 .channel { display: grid; gap: 10px; }
 .channel.is-active { display: grid; }
-.channel-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
 .channel h3 { margin: 0; font-size: 1rem; }
 .channel label:not(.switch) { display: grid; gap: 6px; font-size: 0.9rem; }
 .channel input:not([type="checkbox"]), .channel textarea {

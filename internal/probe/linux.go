@@ -25,7 +25,7 @@ type LinuxChecker struct{}
 
 func (LinuxChecker) Inspect(iface, configuredGateway string) (LinkStatus, error) {
 	st := LinkStatus{Name: iface}
-	link, err := netlink.LinkByName(iface)
+	link, err := route.LinkByName(iface)
 	if err != nil {
 		return st, nil
 	}
@@ -33,7 +33,7 @@ func (LinuxChecker) Inspect(iface, configuredGateway string) (LinkStatus, error)
 	attrs := link.Attrs()
 	st.LinkUp = attrs.Flags&net.FlagUp != 0 && (attrs.OperState == netlink.OperUp || attrs.OperState == netlink.OperUnknown)
 
-	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+	addrs, err := route.AddrList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return st, fmt.Errorf("list addresses on %s: %w", iface, err)
 	}
@@ -56,7 +56,7 @@ func (LinuxChecker) Inspect(iface, configuredGateway string) (LinkStatus, error)
 		return st, nil
 	}
 
-	// Dump the main table instead of RouteList(link): ECMP defaults have
+	// Dump the main table instead of route.RouteList(link): ECMP defaults have
 	// LinkIndex 0, so a per-link OIF filter hides every multipath nexthop.
 	if gw := route.LookupDefaultGateway(attrs.Index); gw != nil {
 		st.Gateway = gw.To4()

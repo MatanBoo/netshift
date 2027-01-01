@@ -71,8 +71,6 @@ type Daemon struct {
 	configuredBackup  string
 	desktop           bool
 	resolveDirty      bool
-	lastPrimaryLive   string
-	lastBackupLive    string
 	savedDefaults     []route.SavedDefault
 	removedIfaces     []string
 	desktopRoute      route.Spec
@@ -96,16 +94,17 @@ type Daemon struct {
 	lastHook          *history.HookRecord
 	degradedSeen      map[string]bool
 
-	usage            *usage.Tracker
-	usageReader      usage.Reader
-	metrics          *metrics.Store
-	dataCap          dataCapRuntime
-	test             failoverTestRuntime
-	authEnabled      bool
-	passwordHash     string
-	sessions         map[string]time.Time
-	lastUsagePersist time.Time
-	lastStateJSON    []byte
+	usage                *usage.Tracker
+	usageReader          usage.Reader
+	metrics              *metrics.Store
+	dataCap              dataCapRuntime
+	test                 failoverTestRuntime
+	authEnabled          bool
+	passwordHash         string
+	sessions             map[string]time.Time
+	lastUsagePersist     time.Time
+	lastStateJSON        []byte
+	lastStateFingerprint string
 
 	now             func() time.Time
 	nmDetect        func() bool
@@ -119,6 +118,12 @@ type Daemon struct {
 	runCtx          context.Context
 	lb              lbRuntime
 	routeMu         sync.Mutex
+	routeWake       chan struct{}
+	routesDirty     bool
+	lastRouteCommit time.Time
+	lastRouteKey    string
+	vpnDirty        bool
+	lastVPNRefresh  time.Time
 	vpnScan         vpn.Scanner
 	vpnTable        vpn.Table
 	vpnSnap         vpn.Snapshot
@@ -197,6 +202,9 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 		v6Mgr:             defaultIPv6Manager(),
 		rpMgr:             defaultRPFilterManager(),
 		recovery:          defaultRecoveryEngine(),
+		routeWake:         make(chan struct{}, 1),
+		routesDirty:       true,
+		vpnDirty:          true,
 	}
 	d.wakes[primary] = d.primaryWake
 	d.wakes[backup] = d.backupWake
@@ -318,10 +326,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}()
 	}
 
-	evalEvery := time.Second
-	if d.cfg.Probes.Interval.Duration() < evalEvery {
-		evalEvery = d.cfg.Probes.Interval.Duration()
-	}
+	evalEvery := d.currentEvalInterval()
 	ticker := time.NewTicker(evalEvery)
 	defer ticker.Stop()
 	lastTick := d.clock()
@@ -331,13 +336,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if !d.desktopMode() {
 		d.applyRPFilter()
 	}
-	d.evaluate(time.Now())
+	d.evaluate(d.clock())
 	d.mu.Lock()
 	startupActive := d.engine.Active()
 	d.mu.Unlock()
 	d.syncDNSAsync(startupActive, false)
 
-	usageTick := time.NewTicker(2 * time.Second)
+	usageEvery := d.currentUsageInterval()
+	usageTick := time.NewTicker(usageEvery)
 	defer usageTick.Stop()
 	metricsTick := time.NewTicker(metricsPersistEvery)
 	defer metricsTick.Stop()
@@ -379,8 +385,20 @@ func (d *Daemon) Run(ctx context.Context) error {
 			d.refreshDesktopResolution()
 			d.evaluate(now)
 			d.maybeRecover(now)
+			if next := d.currentEvalInterval(); next != evalEvery {
+				evalEvery = next
+				ticker.Reset(evalEvery)
+			}
+		case <-d.routeWake:
+			d.refreshDesktopResolution()
+			d.evaluate(d.clock())
+			d.maybeRecover(d.clock())
 		case <-usageTick.C:
 			d.sampleUsageAndCap()
+			if next := d.currentUsageInterval(); next != usageEvery {
+				usageEvery = next
+				usageTick.Reset(usageEvery)
+			}
 		case <-metricsTick.C:
 			d.persistMetrics()
 		}
@@ -564,6 +582,7 @@ func (d *Daemon) probeOnce(ctx context.Context, iface *ifaceRuntime, timeout tim
 	d.mu.Unlock()
 
 	d.recordMetric(name, sample.Success, sample.Latency, now)
+	d.noteLinkSnapshot(iface, prev, inited)
 
 	d.escalateSlowProbes()
 	if inited {
@@ -624,6 +643,8 @@ func (d *Daemon) rememberGatewayLocked(iface *ifaceRuntime, link probe.LinkStatu
 }
 
 func (d *Daemon) evaluate(now time.Time) {
+	d.refreshLinks()
+	d.refreshVPN()
 	d.mu.Lock()
 	snaps := d.snapshotsLocked(now)
 	primary, backup := d.primaryBackupSnapsLocked(snaps)
@@ -632,7 +653,6 @@ func (d *Daemon) evaluate(now time.Time) {
 	mode := d.engine.Mode()
 	d.noteDegradedLocked(snaps)
 	d.rememberWANIPsLocked(snaps)
-	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	d.mu.Unlock()
 
@@ -650,8 +670,12 @@ func (d *Daemon) evaluate(now time.Time) {
 	} else {
 		d.syncVPNEndpoints(active)
 	}
-	if err := d.commitRoutes("evaluate"); err != nil {
-		d.log.Warn("route reconcile failed", "err", err)
+	if d.routeCommitDue(now, decision.Switch) {
+		if err := d.commitRoutes("evaluate"); err != nil {
+			d.log.Warn("route reconcile failed", "err", err)
+		}
+	} else {
+		d.desktopSafetyNet("tick")
 	}
 	d.escalateSlowProbes()
 }
@@ -817,12 +841,12 @@ func (d *Daemon) hookEventName(decision failover.Decision, mode failover.Mode) s
 }
 
 func (d *Daemon) Status() api.Status {
+	d.refreshVPN()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
 	d.rememberWANIPsLocked(snaps)
-	d.refreshVPNLocked()
 	d.refreshManagersLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()

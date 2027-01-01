@@ -223,16 +223,6 @@ class ApiClient:
             # Some responses authenticate subsequent calls with Bearer only.
             self.session_cookie = ""
 
-    def logout(self) -> None:
-        with self._lock:
-            if self.transport != "http":
-                return
-            try:
-                self._http_request("POST", "/api/v1/logout", prefix_already=True)
-            except Exception:
-                pass
-            self.session_cookie = ""
-
     def get(self, path: str, query: str = "", timeout: float | None = None) -> Any:
         with self._lock:
             return self._json("GET", path, query=query, timeout=timeout)
@@ -254,10 +244,6 @@ class ApiClient:
             return data
         return []
 
-    def interfaces(self) -> dict[str, Any]:
-        data = self.get("/interfaces")
-        return data if isinstance(data, dict) else {}
-
     def metrics(self, range_name: str = "1h") -> dict[str, Any]:
         data = self.get("/metrics", query=f"range={range_name}")
         return data if isinstance(data, dict) else {}
@@ -265,25 +251,6 @@ class ApiClient:
     def doctor(self) -> dict[str, Any]:
         data = self.get("/doctor")
         return data if isinstance(data, dict) else {}
-
-    def auth_status(self) -> dict[str, Any]:
-        with self._lock:
-            transport = self.transport
-        if transport == "socket":
-            st = self.status()
-            auth = st.get("auth") or {}
-            return {"required": bool(auth.get("enabled") or st.get("web_auth"))}
-        with self._lock:
-            status, _headers, body = self._http_request(
-                "GET", "/api/v1/auth-status", prefix_already=True, allow_unauth=True
-            )
-        if status >= 400:
-            return {"required": status == 401}
-        try:
-            parsed = json.loads(body.decode("utf-8") or "{}")
-        except json.JSONDecodeError:
-            parsed = {}
-        return parsed if isinstance(parsed, dict) else {}
 
     def events_url(self) -> str:
         with self._lock:

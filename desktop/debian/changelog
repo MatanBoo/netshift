@@ -1,3 +1,14 @@
+netshift-desktop (0.6.3~beta-1) unstable; urgency=medium
+
+  * Cache tray icons, skip unchanged icon updates, and keep settings.json
+    at mode 0600, including files that were already world-readable.
+  * Keep the window responsive by checking systemd off the GUI thread,
+    delete finished workers, and refresh only the visible page.
+  * Start tray-only without building every page, ship PNG tray icons,
+    and keep the SSE reader alive across brief CPU jitter.
+
+ -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 04:20:00 +0000
+
 netshift-desktop (0.6.2~beta-1) unstable; urgency=medium
 
   * Show one connection when the only usable link is Wi-Fi, and do

@@ -124,25 +124,6 @@ func (d *Daemon) statusBackupLocked() string {
 	return ""
 }
 
-func (d *Daemon) primaryUsable() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	primary, _ := d.primaryBackupSnapsLocked(d.snapshotsLocked(d.clock()))
-	return usableConnection(primary)
-}
-
-func (d *Daemon) usableCount() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	n := 0
-	for _, snap := range d.snapshotsLocked(d.clock()) {
-		if usableConnection(snap) {
-			n++
-		}
-	}
-	return n
-}
-
 func (d *Daemon) multipathActive() bool {
 	insp, ok := d.routes.(route.MultipathInspector)
 	if !ok {
@@ -189,7 +170,7 @@ func (d *Daemon) applyDesktopRoutes() error {
 	backoff := d.routeBackoffUntil
 	d.mu.Unlock()
 
-	if time.Now().Before(backoff) {
+	if d.clock().Before(backoff) {
 		return nil
 	}
 	backupSnap := failover.Snapshot{}
@@ -236,10 +217,16 @@ func (d *Daemon) applyDesktopRoutes() error {
 			if primaryMetric <= 0 {
 				return nil
 			}
-			if err := d.clearDesktopRoute(added); err != nil {
+			old := added
+			if err := d.installDesktopRoute(backup, gw, primaryMetric+1, desktopRouteStandby); err != nil {
 				return err
 			}
-			return d.installDesktopRoute(backup, gw, primaryMetric+1, desktopRouteStandby)
+			if old.Metric != primaryMetric+1 || old.Gateway == nil || !old.Gateway.Equal(gw) {
+				if err := route.DeleteDesktopDefault(old.Iface, old.Gateway, old.Metric); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		if added.Iface == backup && (role == desktopRouteStandby || (primaryMetric > 0 && added.Metric > primaryMetric)) {
 			return nil
@@ -255,11 +242,14 @@ func (d *Daemon) applyDesktopRoutes() error {
 	if added.Iface == backup && added.Gateway != nil && added.Gateway.Equal(gw) && role == desktopRoutePreferred && added.Metric > 0 && (primaryMetric <= 0 || added.Metric < primaryMetric) {
 		return nil
 	}
-	if err := d.clearDesktopRoute(added); err != nil {
-		return err
-	}
+	old := added
 	if err := d.installDesktopRoute(backup, gw, metric, desktopRoutePreferred); err != nil {
 		return err
+	}
+	if old.Iface != "" && old.Gateway != nil && (old.Iface != backup || old.Metric != metric || !old.Gateway.Equal(gw)) {
+		if err := route.DeleteDesktopDefault(old.Iface, old.Gateway, old.Metric); err != nil {
+			return err
+		}
 	}
 	d.log.Info("desktop failover route added", "iface", backup, "metric", metric)
 	return nil
@@ -334,7 +324,7 @@ func (d *Daemon) restoreDesktopDefaults(reason string) {
 	}
 	if restored {
 		d.mu.Lock()
-		d.routeBackoffUntil = time.Now().Add(30 * time.Second)
+		d.routeBackoffUntil = d.clock().Add(30 * time.Second)
 		d.desktopRoute = route.Spec{}
 		d.desktopRouteRole = ""
 		d.mu.Unlock()
@@ -343,12 +333,4 @@ func (d *Daemon) restoreDesktopDefaults(reason string) {
 	if !route.HasIPv4Default() {
 		d.log.Warn("default-route fail-safe could not restore a default route", "reason", reason, "err", "no usable WAN gateway available to restore a default route")
 	}
-}
-
-// ProcGateway is used when a snapshot has no gateway yet.
-func desktopGateway(name string, current net.IP) net.IP {
-	if current != nil {
-		return current
-	}
-	return route.ProcGateway(name)
 }

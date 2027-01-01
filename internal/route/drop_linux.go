@@ -26,11 +26,11 @@ func dropIfaceDefaults(iface string) error {
 	if iface == "" || virtif.IsVirtualContainerOrVMInterface(iface) {
 		return nil
 	}
-	link, err := netlink.LinkByName(iface)
+	link, err := LinkByName(iface)
 	if err != nil {
 		return nil
 	}
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	routes, err := RouteList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return fmt.Errorf("list routes on %s: %w", iface, err)
 	}
@@ -55,7 +55,7 @@ func dropIfaceDefaults(iface string) error {
 }
 
 func onlyDefaultLeft(netlink.Route) bool {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return true
 	}

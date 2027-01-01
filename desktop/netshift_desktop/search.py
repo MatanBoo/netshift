@@ -146,8 +146,3 @@ def field_score(query_text: str, field: str, title_boost: int) -> int | None:
     return None
 
 
-def node_by_id(node_id: str) -> MenuNode | None:
-    for node in ALL:
-        if node.id == node_id:
-            return node
-    return None

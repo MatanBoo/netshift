@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -230,8 +232,16 @@ func authorizedLive(r *http.Request, auth LiveAuth) bool {
 	if secret := bearerToken(r); secret != "" && auth.CheckBearer(secret) {
 		return true
 	}
-	if _, pass, ok := r.BasicAuth(); ok && auth.CheckPassword(pass) {
-		return true
+	if _, pass, ok := r.BasicAuth(); ok {
+		ip := loginClientIP(r)
+		if blocked, _ := loginBlocked(ip); blocked {
+			return false
+		}
+		if auth.CheckPassword(pass) {
+			noteLoginSuccess(ip)
+			return true
+		}
+		noteLoginFailure(ip)
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil && (auth.ValidSession(c.Value) || auth.CheckBearer(c.Value) || auth.CheckPassword(c.Value)) {
 		return true
@@ -313,7 +323,72 @@ func handleAuthStatus(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 	})
 }
 
+const (
+	loginFailLimit  = 5
+	loginFailWindow = time.Minute
+)
+
+type loginAttempt struct {
+	count int
+	reset time.Time
+}
+
+var loginLimiter = struct {
+	mu sync.Mutex
+	by map[string]loginAttempt
+}{by: map[string]loginAttempt{}}
+
+func loginClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return host
+}
+
+func loginBlocked(ip string) (bool, time.Duration) {
+	loginLimiter.mu.Lock()
+	defer loginLimiter.mu.Unlock()
+	now := time.Now()
+	got, ok := loginLimiter.by[ip]
+	if !ok || now.After(got.reset) {
+		return false, 0
+	}
+	if got.count >= loginFailLimit {
+		return true, got.reset.Sub(now)
+	}
+	return false, 0
+}
+
+func noteLoginFailure(ip string) {
+	loginLimiter.mu.Lock()
+	defer loginLimiter.mu.Unlock()
+	now := time.Now()
+	got := loginLimiter.by[ip]
+	if got.reset.IsZero() || now.After(got.reset) {
+		got = loginAttempt{reset: now.Add(loginFailWindow)}
+	}
+	got.count++
+	loginLimiter.by[ip] = got
+}
+
+func noteLoginSuccess(ip string) {
+	loginLimiter.mu.Lock()
+	delete(loginLimiter.by, ip)
+	loginLimiter.mu.Unlock()
+}
+
 func handleLogin(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
+	ip := loginClientIP(r)
+	if blocked, retry := loginBlocked(ip); blocked {
+		secs := int(retry.Seconds())
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		writeError(w, http.StatusTooManyRequests, "too many login attempts")
+		return
+	}
 	var req api.LoginRequest
 	if r.Body != nil {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -328,9 +403,11 @@ func handleLogin(w http.ResponseWriter, r *http.Request, auth LiveAuth) {
 		}
 	}
 	if auth != nil && auth.AuthRequired() && !auth.CheckPassword(password) && !auth.CheckBearer(password) {
+		noteLoginFailure(ip)
 		writeError(w, http.StatusUnauthorized, "invalid password")
 		return
 	}
+	noteLoginSuccess(ip)
 	if auth != nil && auth.AuthRequired() {
 		session, err := auth.CreateSession()
 		if err != nil {

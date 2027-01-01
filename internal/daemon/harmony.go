@@ -164,6 +164,7 @@ func (d *Daemon) nmWatchLoop(ctx context.Context) {
 }
 
 func (d *Daemon) reconcileNMDrift(now time.Time) {
+	d.refreshVPN()
 	d.mu.Lock()
 	if !netmgr.HarmonyActive(d.cfg.NetworkManager, d.harmonyDetectedLocked()) {
 		d.mu.Unlock()
@@ -171,7 +172,6 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	}
 	snaps := d.snapshotsLocked(now)
 	active := d.engine.Active()
-	d.refreshVPNLocked()
 	d.evaluateLoadBalanceLocked(now, snaps)
 	plan := d.buildRoutePlanLocked(active, snaps)
 	v6Drift := d.ipv6DriftedLocked()

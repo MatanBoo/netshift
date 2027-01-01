@@ -20,6 +20,7 @@ import (
 func TestRouteWritesStayBehindGuard(t *testing.T) {
 	root := moduleRoot(t)
 	fset := token.NewFileSet()
+	imp := importer.ForCompiler(fset, "source", nil)
 	for _, dir := range packageDirs(t, root) {
 		relDir, err := filepath.Rel(root, dir)
 		if err != nil {
@@ -40,7 +41,7 @@ func TestRouteWritesStayBehindGuard(t *testing.T) {
 		}
 		var typeErrs []string
 		conf := types.Config{
-			Importer: importer.ForCompiler(fset, "source", nil),
+			Importer: imp,
 			Error: func(err error) {
 				typeErrs = append(typeErrs, err.Error())
 			},
@@ -122,14 +123,14 @@ func forbiddenWrite(rel, name, pkgPath string) bool {
 		switch name {
 		case "Apply", "Reconcile", "ReconcilePlan", "GuardPlan", "DropRemoved", "DropDefaults",
 			"InstallDesktopDefault", "DeleteDesktopDefault", "RestoreSavedDefault", "RaiseDefaultMetric",
-			"RefreshLinkGateway", "EnsureHostDefault":
+			"EnsureHostDefault":
 			return true
 		}
 	}
 	if strings.HasPrefix(rel, "internal/daemon/") {
 		switch name {
 		case "applyRoutePlan", "reconcileServerRoutes", "applyDesktopRoutes", "applyIPv6",
-			"applyRemovedInterfaceRoutes", "dropRemovedInterfaceRoutes", "keepPrimaryPreferred",
+			"applyRemovedInterfaceRoutes", "keepPrimaryPreferred",
 			"restoreDesktopDefaults", "retargetLeaseGateway", "installDesktopRoute":
 			return pkgPath == "" || strings.HasSuffix(pkgPath, "/internal/daemon") || pkgPath == "daemon"
 		}
@@ -204,7 +205,7 @@ func syntacticName(name, recv string) bool {
 	case "RouteAdd", "RouteDel", "RouteReplace", "RouteChange",
 		"ReconcilePlan", "DropRemoved", "DropDefaults",
 		"InstallDesktopDefault", "DeleteDesktopDefault", "RestoreSavedDefault",
-		"RaiseDefaultMetric", "RefreshLinkGateway", "RetargetOwnedDefault", "EnsureHostDefault",
+		"RaiseDefaultMetric", "RetargetOwnedDefault", "EnsureHostDefault",
 		"applyRoutePlan", "reconcileServerRoutes", "applyDesktopRoutes", "applyIPv6",
 		"applyRemovedInterfaceRoutes", "dropRemovedInterfaceRoutes", "keepPrimaryPreferred",
 		"restoreDesktopDefaults", "retargetLeaseGateway", "installDesktopRoute":

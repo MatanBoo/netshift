@@ -45,7 +45,7 @@ func installMultipath(metric int, hops []Hop) (bool, error) {
 		if virtif.IsVirtualContainerOrVMInterface(hop.Iface) {
 			continue
 		}
-		link, err := netlink.LinkByName(hop.Iface)
+		link, err := LinkByName(hop.Iface)
 		if err != nil {
 			continue
 		}
@@ -78,7 +78,7 @@ func installMultipath(metric int, hops []Hop) (bool, error) {
 		Priority:  metric,
 		MultiPath: mp,
 	}
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return false, fmt.Errorf("list routes for multipath: %w", err)
 	}
@@ -117,11 +117,11 @@ func clearPoolUnicastDefaults(hops []Hop, metric int) error {
 		if virtif.IsVirtualContainerOrVMInterface(hop.Iface) {
 			continue
 		}
-		link, err := netlink.LinkByName(hop.Iface)
+		link, err := LinkByName(hop.Iface)
 		if err != nil {
 			continue
 		}
-		routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+		routes, err := RouteList(link, netlink.FAMILY_V4)
 		if err != nil {
 			return fmt.Errorf("list routes on %s: %w", hop.Iface, err)
 		}
@@ -145,7 +145,7 @@ func clearPoolUnicastDefaults(hops []Hop, metric int) error {
 }
 
 func deleteMultipathDefaults(metric int) error {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return fmt.Errorf("list routes to clear multipath: %w", err)
 	}
@@ -174,7 +174,7 @@ func multipathHasVPN(hops []*netlink.NexthopInfo) bool {
 		if hop == nil {
 			continue
 		}
-		link, err := netlink.LinkByIndex(hop.LinkIndex)
+		link, err := LinkByIndex(hop.LinkIndex)
 		if err != nil || link.Attrs() == nil {
 			continue
 		}
@@ -224,7 +224,7 @@ func (NetlinkManager) ObserveMultipathAt(metric int) []Hop {
 }
 
 func observeMultipath(metric int) (int, []Hop) {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return 0, nil
 	}
@@ -246,7 +246,7 @@ func observeMultipath(metric int) (int, []Hop) {
 			if nh == nil {
 				continue
 			}
-			link, err := netlink.LinkByIndex(nh.LinkIndex)
+			link, err := LinkByIndex(nh.LinkIndex)
 			if err != nil || link.Attrs() == nil {
 				continue
 			}

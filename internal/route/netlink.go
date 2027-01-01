@@ -34,7 +34,7 @@ func ensureDefault(spec Spec) error {
 	if virtif.IsVirtualContainerOrVMInterface(spec.Iface) {
 		return nil
 	}
-	link, err := netlink.LinkByName(spec.Iface)
+	link, err := LinkByName(spec.Iface)
 	if err != nil {
 		// Interface may disappear during USB tether flaps; retry on the next reconcile.
 		return nil
@@ -51,7 +51,7 @@ func ensureDefault(spec Spec) error {
 	}
 	RememberGateway(spec.Iface, gw)
 
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	routes, err := RouteList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return fmt.Errorf("list routes on %s: %w", spec.Iface, err)
 	}
