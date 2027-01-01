@@ -53,6 +53,7 @@ It is a good fit for a home server or small office that pairs Ethernet or Wi-Fi 
 - [Example: three uplinks](#example-three-uplinks)
 - [Compared with doing it by hand](#compared-with-doing-it-by-hand)
 - [Key Features](#key-features)
+- [Performance](#performance)
 - [Real-World Performance & Footprint](#real-world-performance--footprint)
 - [Configuration](#configuration)
 - [Web UI and mobile PWA](#web-ui-and-mobile-pwa)
@@ -238,6 +239,26 @@ All other settings keep their defaults. See [Configuration](#configuration) for 
 - **Safe config apply with automatic rollback.** `netshift config apply <path> --confirm` snapshots the known-good config, applies the new file, and starts a 60s timer. Confirm from the CLI or the mobile PWA banner, or the previous config and routes are restored automatically. Applying a YAML file keeps live Web UI settings that the file does not mention, and removes leftover IPv4 default routes from interfaces that left the chain.
 - **One-click redacted support bundle.** `netshift support-bundle` and the Diagnostics screen download a `.tar.gz` with version, redacted config, status, doctor, network state, history, and recent logs. Passwords, tokens, webhook URLs, and hashes are stripped. The daemon keeps a bounded in-memory log so `logs.txt` still has recent redacted lines when systemd sandboxing blocks the host journal.
 - **Raw config requires a Web UI password.** Viewing or applying `config.yaml` from the dashboard or `/api/v1/config` is blocked until a password is set. Local `netshift config` over the Unix socket stays available for root/SSH administration.
+
+## Performance
+
+netshift runs on very weak hardware and barely uses it.
+
+Laptop measurements used an **HP Laptop 15-bw0xx** with an AMD A9-9420 (2 cores, 2016-era low-end), 7.4 GB RAM, Debian 13 with KDE Plasma, and Wi-Fi to a phone hotspot.
+
+| Measurement | Result |
+| --- | --- |
+| Laptop, version 0.6.2: daemon RSS | about 17 MB, 10 threads |
+| Laptop, version 0.6.2: daemon CPU, 30 s sample | about 1.4% of one core |
+| Laptop, version 0.6.2: daemon CPU, 76 minute average | 3.5% of one core |
+| Laptop, version 0.6.2: desktop app CPU | about 0.9% |
+| CI, version 0.6.3 (PR 42), 60 s idle: daemon CPU | 48 ms in 60 s (0.08%), down 53% from 102 ms |
+| CI, version 0.6.3 (PR 42), 60 s idle: daemon voluntary context switches | 1270, down from 2844 |
+| CI, version 0.6.3 (PR 42), 60 s idle: daemon RSS | about 20 MB |
+| CI, version 0.6.3 (PR 42), 60 s idle: desktop app CPU | 0.03%, down 64% |
+| CI, version 0.6.3 (PR 42), 60 s idle: desktop app RSS | 88 MB when visible and 64 MB when minimized to tray, down 29% |
+
+Laptop measurements of 0.6.3 are coming.
 
 ## Real-World Performance & Footprint
 
