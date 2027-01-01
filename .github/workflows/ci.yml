@@ -46,7 +46,7 @@ jobs:
           sh -n scripts/build-apt-repo.sh
           sh -n scripts/build-installer.sh
           sh -n installer/netshift-installer
-          sh -n installer/netshift-install-helper
+          bash -n installer/netshift-install-helper
           sh -n packaging/preinstall.sh
           sh -n debian/netshift.preinst
           for script in packaging/*.sh; do
@@ -119,6 +119,8 @@ jobs:
           PYTHONPATH=installer python3 -m netshift_installer --self-test
           grep -q 'cd /' installer/netshift-install-helper
           grep -q 'python3 -I' installer/netshift-install-helper
+          grep -q 'find -P' installer/netshift-install-helper
+          ! grep -q 'cp -a' installer/netshift-install-helper
           ! grep -q 'python3 -m' installer/netshift-install-helper
           sh scripts/build-installer.sh dist
           test -x dist/netshift-installer.run
