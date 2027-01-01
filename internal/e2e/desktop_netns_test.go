@@ -236,23 +236,151 @@ func TestDesktopAutoDHCPBackupDoesNotBeatHealthyWifi(t *testing.T) {
 		dhcpLog, _ := os.ReadFile(filepath.Join(lab.dir, "dhcp-server.log"))
 		t.Fatalf("auto-dhcp did not lease the unmanaged backup\n%s\n%s", logs, dhcpLog)
 	}
-	time.Sleep(3 * time.Second)
+	assertPrimaryPreferred(t, lab, bin, sock)
+}
 
-	routes := lab.defaultRoutes(t)
+func TestDesktopPreexistingBackupMetric500YieldsToWifi(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "enp" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+
+	cfgPath, sock := lab.writeDesktopAutoConfig(t, false)
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+
+	deadlineReady := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadlineReady) {
+		if strings.Contains(lab.defaultRoutes(t), lab.primary) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	lab.bringDesktopBackup(t)
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "del", "default", "dev", lab.backup)
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "add", "default", "via", "10.10.2.1", "dev", lab.backup, "metric", "500")
+
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		routes := lab.defaultRoutes(t)
+		metric := backupDefaultMetric(routes, lab.backup)
+		if metric > 600 {
+			assertPrimaryPreferred(t, lab, bin, sock)
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	logs, _ := os.ReadFile(lab.daemonLog)
+	t.Fatalf("backup metric 500 was not raised above Wi-Fi metric 600 in one step:\n%s\n%s", lab.defaultRoutes(t), logs)
+}
+
+func TestDesktopDHCPRenewalUpdatesBackupGateway(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "enp" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+	lab.startBackupDHCP(t)
+
+	cfgPath, sock := lab.writeDesktopAutoConfig(t, true)
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+
+	deadline := time.Now().Add(25 * time.Second)
+	for time.Now().Before(deadline) {
+		if backupDefaultMetric(lab.defaultRoutes(t), lab.backup) > 600 {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if backupDefaultMetric(lab.defaultRoutes(t), lab.backup) <= 600 {
+		logs, _ := os.ReadFile(lab.daemonLog)
+		t.Fatalf("backup default was not installed above the primary:\n%s\n%s", lab.defaultRoutes(t), logs)
+	}
+
+	gwIf := "gb" + lab.backup[3:]
+	lab.run(t, "ip", "netns", "exec", lab.bakNS, "ip", "addr", "add", "10.10.2.254/24", "dev", gwIf)
+	if err := os.WriteFile(filepath.Join(lab.dir, "dhcp-gateway"), []byte("10.10.2.254\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline = time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		routes := lab.defaultRoutes(t)
+		if strings.Contains(routes, "via 10.10.2.254") && strings.Contains(routes, lab.backup) {
+			assertPrimaryPreferred(t, lab, bin, sock)
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	logs, _ := os.ReadFile(lab.daemonLog)
+	t.Fatalf("DHCP renewal did not move the backup default to the new gateway:\n%s\n%s", lab.defaultRoutes(t), logs)
+}
+
+func assertPrimaryPreferred(t *testing.T, lab *lab, bin, sock string) {
+	t.Helper()
+	deadline := time.Now().Add(8 * time.Second)
+	var routes string
+	for time.Now().Before(deadline) {
+		routes = lab.defaultRoutes(t)
+		if backupDefaultMetric(routes, lab.backup) > 600 {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 	if !strings.Contains(routes, lab.primary) || !strings.Contains(routes, "metric 600") {
 		t.Fatalf("healthy Wi-Fi default route disappeared:\n%s", routes)
+	}
+	metric := backupDefaultMetric(routes, lab.backup)
+	if metric <= 600 {
+		t.Fatalf("backup default route missing or metric %d is not above Wi-Fi metric 600:\n%s", metric, routes)
 	}
 	got := lab.output(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "get", "9.9.9.9")
 	if !strings.Contains(got, "dev "+lab.primary) {
 		t.Fatalf("backup route beat the healthy Wi-Fi primary:\nroute get: %s\ndefaults:\n%s", got, routes)
 	}
-	if metric := backupDefaultMetric(routes, lab.backup); metric > 0 && metric <= 600 {
-		t.Fatalf("backup default metric %d beats Wi-Fi metric 600:\n%s", metric, routes)
-	}
 	st := mustStatus(t, lab, bin, sock)
 	if st.Active != lab.primary {
 		t.Fatalf("active uplink=%s, want healthy primary %s", st.Active, lab.primary)
 	}
+}
+
+func (l *lab) writeDesktopAutoConfig(t *testing.T, autoDHCP bool) (string, string) {
+	t.Helper()
+	cfgPath := filepath.Join(l.dir, "config.yaml")
+	sock := filepath.Join(l.dir, "netshift.sock")
+	state := filepath.Join(l.dir, "state.json")
+	writeDesktopConfig(t, cfgPath, sock, state)
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := string(raw)
+	if autoDHCP {
+		updated = strings.Replace(updated, "auto_dhcp: false", "auto_dhcp: true", 1)
+	}
+	updated = strings.Replace(updated, "network_manager: disabled", "network_manager: auto", 1)
+	if err := os.WriteFile(cfgPath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.dir, "desktop-profile"), []byte("desktop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("/run/NetworkManager"); err != nil {
+		if err := os.MkdirAll("/run/NetworkManager", 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cfgPath, sock
 }
 
 func backupDefaultMetric(routes, iface string) int {
@@ -283,8 +411,11 @@ func (l *lab) startBackupDHCP(t *testing.T) {
 	l.run(t, "ip", "netns", "exec", l.hostNS, "ip", "link", "set", l.backup, "up")
 	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "link", "set", gwIf, "up")
 	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "addr", "add", "10.10.2.1/24", "dev", gwIf)
+	if err := os.WriteFile(filepath.Join(l.dir, "dhcp-gateway"), []byte("10.10.2.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command("ip", "netns", "exec", l.bakNS, "python3", "-c", dhcpServer)
-	cmd.Env = append(os.Environ(), "DHCP_IFACE="+gwIf)
+	cmd.Env = append(os.Environ(), "DHCP_IFACE="+gwIf, "DHCP_DIR="+l.dir, "DHCP_LEASE=6")
 	logf, err := os.Create(filepath.Join(l.dir, "dhcp-server.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -305,11 +436,21 @@ sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 sock.setsockopt(socket.SOL_SOCKET, 25, os.environ["DHCP_IFACE"].encode())
 sock.bind(("0.0.0.0", 67))
-server = bytes([10, 10, 2, 1])
 offer_ip = bytes([10, 10, 2, 2])
 mask = bytes([255, 255, 255, 0])
 
+def gateway():
+    path = os.path.join(os.environ.get("DHCP_DIR", "."), "dhcp-gateway")
+    try:
+        text = open(path).read().strip()
+    except OSError:
+        text = "10.10.2.1"
+    parts = [int(p) for p in text.split(".")]
+    return bytes(parts)
+
 def reply(req, kind):
+    server = gateway()
+    lease = int(os.environ.get("DHCP_LEASE", "600"))
     pkt = bytearray(240)
     pkt[0] = 2
     pkt[1] = 1
@@ -320,7 +461,7 @@ def reply(req, kind):
     pkt[20:24] = server
     pkt[28:34] = req[28:34]
     pkt[236:240] = b"\x63\x82\x53\x63"
-    opts = bytes([53, 1, kind, 54, 4]) + server + bytes([1, 4]) + mask + bytes([3, 4]) + server + bytes([51, 4]) + struct.pack("!I", 600) + bytes([255])
+    opts = bytes([53, 1, kind, 54, 4]) + server + bytes([1, 4]) + mask + bytes([3, 4]) + server + bytes([51, 4]) + struct.pack("!I", lease) + bytes([255])
     return bytes(pkt) + opts
 
 while True:

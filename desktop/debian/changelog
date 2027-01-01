@@ -6,6 +6,8 @@ netshift-desktop (0.6.2~beta-1) unstable; urgency=medium
     user-edited auto_dhcp setting unchanged on upgrade.
   * Leave a healthy Wi-Fi default route preferred when auto-DHCP leases
     an unmanaged backup.
+  * Do not treat a host network manager as the owner of an interface
+    in another network namespace.
   * Apply a passive desktop profile with auto_dhcp disabled.
 
  -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 01:10:00 +0000

@@ -293,7 +293,7 @@ func (d *Daemon) writeAndReload(yamlBytes []byte) error {
 	if err := d.reloadConfig(cfg); err != nil {
 		return err
 	}
-	d.dropRemovedInterfaceRoutes(removedInterfaceNames(prevIfaces, cfg.ChainNames()))
+	d.queueRemovedInterfaceRoutes(removedInterfaceNames(prevIfaces, cfg.ChainNames()))
 	return d.persistRuntimeState()
 }
 

@@ -103,9 +103,10 @@ func (LinuxAdmin) ApplyLease(iface, primary string, lease Lease, metric int) err
 		return nil
 	}
 
-	route.RememberGateway(iface, lease.Gateway)
-	// The default route is installed by the daemon route guard, which keeps
-	// a healthy primary preferred. Auto-DHCP only records the lease gateway.
+	route.RememberLeaseGateway(iface, lease.Gateway)
+	// The default route is installed or retargeted by the daemon route guard.
+	// Auto-DHCP only records the lease gateway, including a renewed lease
+	// whose router address changed.
 	_ = metric
 	return nil
 }

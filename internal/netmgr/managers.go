@@ -1,6 +1,7 @@
 package netmgr
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -239,7 +240,26 @@ func (d Detector) ownerOf(snap Snapshot, iface string) string {
 	return ManagerNone
 }
 
+// managerStateVisible reports whether /run manager state describes this
+// process's interfaces. ifindex values are reused across network namespaces,
+// so host NetworkManager or systemd-networkd files must not mark a netns
+// interface as managed.
+func (d Detector) managerStateVisible() bool {
+	if d.SysRoot != "" && d.SysRoot != "/sys" {
+		return true
+	}
+	self, errSelf := os.Readlink("/proc/self/ns/net")
+	init, errInit := os.Readlink("/proc/1/ns/net")
+	if errSelf != nil || errInit != nil {
+		return true
+	}
+	return self == init
+}
+
 func (d Detector) nmOwns(iface string) bool {
+	if !d.managerStateVisible() {
+		return false
+	}
 	idx := d.ifindex(iface)
 	if idx == "" {
 		return false
@@ -256,6 +276,9 @@ func (d Detector) nmOwns(iface string) bool {
 }
 
 func (d Detector) networkdOwns(iface string) bool {
+	if !d.managerStateVisible() {
+		return false
+	}
 	idx := d.ifindex(iface)
 	if idx == "" {
 		return false
@@ -306,6 +329,10 @@ func (d Detector) dhcpcdOwns(snap Snapshot, iface string) bool {
 		return false
 	}
 	if snap.SystemdNetworkd && d.networkdOwns(iface) {
+		return false
+	}
+	// A host-wide dhcpcd does not own interfaces in another network namespace.
+	if !d.managerStateVisible() {
 		return false
 	}
 	return true

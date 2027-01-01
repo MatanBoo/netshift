@@ -50,6 +50,16 @@ func (d *Daemon) applyIPv6() {
 	snaps := d.snapshotsLocked(now)
 	plan := d.buildRoutePlanLocked(active, snaps)
 	req := ipv6RequestFromPlan(d.cfg.IPv6.Mode, active, plan)
+	if d.desktop {
+		kept := req.WANs[:0]
+		for _, wan := range req.WANs {
+			if d.nmSnap.Managed(wan.Name) {
+				continue
+			}
+			kept = append(kept, wan)
+		}
+		req.WANs = kept
+	}
 	d.mu.Unlock()
 	if mgr == nil {
 		return

@@ -295,3 +295,47 @@ func TestDaemonUpdateIPv6Persists(t *testing.T) {
 		t.Fatalf("persisted ipv6.mode=%s", loaded.IPv6.Mode)
 	}
 }
+
+func TestUpdateIPv6AppliesWhileMonitorOnlyAndDesktop(t *testing.T) {
+	route.ResetGateway6Cache()
+	table := dualStackMemory()
+	d, checker, prober := ipv6Daemon(t, table)
+	checker.set("usb0", probe.LinkStatus{Exists: true, LinkUp: false})
+	prober.mu.Lock()
+	prober.success["usb0"] = false
+	prober.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d.probeOnce(ctx, d.primary, 10*time.Millisecond)
+	d.probeOnce(ctx, d.backup, 10*time.Millisecond)
+	d.evaluate(time.Now())
+	d.applyIPv6()
+	if err := d.UpdateIPv6(api.IPv6Request{Mode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.IPv6().Mode; got != "off" {
+		t.Fatalf("monitor-only ipv6 mode change was not applied, mode=%s", got)
+	}
+	if err := d.UpdateIPv6(api.IPv6Request{Mode: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	if table.Link("usb0").Metric != 500 {
+		t.Fatalf("monitor-only ipv6 auto was not applied, usb metric %d", table.Link("usb0").Metric)
+	}
+
+	route.ResetGateway6Cache()
+	table = dualStackMemory()
+	d, _, _ = ipv6Daemon(t, table)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "desktop-profile"), []byte("desktop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.SetConfigPath(filepath.Join(dir, "config.yaml"))
+	d.applyIPv6()
+	if err := d.UpdateIPv6(api.IPv6Request{Mode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.IPv6().Mode; got != "off" {
+		t.Fatalf("desktop ipv6 mode change was not applied, mode=%s", got)
+	}
+}

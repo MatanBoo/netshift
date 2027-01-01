@@ -214,6 +214,13 @@ func (d *Daemon) applyDesktopRoutes() error {
 		return d.clearDesktopRoute(added)
 	}
 	if active != backup {
+		// A standby route installed above the primary metric stays until
+		// failover needs a better one. Clearing it here would delete the
+		// route keepPrimaryPreferred just recorded.
+		primaryMetric := route.LowestDefaultMetricExcept(backup, nil, 0)
+		if added.Iface == backup && added.Metric > primaryMetric && primaryMetric > 0 {
+			return nil
+		}
 		return d.clearDesktopRoute(added)
 	}
 	gw := parseIP(backupSnap.Gateway)

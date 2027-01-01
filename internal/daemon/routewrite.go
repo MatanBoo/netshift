@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"net"
 	"strings"
 
 	"github.com/MatanBoo/netshift/internal/failover"
@@ -45,7 +46,12 @@ func (d *Daemon) commitRoutes(reason string) error {
 		d.log.Warn("route update failed", "reason", reason, "err", err)
 	}
 	d.applyRemovedInterfaceRoutes()
+	d.retargetLeaseGateway()
 	d.keepPrimaryPreferred()
+	d.applyIPv6()
+	if reason == "shutdown" {
+		d.clearOwnedDesktopRoute()
+	}
 	d.ensureDefaultRoute(reason)
 	return err
 }
@@ -74,8 +80,18 @@ func (d *Daemon) keepPrimaryPreferred() {
 	if active == backup.Name {
 		return
 	}
-	primaryMetric := route.LowestDefaultMetricExcept(backup.Name, parseIP(backup.Gateway), 0)
+	// Exclude the whole backup interface. Passing metric 0 only hid a route
+	// whose metric was already 0, so a backup at 500 climbed by one per commit.
+	primaryMetric := route.LowestDefaultMetricExcept(backup.Name, nil, 0)
 	if primaryMetric <= 0 {
+		return
+	}
+	d.mu.Lock()
+	desktop := d.desktop
+	managed := d.nmSnap.Managed(backup.Name)
+	d.mu.Unlock()
+	if desktop && (managed || route.BackupDefaultIsOSOwned(backup.Name)) {
+		// Desktop mode never rewrites a NetworkManager default route.
 		return
 	}
 	backupMetric := 0
@@ -92,6 +108,9 @@ func (d *Daemon) keepPrimaryPreferred() {
 	}
 	gw := parseIP(backup.Gateway)
 	if gw == nil {
+		gw = route.LeaseGateway(backup.Name)
+	}
+	if gw == nil {
 		gw = route.CachedGateway(backup.Name)
 	}
 	if gw == nil {
@@ -100,6 +119,54 @@ func (d *Daemon) keepPrimaryPreferred() {
 	metric := primaryMetric + 1
 	if err := route.RaiseDefaultMetric(backup.Name, gw, metric); err != nil {
 		d.log.Warn("could not keep backup metric above the primary", "iface", backup.Name, "metric", metric, "err", err)
+		return
+	}
+	if desktop {
+		d.mu.Lock()
+		d.desktopRoute = route.Spec{Iface: backup.Name, Gateway: append(net.IP(nil), gw...), Metric: metric}
+		d.mu.Unlock()
+	}
+}
+
+// retargetLeaseGateway points a netshift-owned backup default at a renewed
+// lease gateway. Call only from commitRoutes.
+func (d *Daemon) retargetLeaseGateway() {
+	if _, memory := d.routes.(*route.Memory); memory {
+		return
+	}
+	d.mu.Lock()
+	backup := ""
+	if d.backup != nil {
+		backup = d.backup.cfg.Name
+	}
+	owned := d.desktopRoute
+	desktop := d.desktop
+	managed := backup != "" && d.nmSnap.Managed(backup)
+	d.mu.Unlock()
+	if backup == "" || strings.EqualFold(backup, "auto") {
+		return
+	}
+	next := route.LeaseGateway(backup)
+	if next == nil {
+		return
+	}
+	if desktop && (managed || route.BackupDefaultIsOSOwned(backup)) {
+		return
+	}
+	oldGW := owned.Gateway
+	metric := owned.Metric
+	if owned.Iface != backup {
+		oldGW = nil
+		metric = 0
+	}
+	if err := route.RetargetOwnedDefault(backup, oldGW, next, metric); err != nil {
+		d.log.Warn("could not update backup gateway after DHCP renewal", "iface", backup, "err", err)
+		return
+	}
+	if desktop && owned.Iface == backup {
+		d.mu.Lock()
+		d.desktopRoute.Gateway = append(net.IP(nil), next...)
+		d.mu.Unlock()
 	}
 }
 
@@ -142,7 +209,6 @@ func (d *Daemon) reconcileServerRoutes() error {
 	d.mu.Unlock()
 	plan = d.excludeUnusableRouteTargets(plan, snaps)
 	err := d.applyRoutePlan(plan)
-	d.applyIPv6()
 	d.applyRPFilter()
 	return err
 }
@@ -196,7 +262,7 @@ func (d *Daemon) applyRoutePlan(plan route.Plan) error {
 	return err
 }
 
-func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
+func (d *Daemon) queueRemovedInterfaceRoutes(ifaces []string) {
 	if len(ifaces) == 0 {
 		return
 	}
@@ -204,6 +270,13 @@ func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
 	d.removedIfaces = append(d.removedIfaces, ifaces...)
 	d.mu.Unlock()
 	_ = d.commitRoutes("interface-removed")
+}
+
+// dropRemovedInterfaceRoutes deletes defaults for removed interfaces.
+// Call only from commitRoutes.
+func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
+	d.applyRemovedInterfaceRoutes()
+	_ = ifaces
 }
 
 // applyRemovedInterfaceRoutes deletes defaults for interfaces the daemon no
