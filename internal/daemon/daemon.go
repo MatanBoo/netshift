@@ -1447,7 +1447,15 @@ func (d *Daemon) windowDurationLocked(iface *ifaceRuntime, now time.Time) time.D
 	if minSamples < 1 {
 		minSamples = 1
 	}
-	need := interval * time.Duration(minSamples+1)
+	// A failed probe occupies the timeout before the next interval starts.
+	// Sizing the window from the interval alone can leave fewer than
+	// min_samples failed rounds, so 100% loss stays unknown and never
+	// fails over.
+	timeout := d.cfg.Probes.Timeout.Duration()
+	if timeout < 0 {
+		timeout = 0
+	}
+	need := (interval + timeout) * time.Duration(minSamples+1)
 	if need > base {
 		return need
 	}

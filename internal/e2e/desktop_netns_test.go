@@ -262,8 +262,8 @@ func TestDesktopStandbyFailoverOnPrimaryLoss(t *testing.T) {
 	// sch_netem; the route still remains present.
 	lab.impairPrimary(t)
 	defer lab.restorePrimaryPath(t)
-	if lab.lossMode == "netem" {
-		t.Log("primary impaired with tc netem loss 100%")
+	if !lab.primaryProbeUnreachable(t) {
+		t.Fatalf("primary probe target stayed reachable after %s impairment\n%s", lab.lossMode, lab.failoverDump(t, bin, sock))
 	}
 
 	waitActive(t, lab, bin, sock, lab.backup, 30*time.Second)

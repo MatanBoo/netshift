@@ -10,6 +10,8 @@ netshift-desktop (0.6.2~beta-1) unstable; urgency=medium
     in another network namespace.
   * Move traffic to the backup when the primary fails, even if a
     standby backup route was already installed.
+  * Fail over after sustained probe loss even when each failed probe
+    waits for the timeout before the next sample.
   * Apply a passive desktop profile with auto_dhcp disabled.
 
  -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 01:10:00 +0000

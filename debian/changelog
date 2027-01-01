@@ -7,6 +7,8 @@ netshift (0.6.2~beta-1) unstable; urgency=medium
     changes on desktop and while the daemon is monitor-only.
   * Replace a desktop standby backup route with a preferred route on
     failover, and restore the standby metric after failback.
+  * Keep enough failed probe samples in the health window for 100%
+    loss to fail over after probe timeouts stretch the sample cadence.
   * Route every default-route write through one guard so NetworkManager
     drift, reload, and manual switch cannot bypass monitor-only rules.
   * Keep every install safe: one usable link is monitor-only, and a
