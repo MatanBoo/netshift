@@ -582,7 +582,11 @@ sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg
 PYTHONPATH=desktop python3 -m netshift_desktop
 ```
 
-If the daemon is missing or stopped, the window stays responsive and shows **Install / Start service**. That button uses PolicyKit (`pkexec`) to run the same action as `sudo netshift service start` (or install the package first).
+If the daemon is missing or stopped, the window stays responsive and shows **Install / Start service**. That button uses PolicyKit (`pkexec`) to run the same action as `sudo netshift service start` (or install the package first). The package adds the installing user (`SUDO_USER` or `PKEXEC_UID`) to the `netshift` group when that user is known. Otherwise join the group yourself and log out and back in:
+
+```bash
+sudo usermod -aG netshift $USER
+```
 
 ## Notifications
 

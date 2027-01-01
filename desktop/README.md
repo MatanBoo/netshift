@@ -13,7 +13,7 @@ Unit tests:
 QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop python3 -m unittest discover -s desktop/tests -v
 ```
 
-The Debian package depends on `netshift`, ships a polkit helper for **Install / Start service**, and applies laptop-friendly daemon defaults.
+The Debian package depends on the same-version `netshift` daemon, ships a polkit helper for **Install / Start service**, and applies laptop-friendly daemon defaults. If the socket is permission-denied, add yourself and log in again: `sudo usermod -aG netshift $USER`.
 
 Debian package (from this directory, with the parent repo present so Web UI language packs can be installed):
 

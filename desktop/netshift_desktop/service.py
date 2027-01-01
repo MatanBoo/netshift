@@ -39,7 +39,31 @@ def systemd_available() -> bool:
 
 
 def unit_installed() -> bool:
-    return any(path.is_file() for path in UNIT_CANDIDATES)
+    if any(path.is_file() for path in UNIT_CANDIDATES):
+        return True
+    if not systemd_available():
+        return False
+    try:
+        cat = subprocess.run(
+            ["systemctl", "cat", "netshift.service"],
+            check=False,
+            timeout=2,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if cat.returncode == 0:
+            return True
+        listed = subprocess.run(
+            ["systemctl", "list-unit-files", "--no-legend", "netshift.service"],
+            check=False,
+            timeout=2,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "netshift.service" in (listed.stdout or "")
 
 
 def service_active() -> bool:

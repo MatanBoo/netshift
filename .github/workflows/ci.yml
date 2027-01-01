@@ -174,15 +174,17 @@ jobs:
       - name: Run lintian
         run: |
           set -eu
+          mkdir -p dist-deb
           deb=$(ls ../netshift_*.deb | head -n 1)
-          lintian --fail-on error,warning "$deb"
-          lintian --info "$deb" || true
+          cp "$deb" dist-deb/
+          lintian --fail-on error,warning "dist-deb/$(basename "$deb")"
+          lintian --info "dist-deb/$(basename "$deb")" || true
 
       - name: Upload netshift Debian package
         uses: actions/upload-artifact@v4
         with:
           name: netshift-deb
-          path: ../netshift_*.deb
+          path: dist-deb/netshift_*.deb
           if-no-files-found: error
 
   desktop:

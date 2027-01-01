@@ -28,8 +28,40 @@ from .paths import DEFAULT_HTTP, DEFAULT_SOCKET, daemon_installed
 SOCKET_PREFIX = "/v1"
 HTTP_PREFIX = "/api/v1"
 CONNECT_TIMEOUT = 0.6
-REQUEST_TIMEOUT = 2.0
+# Health and status probes stay short so a missing daemon cannot stall the UI.
+STATUS_TIMEOUT = 2.0
+# Ordinary mutations (switch, settings) get more room than a status probe.
+ACTION_TIMEOUT = 15.0
+# Speed tests, support bundles, and config apply/rollback can run for minutes.
+LONG_TIMEOUT = 120.0
+REQUEST_TIMEOUT = STATUS_TIMEOUT
 PROBE_TIMEOUT = 0.4
+
+_STATUS_PATHS = frozenset({"/status", "/history", "/metrics", "/interfaces", "/auth-status"})
+_LONG_PREFIXES = (
+    "/speedtest",
+    "/support-bundle",
+    "/support",
+    "/doctor",
+    "/config",
+)
+
+
+def timeout_for(path: str) -> float:
+    """Pick a request timeout. Status probes stay at 2s; long jobs do not."""
+    bare = path.split("?", 1)[0]
+    for prefix in (HTTP_PREFIX, SOCKET_PREFIX):
+        if bare.startswith(prefix):
+            bare = bare[len(prefix) :]
+            break
+    if not bare.startswith("/"):
+        bare = "/" + bare
+    if bare in _STATUS_PATHS:
+        return STATUS_TIMEOUT
+    for marker in _LONG_PREFIXES:
+        if bare == marker or bare.startswith(marker + "/"):
+            return LONG_TIMEOUT
+    return ACTION_TIMEOUT
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -201,13 +233,13 @@ class ApiClient:
                 pass
             self.session_cookie = ""
 
-    def get(self, path: str, query: str = "") -> Any:
+    def get(self, path: str, query: str = "", timeout: float | None = None) -> Any:
         with self._lock:
-            return self._json("GET", path, query=query)
+            return self._json("GET", path, query=query, timeout=timeout)
 
-    def post(self, path: str, payload: dict[str, Any] | None = None) -> Any:
+    def post(self, path: str, payload: dict[str, Any] | None = None, timeout: float | None = None) -> Any:
         with self._lock:
-            return self._json("POST", path, payload=payload or {})
+            return self._json("POST", path, payload=payload or {}, timeout=timeout)
 
     def status(self) -> dict[str, Any]:
         data = self.get("/status")
@@ -299,16 +331,20 @@ class ApiClient:
         path: str,
         payload: dict[str, Any] | None = None,
         query: str = "",
+        timeout: float | None = None,
     ) -> Any:
         if self.transport == "none":
             self._connect_locked()
         full = (SOCKET_PREFIX if self.transport == "socket" else HTTP_PREFIX) + path
         if query:
             full = f"{full}?{query}"
+        wait = timeout_for(path) if timeout is None else timeout
         if self.transport == "socket":
-            status, _headers, body = self._unix_request(method, full, payload)
+            status, _headers, body = self._unix_request(method, full, payload, timeout=wait)
         else:
-            status, _headers, body = self._http_request(method, full, payload, prefix_already=True)
+            status, _headers, body = self._http_request(
+                method, full, payload, prefix_already=True, timeout=wait
+            )
         if status == 401:
             raise AuthRequired("password required")
         if status >= 400:
@@ -321,9 +357,14 @@ class ApiClient:
             raise ApiError("invalid JSON from daemon") from exc
 
     def _unix_request(
-        self, method: str, path: str, payload: dict[str, Any] | None
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None,
+        timeout: float | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
-        conn = UnixHTTPConnection(self.socket_path, timeout=self.timeout)
+        wait = self.timeout if timeout is None else timeout
+        conn = UnixHTTPConnection(self.socket_path, timeout=wait)
         try:
             return _do_request(conn, method, path, payload, headers={})
         except PermissionError as exc:
