@@ -20,7 +20,7 @@ func HasIPv4Default() bool {
 			return true
 		}
 	}
-	return false
+	return ProcHasDefault()
 }
 
 func (NetlinkManager) HasDefault() bool {
@@ -44,6 +44,9 @@ func EnsureHostDefault(specs ...Spec) error {
 		}
 		if spec.Gateway == nil {
 			spec.Gateway = CachedGateway(spec.Iface)
+		}
+		if spec.Gateway == nil {
+			spec.Gateway = ProcGateway(spec.Iface)
 		}
 		if spec.Metric <= 0 {
 			spec.Metric = 100

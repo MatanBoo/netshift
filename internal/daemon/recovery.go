@@ -49,6 +49,9 @@ func recoverySettings(cfg config.RecoveryConfig) recovery.Settings {
 }
 
 func (d *Daemon) maybeRecover(now time.Time) {
+	if d.desktopMode() {
+		return
+	}
 	d.mu.Lock()
 	eng := d.recoveryEngineLocked()
 	obs := d.recoveryObservationsLocked(now, eng)

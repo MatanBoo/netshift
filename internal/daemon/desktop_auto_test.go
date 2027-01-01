@@ -51,6 +51,34 @@ func TestMaintainPrimaryFollowsLaptopDefaultRoute(t *testing.T) {
 	}
 }
 
+func TestAutoPrimaryAndBackupStayDistinct(t *testing.T) {
+	cfg := testConfig()
+	cfg.Interfaces.Primary.Name = "auto"
+	cfg.Interfaces.Backup.Name = "auto"
+	cfg.Interfaces.Chain = nil
+	cfg.NormalizeInterfaces()
+	d := New(cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)), &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, &route.Memory{})
+	isolateVPN(d)
+	if d.primary == d.backup {
+		t.Fatal("auto primary and auto backup must not share one runtime")
+	}
+	root := t.TempDir()
+	writeSysfsIface(t, root, "wlan0", "iwlwifi", "up")
+	routePath := filepath.Join(t.TempDir(), "route")
+	writeRoute(t, routePath, "wlan0", 600)
+	d.SetDetector(tether.Detector{SysRoot: root, RoutePath: routePath})
+	d.maintainPrimary()
+	d.maintainBackup()
+	d.maintainPrimary()
+	d.maintainBackup()
+	if d.primary.cfg.Name != "wlan0" {
+		t.Fatalf("primary=%s", d.primary.cfg.Name)
+	}
+	if d.backup.cfg.Name != "auto" {
+		t.Fatalf("backup=%s", d.backup.cfg.Name)
+	}
+}
+
 func writeRoute(t *testing.T, path, iface string, metric int) {
 	t.Helper()
 	body := "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n" +

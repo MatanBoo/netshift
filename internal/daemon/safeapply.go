@@ -304,6 +304,11 @@ func (d *Daemon) reloadConfig(cfg config.Config) error {
 	d.configuredPrimary = cfg.Interfaces.Primary.Name
 	d.configuredBackup = cfg.Interfaces.Backup.Name
 	d.autoDHCP = cfg.AutoDHCP
+	if d.desktopProfileLocked() {
+		d.desktop = true
+		d.autoDHCP = false
+		d.cfg.AutoDHCP = false
+	}
 	d.ecoStandby = cfg.EcoStandby
 	d.cfg.EcoStandby = d.ecoStandby
 	if d.notify != nil {
@@ -344,6 +349,13 @@ func removedInterfaceNames(prev, next []string) []string {
 
 func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
 	if len(ifaces) == 0 {
+		return
+	}
+	d.mu.Lock()
+	desktop := d.desktop
+	d.mu.Unlock()
+	if desktop {
+		// NetworkManager owns these defaults. Desktop mode never deletes them.
 		return
 	}
 	if err := route.DropRemoved(d.routes, ifaces...); err != nil {

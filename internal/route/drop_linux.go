@@ -41,10 +41,33 @@ func dropIfaceDefaults(iface string) error {
 		if !isDefault(r) || len(r.MultiPath) > 0 {
 			continue
 		}
+		// Never delete the last default route. A disappearing backup must
+		// not take the primary WAN offline.
+		if onlyDefaultLeft(r) {
+			continue
+		}
 		if err := netlink.RouteDel(&r); err != nil {
 			return fmt.Errorf("delete stale default route on %s metric %d: %w", iface, r.Priority, err)
 		}
 	}
 	ForgetGateway(iface)
 	return nil
+}
+
+func onlyDefaultLeft(netlink.Route) bool {
+	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	if err != nil {
+		return true
+	}
+	count := 0
+	for _, r := range routes {
+		if !isDefault(r) || len(r.MultiPath) > 0 {
+			continue
+		}
+		if r.Table != 0 && r.Table != 254 {
+			continue
+		}
+		count++
+	}
+	return count <= 1
 }

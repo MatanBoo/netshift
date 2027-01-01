@@ -42,5 +42,6 @@
   "notifyFailback": "Возврат на основной канал",
   "notifyLinkDown": "Канал недоступен",
   "notifyLinkUp": "Канал восстановлен",
-  "notifyVpn": "Состояние VPN изменилось"
+  "notifyVpn": "Состояние VPN изменилось",
+  "oneConnectionNoBackup": "Одно подключение, резерва пока нет. Подключите телефон по USB, Ethernet-кабель или второй Wi-Fi адаптер."
 }

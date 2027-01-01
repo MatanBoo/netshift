@@ -42,5 +42,6 @@
   "notifyFailback": "חזרה לקו הראשי",
   "notifyLinkDown": "הקו נפל",
   "notifyLinkUp": "הקו חזר",
-  "notifyVpn": "מצב VPN השתנה"
+  "notifyVpn": "מצב VPN השתנה",
+  "oneConnectionNoBackup": "חיבור אחד, עדיין אין גיבוי. חברו טלפון בשיתוף USB, כבל רשת, או מתאם Wi-Fi נוסף."
 }

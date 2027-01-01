@@ -1,0 +1,206 @@
+//go:build linux && e2e_netns
+
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDesktopLaptopMonitorOnlyAndFailover(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "enp" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+
+	cfgPath := filepath.Join(lab.dir, "config.yaml")
+	sock := filepath.Join(lab.dir, "netshift.sock")
+	state := filepath.Join(lab.dir, "state.json")
+	writeDesktopConfig(t, cfgPath, sock, state)
+	if err := os.WriteFile(filepath.Join(lab.dir, "desktop-profile"), []byte("desktop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	before := lab.defaultRoutes(t)
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(2 * time.Second)
+		got := lab.defaultRoutes(t)
+		if got != before {
+			logs, _ := os.ReadFile(lab.daemonLog)
+			t.Fatalf("desktop daemon changed the default route\nbefore:\n%s\nafter:\n%s\n%s", before, got, logs)
+		}
+		if !strings.Contains(got, "metric 600") || !strings.Contains(got, lab.primary) {
+			t.Fatalf("NetworkManager-style default route disappeared:\n%s", got)
+		}
+	}
+	logs, _ := os.ReadFile(lab.daemonLog)
+	text := string(logs)
+	if strings.Contains(text, "auto-dhcp") {
+		t.Fatalf("desktop profile ran DHCP:\n%s", text)
+	}
+	if strings.Count(text, "interface resolved") > 2 {
+		t.Fatalf("interface resolution flapped:\n%s", text)
+	}
+	st := mustStatus(t, lab, bin, sock)
+	if !st.MonitorOnly || st.UsableConnections != 1 {
+		t.Fatalf("expected one monitored connection, status=%+v", st)
+	}
+	if st.BackupInterface != "" {
+		t.Fatalf("cable-less ethernet must not be a backup: %q", st.BackupInterface)
+	}
+	for _, iface := range st.Interfaces {
+		if iface.Name == lab.backup {
+			t.Fatalf("down ethernet was shown as a connection: %+v", iface)
+		}
+	}
+
+	lab.bringDesktopBackup(t)
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "iptables", "-I", "OUTPUT", "-o", lab.primary, "-j", "DROP")
+	waitActive(t, lab, bin, sock, lab.backup, 30*time.Second)
+	after := lab.defaultRoutes(t)
+	if !strings.Contains(after, lab.primary) || !strings.Contains(after, "metric 600") {
+		t.Fatalf("failover deleted the primary default route:\n%s", after)
+	}
+	if !strings.Contains(after, lab.backup) {
+		t.Fatalf("failover did not add a backup route:\n%s", after)
+	}
+}
+
+func (l *lab) setupDesktopLaptop(t *testing.T) {
+	t.Helper()
+	for _, ns := range []string{l.hostNS, l.priNS, l.bakNS, l.inetNS} {
+		l.run(t, "ip", "netns", "add", ns)
+		l.run(t, "ip", "netns", "exec", ns, "ip", "link", "set", "lo", "up")
+		l.run(t, "ip", "netns", "exec", ns, "sysctl", "-qw", "net.ipv4.conf.all.rp_filter=0")
+		l.run(t, "ip", "netns", "exec", ns, "sysctl", "-qw", "net.ipv4.conf.default.rp_filter=0")
+	}
+	l.wireWAN(t, l.primary, "gp"+l.primary[3:], l.priNS, "10.211.21.20/24", "10.211.21.167/24", "pw"+l.primary[3:], "ip"+l.primary[3:], "172.16.1.1/24", "172.16.1.2/24", "10.211.21.0/24")
+	// Second NIC exists but has no cable: leave it DOWN with no address.
+	gwIf := "gb" + l.backup[3:]
+	l.run(t, "ip", "link", "add", l.backup, "type", "veth", "peer", "name", gwIf)
+	l.run(t, "ip", "link", "set", l.backup, "netns", l.hostNS)
+	l.run(t, "ip", "link", "set", gwIf, "netns", l.bakNS)
+	l.run(t, "ip", "netns", "exec", l.hostNS, "ip", "route", "replace", "default", "via", "10.211.21.167", "dev", l.primary, "metric", "600", "proto", "dhcp")
+
+	l.run(t, "ip", "netns", "exec", l.inetNS, "ip", "addr", "add", "9.9.9.9/32", "dev", "lo")
+	l.run(t, "ip", "netns", "exec", l.inetNS, "sysctl", "-qw", "net.ipv4.ip_forward=1")
+	l.run(t, "ip", "netns", "exec", l.priNS, "sysctl", "-qw", "net.ipv4.ip_forward=1")
+	cmd := exec.Command("ip", "netns", "exec", l.inetNS, "python3", "-c", tcpServer)
+	logf, err := os.Create(filepath.Join(l.dir, "probe-server.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout = logf
+	cmd.Stderr = logf
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start probe server: %v", err)
+	}
+	l.procs = append(l.procs, cmd)
+	time.Sleep(250 * time.Millisecond)
+}
+
+func (l *lab) bringDesktopBackup(t *testing.T) {
+	t.Helper()
+	gwIf := "gb" + l.backup[3:]
+	l.run(t, "ip", "netns", "exec", l.hostNS, "ip", "addr", "add", "10.10.2.2/24", "dev", l.backup)
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "addr", "add", "10.10.2.1/24", "dev", gwIf)
+	l.run(t, "ip", "netns", "exec", l.hostNS, "ip", "link", "set", l.backup, "up")
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "link", "set", gwIf, "up")
+	l.run(t, "ip", "netns", "exec", l.bakNS, "sysctl", "-qw", "net.ipv4.ip_forward=1")
+	l.run(t, "ip", "netns", "exec", l.hostNS, "sysctl", "-qw", "net.ipv4.conf."+l.backup+".rp_filter=0")
+	l.run(t, "ip", "netns", "exec", l.bakNS, "sysctl", "-qw", "net.ipv4.conf."+gwIf+".rp_filter=0")
+
+	gwWanIf := "bw" + l.backup[3:]
+	inetIf := "ib" + l.backup[3:]
+	l.run(t, "ip", "link", "add", gwWanIf, "type", "veth", "peer", "name", inetIf)
+	l.run(t, "ip", "link", "set", gwWanIf, "netns", l.bakNS)
+	l.run(t, "ip", "link", "set", inetIf, "netns", l.inetNS)
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "addr", "add", "172.16.2.1/24", "dev", gwWanIf)
+	l.run(t, "ip", "netns", "exec", l.inetNS, "ip", "addr", "add", "172.16.2.2/24", "dev", inetIf)
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "link", "set", gwWanIf, "up")
+	l.run(t, "ip", "netns", "exec", l.inetNS, "ip", "link", "set", inetIf, "up")
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "route", "replace", "default", "via", "172.16.2.2")
+	l.run(t, "ip", "netns", "exec", l.inetNS, "ip", "route", "replace", "10.10.2.0/24", "via", "172.16.2.1")
+	// Backup has carrier and a gateway, but NetworkManager has not made it the default.
+	l.run(t, "ip", "netns", "exec", l.hostNS, "ip", "route", "replace", "default", "via", "10.10.2.1", "dev", l.backup, "metric", "700", "proto", "dhcp")
+}
+
+func (l *lab) defaultRoutes(t *testing.T) string {
+	t.Helper()
+	return strings.TrimSpace(l.output(t, "ip", "netns", "exec", l.hostNS, "ip", "route", "show", "default"))
+}
+
+func (l *lab) output(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(args[0], args[1:]...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+func writeDesktopConfig(t *testing.T, path, sock, state string) {
+	t.Helper()
+	clean := fmt.Sprintf(`interfaces:
+  primary:
+    name: auto
+  backup:
+    name: auto
+probes:
+  targets: ["9.9.9.9"]
+  interval: 500ms
+  timeout: 400ms
+  methods: ["tcp"]
+  tcp_ports: [443]
+  window: 2s
+  standby_probe_interval: 500ms
+failover:
+  packet_loss_threshold: 20
+  latency_threshold: 300ms
+  min_samples: 3
+  cooldown: 2s
+  recovery_window: 3s
+api:
+  socket: %s
+web:
+  enabled: false
+history:
+  path: %s
+  size: 50
+state_file: %s
+auto_dhcp: true
+auto_detect_usb: true
+eco_standby: false
+dns:
+  mode: off
+conntrack:
+  mode: off
+ipv6:
+  mode: off
+rp_filter:
+  mode: off
+recovery:
+  enabled: false
+vpn:
+  mode: off
+network_manager: disabled
+`, sock, filepath.Join(filepath.Dir(path), "history.jsonl"), state)
+	if err := os.WriteFile(path, []byte(clean), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

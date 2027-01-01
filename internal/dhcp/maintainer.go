@@ -158,6 +158,13 @@ func (m *Maintainer) tick(ctx context.Context, iface, primary string, metric int
 		m.setManaged(false, Lease{})
 		return
 	}
+	// No carrier means the cable or phone is absent. Do not bring the NIC
+	// up and do not send DHCPDiscover into a dead link, even if the NIC is
+	// administratively up.
+	if !view.Carrier {
+		m.setManaged(false, Lease{})
+		return
+	}
 	if !view.Up {
 		if err := m.Admin.BringUp(iface); err != nil {
 			m.log().Warn("auto-dhcp failed to bring link up", "iface", iface, "err", err)

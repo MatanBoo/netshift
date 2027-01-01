@@ -42,5 +42,6 @@
   "notifyFailback": "Failback",
   "notifyLinkDown": "Leitung ausgefallen",
   "notifyLinkUp": "Leitung wieder da",
-  "notifyVpn": "VPN-Status geändert"
+  "notifyVpn": "VPN-Status geändert",
+  "oneConnectionNoBackup": "Eine Verbindung, noch kein Backup. Schließen Sie ein Telefon per USB-Tethering, ein Ethernet-Kabel oder einen zweiten WLAN-Adapter an."
 }

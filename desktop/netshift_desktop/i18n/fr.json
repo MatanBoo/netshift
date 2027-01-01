@@ -42,5 +42,6 @@
   "notifyFailback": "Retour au lien principal",
   "notifyLinkDown": "Lien coupé",
   "notifyLinkUp": "Lien rétabli",
-  "notifyVpn": "État du VPN modifié"
+  "notifyVpn": "État du VPN modifié",
+  "oneConnectionNoBackup": "Une connexion, pas encore de secours. Branchez un téléphone en USB, un câble Ethernet ou un second adaptateur Wi-Fi."
 }

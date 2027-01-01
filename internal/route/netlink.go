@@ -91,6 +91,11 @@ func ensureDefault(spec Spec) error {
 		if r.Priority == spec.Metric && gwEqual(r.Gw, gw) {
 			continue
 		}
+		// Keep the last default route on the host. Metric changes must not
+		// take the primary WAN offline while a replacement is installed.
+		if onlyDefaultLeft(r) {
+			continue
+		}
 		if err := netlink.RouteDel(&r); err != nil {
 			return fmt.Errorf("delete stale default route on %s metric %d: %w", spec.Iface, r.Priority, err)
 		}

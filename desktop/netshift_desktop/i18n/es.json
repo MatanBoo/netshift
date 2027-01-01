@@ -42,5 +42,6 @@
   "notifyFailback": "Retorno al primario",
   "notifyLinkDown": "Enlace caído",
   "notifyLinkUp": "Enlace recuperado",
-  "notifyVpn": "Cambió el estado de la VPN"
+  "notifyVpn": "Cambió el estado de la VPN",
+  "oneConnectionNoBackup": "Una conexión, todavía sin respaldo. Conecta un teléfono por USB, un cable Ethernet o un segundo adaptador Wi-Fi."
 }

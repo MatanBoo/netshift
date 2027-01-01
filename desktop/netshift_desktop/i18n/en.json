@@ -42,5 +42,6 @@
   "notifyFailback": "Failback",
   "notifyLinkDown": "Link down",
   "notifyLinkUp": "Link up",
-  "notifyVpn": "VPN state changed"
+  "notifyVpn": "VPN state changed",
+  "oneConnectionNoBackup": "One connection, no backup yet. Plug in a phone with USB tethering, connect an Ethernet cable, or add a second Wi-Fi adapter."
 }
