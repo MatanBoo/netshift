@@ -502,12 +502,7 @@ func (d *Daemon) ReorderInterfaces(names []string) error {
 	d.syncEngineSettingsLocked()
 	d.mu.Unlock()
 	d.persistRuntimeState()
-	now := time.Now()
-	d.mu.Lock()
-	snaps := d.snapshotsLocked(now)
-	active := d.engine.Active()
-	d.mu.Unlock()
-	return d.applyRoutesAll(active, snaps)
+	return d.commitRoutes("reorder")
 }
 
 func (d *Daemon) Hooks() api.HooksStatus {

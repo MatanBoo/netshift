@@ -35,14 +35,15 @@ import (
 )
 
 type ifaceRuntime struct {
-	cfg      config.InterfaceConfig
-	role     failover.Role
-	window   *health.Window
-	ring     *health.Ring
-	link     probe.LinkStatus
-	stats    health.Stats
-	linkInit bool
-	lastGW   net.IP
+	cfg        config.InterfaceConfig
+	role       failover.Role
+	window     *health.Window
+	ring       *health.Ring
+	link       probe.LinkStatus
+	stats      health.Stats
+	linkInit   bool
+	lastGW     net.IP
+	everUsable bool
 }
 
 // Daemon owns probing, failover decisions, routing, history, and the control API.
@@ -218,8 +219,6 @@ func (d *Daemon) LoadRuntimeState() error {
 	d.autoDHCP = d.cfg.AutoDHCP
 	if d.desktopProfileLocked() {
 		d.desktop = true
-		d.autoDHCP = false
-		d.cfg.AutoDHCP = false
 	}
 	d.ecoStandby = d.cfg.EcoStandby
 	d.cfg.EcoStandby = d.ecoStandby
@@ -288,7 +287,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.startDesktopWatch(probeCtx)
 	d.startProbeLoops(probeCtx)
 	d.startNMHarmony(probeCtx)
-	d.ensureDefaultRoute("startup")
+	_ = d.commitRoutes("startup")
 	d.resumePendingApply()
 
 	apiErr := make(chan error, 2)
@@ -334,7 +333,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
-			d.ensureDefaultRoute("shutdown")
+			_ = d.commitRoutes("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -346,7 +345,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
-			d.ensureDefaultRoute("shutdown")
+			_ = d.commitRoutes("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -382,7 +381,7 @@ func (d *Daemon) handleResume(now time.Time) {
 	d.markDesktopResolve()
 	d.maintainPrimary()
 	d.maintainBackup()
-	d.ensureDefaultRoute("resume")
+	_ = d.commitRoutes("resume")
 	if active != "" {
 		d.syncDNSAsync(active, false)
 	}
@@ -623,29 +622,9 @@ func (d *Daemon) evaluate(now time.Time) {
 	} else {
 		d.syncVPNEndpoints(active)
 	}
-	usable := d.usableCount()
-	primaryOK := d.primaryUsable()
-	switch {
-	case usable >= 2 || (!primaryOK && usable == 1):
-		// Two working links, or the primary is gone and only the backup
-		// remains: reconcile. A single healthy primary stays monitor-only.
-		if d.desktopMode() {
-			if err := d.applyDesktopRoutes(); err != nil {
-				d.log.Warn("desktop route update failed", "err", err)
-			}
-		} else if err := d.applyCurrentRoutes(); err != nil {
-			d.log.Warn("route reconcile failed", "err", err)
-		}
-	default:
-		// One working primary and no usable backup: monitor only.
-		d.clearOwnedDesktopRoute()
-		if d.multipathActive() {
-			if err := d.applyCurrentRoutes(); err != nil {
-				d.log.Warn("route reconcile failed", "err", err)
-			}
-		}
+	if err := d.commitRoutes("evaluate"); err != nil {
+		d.log.Warn("route reconcile failed", "err", err)
 	}
-	d.desktopSafetyNet("evaluate")
 	d.escalateSlowProbes()
 }
 
@@ -688,26 +667,11 @@ func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Sna
 }
 
 func (d *Daemon) applyRoutes(active string, primary, backup failover.Snapshot) error {
-	return d.applyRoutesAll(active, []failover.Snapshot{primary, backup})
+	return d.commitRoutes("apply")
 }
 
 func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error {
-	return d.applyCurrentRoutes()
-}
-
-func (d *Daemon) applyCurrentRoutes() error {
-	d.mu.Lock()
-	now := d.clock()
-	snaps := d.snapshotsLocked(now)
-	d.refreshVPNLocked()
-	d.evaluateLoadBalanceLocked(now, snaps)
-	active := d.engine.Active()
-	plan := d.buildRoutePlanLocked(active, snaps)
-	d.mu.Unlock()
-	err := d.applyRoutePlan(plan)
-	d.applyIPv6()
-	d.applyRPFilter()
-	return err
+	return d.commitRoutes("apply")
 }
 
 func routeSpecs(active string, snaps []failover.Snapshot, chain []string, activeMetric, standbyMetric int) []route.Spec {
@@ -845,8 +809,10 @@ func (d *Daemon) Status() api.Status {
 		snap := snaps[i]
 		if usableConnection(snap) {
 			usable++
+			iface.everUsable = true
 		}
-		if d.desktop && !usableConnection(snap) {
+		configured := snap.Name != "" && !strings.EqualFold(snap.Name, "auto")
+		if d.desktop && !usableConnection(snap) && !configured && !iface.everUsable {
 			continue
 		}
 		view := ifaceStatus(snap, iface, d.cfg)
@@ -968,7 +934,7 @@ func (d *Daemon) Switch(target string) error {
 		d.syncVPNEndpoints(active)
 	}
 	d.escalateSlowProbes()
-	return d.applyRoutesAll(active, snaps)
+	return d.commitRoutes("manual-switch")
 }
 
 func (d *Daemon) Auto() error {
@@ -996,7 +962,7 @@ func (d *Daemon) Auto() error {
 		d.syncVPNEndpoints(active)
 	}
 	d.escalateSlowProbes()
-	return d.applyRoutesAll(active, snaps)
+	return d.commitRoutes("auto")
 }
 
 func (d *Daemon) History(limit int) any {
@@ -1005,10 +971,6 @@ func (d *Daemon) History(limit int) any {
 
 func (d *Daemon) SetAutoDHCP(enabled bool) error {
 	d.mu.Lock()
-	if d.desktop && enabled {
-		d.mu.Unlock()
-		return fmt.Errorf("desktop profile leaves DHCP to NetworkManager")
-	}
 	d.autoDHCP = enabled
 	d.cfg.AutoDHCP = enabled
 	path := d.cfgPath
@@ -1102,6 +1064,17 @@ func (d *Daemon) maintainPrimary() {
 		return
 	}
 	live := detector.DetectPrimary()
+	d.mu.Lock()
+	currentPrimary := ""
+	if d.primary != nil {
+		currentPrimary = d.primary.cfg.Name
+	}
+	d.mu.Unlock()
+	// Keep the current primary while it still has a default route. A lower
+	// metric installed for backup failover must not swap the roles.
+	if currentPrimary != "" && !strings.EqualFold(currentPrimary, "auto") && detector.Exists(currentPrimary) && detector.LinkUp(currentPrimary) && detector.HasDefaultRoute(currentPrimary) {
+		live = currentPrimary
+	}
 	if live == "" {
 		d.mu.Lock()
 		current := ""
@@ -1188,6 +1161,9 @@ func (d *Daemon) maintainBackup() {
 			} else {
 				live = detected
 			}
+		} else if !strings.EqualFold(configured, "auto") && configured != "" {
+			// An explicit backup name stays configured even while the port is down.
+			live = configured
 		} else {
 			live = "auto"
 		}

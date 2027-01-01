@@ -182,7 +182,7 @@ func (d *Daemon) reconcileNMDrift(now time.Time) {
 	}
 	// Re-read the live engine state before writing routes so a concurrent
 	// failover cannot be clobbered by a plan captured before the drift check.
-	if err := d.applyCurrentRoutes(); err != nil {
+	if err := d.commitRoutes("nm-drift"); err != nil {
 		d.log.Warn("network manager route reconcile failed", "err", err)
 		return
 	}

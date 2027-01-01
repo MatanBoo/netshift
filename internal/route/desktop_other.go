@@ -24,4 +24,8 @@ func IfaceCarrier(string) bool { return false }
 
 func LowestDefaultMetric() int { return 0 }
 
+func LowestDefaultMetricExcept(string, net.IP, int) int { return 0 }
+
+func GatewayOnLink(string, net.IP) bool { return false }
+
 func ProcGateway(string) net.IP { return nil }

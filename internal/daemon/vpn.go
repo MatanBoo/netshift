@@ -212,14 +212,10 @@ func (d *Daemon) SetVPNMode(mode string) error {
 	d.mu.Lock()
 	d.cfg.VPN.Mode = mode
 	d.cfg.NormalizeVPN()
-	now := d.clock()
-	snaps := d.snapshotsLocked(now)
 	d.refreshVPNLocked()
-	d.evaluateLoadBalanceLocked(now, snaps)
 	active := d.engine.Active()
-	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
-	if err := d.applyRoutePlan(plan); err != nil {
+	if err := d.commitRoutes("vpn-mode"); err != nil {
 		d.log.Warn("route reconcile failed after vpn mode update", "err", err)
 	}
 	d.syncVPNEndpoints(active)

@@ -27,8 +27,6 @@ func (d *Daemon) applyDesktopProfile() {
 		return
 	}
 	d.desktop = true
-	d.autoDHCP = false
-	d.cfg.AutoDHCP = false
 	d.resolveDirty = true
 	if d.maintainer != nil {
 		d.maintainer.Stop()
@@ -77,7 +75,16 @@ func (d *Daemon) refreshDesktopResolution() {
 }
 
 func (d *Daemon) rememberHostDefaults() {
+	d.refreshSavedDefaults()
+}
+
+// refreshSavedDefaults replaces the restore snapshot with the routes that
+// are live now. A roaming laptop must not put back a previous network's gateway.
+func (d *Daemon) refreshSavedDefaults() {
 	saved := route.ListSavedDefaults()
+	if len(saved) == 0 {
+		return
+	}
 	d.mu.Lock()
 	d.savedDefaults = saved
 	d.mu.Unlock()
@@ -97,6 +104,10 @@ func (d *Daemon) statusBackupLocked() string {
 	}
 	if d.primary != nil && name == d.primary.cfg.Name {
 		return ""
+	}
+	// A configured backup stays visible while the port is temporarily down.
+	if d.desktop {
+		return name
 	}
 	now := d.clock()
 	for _, snap := range d.snapshotsLocked(now) {
@@ -215,13 +226,15 @@ func (d *Daemon) applyDesktopRoutes() error {
 	if gw == nil {
 		return nil
 	}
-	metric := route.LowestDefaultMetric()
+	metric := route.LowestDefaultMetricExcept(added.Iface, added.Gateway, added.Metric)
 	if metric <= 1 {
 		metric = 50
 	} else {
 		metric = metric - 1
 	}
-	if added.Iface == backup && added.Metric == metric && added.Gateway != nil && added.Gateway.Equal(gw) {
+	// Keep the metric we already installed. Recomputing from a table that
+	// includes our own route would walk 599, 598, ... and flap the uplink.
+	if added.Iface == backup && added.Gateway != nil && added.Gateway.Equal(gw) && added.Metric > 0 {
 		return nil
 	}
 	if err := d.clearDesktopRoute(added); err != nil {
@@ -273,6 +286,9 @@ func (d *Daemon) restoreDesktopDefaults(reason string) {
 			continue
 		}
 		if !route.IfaceCarrier(item.Iface) {
+			continue
+		}
+		if !route.GatewayOnLink(item.Iface, item.Gateway) {
 			continue
 		}
 		if err := route.RestoreSavedDefault(item); err != nil {

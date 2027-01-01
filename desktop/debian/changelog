@@ -2,6 +2,8 @@ netshift-desktop (0.6.2~beta-1) unstable; urgency=medium
 
   * Show one connection when the only usable link is Wi-Fi, and do
     not count a cable-less Ethernet port as a backup.
+  * Keep a configured backup visible while it is down, and leave a
+    user-edited auto_dhcp setting unchanged on upgrade.
   * Apply a passive desktop profile with auto_dhcp disabled.
 
  -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 01:10:00 +0000

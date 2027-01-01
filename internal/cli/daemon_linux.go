@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -57,9 +56,6 @@ func cmdDaemon(args []string) int {
 		route.NetlinkManager{},
 	)
 	d.SetConfigPath(*cfgPath)
-	if _, err := os.Stat(filepath.Join(filepath.Dir(*cfgPath), "desktop-profile")); err == nil {
-		cfg.AutoDHCP = false
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -103,6 +103,10 @@ func DeleteDesktopDefault(iface string, gw net.IP, metric int) error {
 		if r.Priority != metric || !gwEqual(r.Gw, gw) {
 			continue
 		}
+		// Never delete the last default route on the host.
+		if onlyDefaultLeft(r) {
+			continue
+		}
 		if err := netlink.RouteDel(&r); err != nil {
 			return err
 		}
@@ -153,11 +157,42 @@ func IfaceCarrier(iface string) bool {
 
 // LowestDefaultMetric returns the lowest metric among current defaults, or 0.
 func LowestDefaultMetric() int {
+	return LowestDefaultMetricExcept("", nil, 0)
+}
+
+// LowestDefaultMetricExcept ignores one route netshift itself installed so a
+// failover metric cannot ratchet downward on every tick.
+func LowestDefaultMetricExcept(iface string, gw net.IP, metric int) int {
 	best := 0
 	for _, row := range ListSavedDefaults() {
+		if iface != "" && row.Iface == iface && row.Metric == metric && gw != nil && row.Gateway != nil && row.Gateway.Equal(gw) {
+			continue
+		}
 		if best == 0 || (row.Metric > 0 && row.Metric < best) {
 			best = row.Metric
 		}
 	}
 	return best
+}
+
+// GatewayOnLink reports whether gw is on a subnet currently assigned to iface.
+func GatewayOnLink(iface string, gw net.IP) bool {
+	if iface == "" || gw == nil {
+		return false
+	}
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		return false
+	}
+	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+	if err != nil {
+		return false
+	}
+	v4 := gw.To4()
+	for _, addr := range addrs {
+		if addr.IPNet != nil && addr.IPNet.Contains(v4) {
+			return true
+		}
+	}
+	return false
 }

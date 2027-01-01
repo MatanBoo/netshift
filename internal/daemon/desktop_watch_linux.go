@@ -30,10 +30,13 @@ func (d *Daemon) watchDesktopLinks(ctx context.Context) {
 			return
 		case <-links:
 			d.markDesktopResolve()
+			d.refreshSavedDefaults()
 		case <-addrs:
 			d.markDesktopResolve()
+			d.refreshSavedDefaults()
 		case <-routes:
 			d.markDesktopResolve()
+			d.refreshSavedDefaults()
 		}
 	}
 }

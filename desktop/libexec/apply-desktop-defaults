@@ -8,27 +8,10 @@ MARKER="/etc/netshift/desktop-profile"
 
 [ -f "$CONF_PATH" ] || exit 0
 
-disable_desktop_dhcp() {
-	tmp=$(mktemp)
-	awk '
-		/^[[:space:]]*auto_dhcp:[[:space:]]*/ {
-			sub(/auto_dhcp:[[:space:]]*.*/, "auto_dhcp: false")
-		}
-		{ print }
-	' "$CONF_PATH" >"$tmp"
-	cat "$tmp" >"$CONF_PATH"
-	rm -f "$tmp"
-	chmod 0600 "$CONF_PATH"
-	if getent passwd netshift >/dev/null 2>&1; then
-		chown netshift:netshift "$CONF_PATH" || true
-	fi
-}
-
-# An existing desktop install may still have auto_dhcp enabled. Turn it off
-# so the daemon never runs its own DHCP client on a NetworkManager laptop.
+# Desktop defaults are applied only on the first install. An upgrade must
+# leave a user-edited auto_dhcp setting alone.
 if [ -f "$MARKER" ]; then
-	disable_desktop_dhcp
-	echo "netshift: desktop profile stays passive (auto_dhcp=false)"
+	echo "netshift: desktop profile already applied"
 	exit 0
 fi
 
@@ -57,8 +40,12 @@ awk '
 	}
 	/^[[:space:]]*auto_dhcp:[[:space:]]*/ {
 		sub(/auto_dhcp:[[:space:]]*.*/, "auto_dhcp: false")
+		seen = 1
 	}
 	{ print }
+	END {
+		if (!seen) print "auto_dhcp: false"
+	}
 ' "$CONF_PATH" >"$tmp"
 cat "$tmp" >"$CONF_PATH"
 rm -f "$tmp"

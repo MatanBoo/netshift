@@ -1,5 +1,7 @@
 netshift (0.6.2~beta-1) unstable; urgency=medium
 
+  * Route every default-route write through one guard so NetworkManager
+    drift, reload, and manual switch cannot bypass monitor-only rules.
   * Keep every install safe: one usable link is monitor-only, and a
     down or cable-less NIC never gets DHCP or a failover route.
   * Restore a working default route immediately if daemon actions

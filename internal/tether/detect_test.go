@@ -196,6 +196,22 @@ func TestDetectStandbyIgnoresCableLessAdapter(t *testing.T) {
 	}
 }
 
+func TestHasDefaultRoute(t *testing.T) {
+	route := filepath.Join(t.TempDir(), "route")
+	body := "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n" +
+		"wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+	if err := os.WriteFile(route, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := Detector{RoutePath: route}
+	if !d.HasDefaultRoute("wlan0") {
+		t.Fatal("wlan0 should have a default route")
+	}
+	if d.HasDefaultRoute("usb0") {
+		t.Fatal("usb0 should not have a default route")
+	}
+}
+
 func TestSkipName(t *testing.T) {
 	skipped := []string{"lo", "eth0", "tailscale0", "docker0", "br-lan", "veth0", "auto"}
 	for _, name := range skipped {

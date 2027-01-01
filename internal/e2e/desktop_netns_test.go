@@ -80,6 +80,105 @@ func TestDesktopLaptopMonitorOnlyAndFailover(t *testing.T) {
 	}
 }
 
+func TestDesktopNMAutoKeepsMetric600OnRenewAndUSB(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "usb" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+
+	createdNM := false
+	if _, err := os.Stat("/run/NetworkManager"); err != nil {
+		if err := os.MkdirAll("/run/NetworkManager", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		createdNM = true
+	}
+	if createdNM {
+		defer os.RemoveAll("/run/NetworkManager")
+	}
+
+	cfgPath := filepath.Join(lab.dir, "config.yaml")
+	sock := filepath.Join(lab.dir, "netshift.sock")
+	state := filepath.Join(lab.dir, "state.json")
+	writeDesktopConfig(t, cfgPath, sock, state)
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(raw), "network_manager: disabled", "network_manager: auto", 1)
+	if err := os.WriteFile(cfgPath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lab.dir, "desktop-profile"), []byte("desktop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+
+	assertNMDefault := func(when string) {
+		t.Helper()
+		got := lab.defaultRoutes(t)
+		if !strings.Contains(got, lab.primary) || !strings.Contains(got, "metric 600") {
+			logs, _ := os.ReadFile(lab.daemonLog)
+			t.Fatalf("%s: NetworkManager metric-600 default was deleted or replaced:\n%s\n%s", when, got, logs)
+		}
+		if strings.Contains(got, "metric 100") || strings.Contains(got, "metric 500") {
+			t.Fatalf("%s: daemon installed a server metric route:\n%s", when, got)
+		}
+	}
+
+	deadline := time.Now().Add(8 * time.Second)
+	var stReady bool
+	for time.Now().Before(deadline) {
+		st := statusOrEmpty(lab, bin, sock)
+		if st.NetworkManager.Active && st.NetworkManager.Mode == "auto" {
+			stReady = true
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !stReady {
+		logs, _ := os.ReadFile(lab.daemonLog)
+		t.Fatalf("network_manager auto did not activate harmony\n%s", logs)
+	}
+	assertNMDefault("startup")
+
+	// DHCP renew replaces the same default route. Harmony must not treat
+	// metric 600 as drift and install metric 100 while only Wi-Fi is usable.
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "del", "default", "via", "10.211.21.167", "dev", lab.primary, "metric", "600")
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "add", "default", "via", "10.211.21.167", "dev", lab.primary, "metric", "600", "proto", "dhcp")
+	time.Sleep(4 * time.Second)
+	assertNMDefault("dhcp renew")
+	st := mustStatus(t, lab, bin, sock)
+	if st.UsableConnections != 1 || !st.MonitorOnly {
+		t.Fatalf("dhcp renew should stay monitor-only, status=%+v", st)
+	}
+
+	lab.bringDesktopBackup(t)
+	time.Sleep(4 * time.Second)
+	assertNMDefault("usb plug")
+	afterPlug := lab.defaultRoutes(t)
+	if !strings.Contains(afterPlug, lab.backup) {
+		t.Fatalf("usb tether default route missing after plug:\n%s", afterPlug)
+	}
+
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "link", "set", lab.backup, "down")
+	// Link-down already drops the tether default route.
+	_ = exec.Command("ip", "netns", "exec", lab.hostNS, "ip", "route", "del", "default", "dev", lab.backup).Run()
+	time.Sleep(4 * time.Second)
+	assertNMDefault("usb unplug")
+	st = mustStatus(t, lab, bin, sock)
+	if st.UsableConnections != 1 {
+		t.Fatalf("after usb unplug expected one usable link, status=%+v", st)
+	}
+}
+
 func (l *lab) setupDesktopLaptop(t *testing.T) {
 	t.Helper()
 	for _, ns := range []string{l.hostNS, l.priNS, l.bakNS, l.inetNS} {
@@ -183,7 +282,7 @@ history:
   path: %s
   size: 50
 state_file: %s
-auto_dhcp: true
+auto_dhcp: false
 auto_detect_usb: true
 eco_standby: false
 dns:

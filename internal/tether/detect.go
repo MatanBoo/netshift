@@ -153,6 +153,27 @@ func (d Detector) DetectPrimary() string {
 	return d.pickPhysicalWAN("")
 }
 
+// HasDefaultRoute reports whether iface currently has an IPv4 default route.
+func (d Detector) HasDefaultRoute(iface string) bool {
+	iface = strings.TrimSpace(iface)
+	if iface == "" {
+		return false
+	}
+	f, err := os.Open(d.routePath())
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) >= 2 && fields[0] == iface && fields[1] == "00000000" {
+			return true
+		}
+	}
+	return false
+}
+
 // DefaultRouteIface returns the IPv4 default-route interface with the lowest metric.
 func (d Detector) DefaultRouteIface() string {
 	f, err := os.Open(d.routePath())

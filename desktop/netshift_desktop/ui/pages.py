@@ -112,13 +112,22 @@ class OverviewPage(QWidget):
         self.uptime.setText(f"{self.tr.t('uptime')} {ltr(status.get('uptime') or '—')}")
         samples = (iface or {}).get("samples") or []
         self.graph.set_samples(samples)
-        ifaces = [
+        raw = list(status.get("interfaces") or [])
+        usable = [
             iface
-            for iface in (status.get("interfaces") or [])
+            for iface in raw
             if iface.get("link_up") and iface.get("has_ip") and iface.get("has_gateway")
         ]
-        monitor = bool(status.get("monitor_only")) or int(status.get("usable_connections") or len(ifaces)) < 2
-        if monitor or len(ifaces) < 2:
+        # Keep a configured backup visible while it is temporarily down.
+        # Hide only ports that are not usable and have no configured role.
+        ifaces = [
+            iface
+            for iface in raw
+            if (iface.get("link_up") and iface.get("has_ip") and iface.get("has_gateway"))
+            or iface.get("role") in {"primary", "backup"}
+        ]
+        monitor = bool(status.get("monitor_only")) or int(status.get("usable_connections") or len(usable)) < 2
+        if monitor or len(usable) < 2:
             self.backup_hint.setText(self.tr.t("oneConnectionNoBackup"))
             self.backup_hint.show()
         else:
