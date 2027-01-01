@@ -1,3 +1,18 @@
+netshift (0.6.3~beta-1) unstable; urgency=medium
+
+  * Stop the desktop netlink watcher from spinning when a subscription
+    closes, and serialize every default-route write on one lock.
+  * Commit routes on link, decision, or config changes, with a 30s
+    safety-net audit, and keep 1s failover checks on cached state.
+  * Skip IPv6 route work on a single-link desktop host, reuse one
+    netlink handle, and slow idle usage sampling when no data cap is set.
+  * Cap API request bodies at 1 MiB, rate-limit failed Web UI logins,
+    and let SSE clients disconnect cleanly on daemon shutdown.
+  * Mark /etc/resolv.conf optional in the systemd unit so a missing
+    file cannot block startup.
+
+ -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 04:20:00 +0000
+
 netshift (0.6.2~beta-1) unstable; urgency=medium
 
   * Keep auto-DHCP, IPv6 toggles, and interface removal behind the same

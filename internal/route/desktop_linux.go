@@ -21,7 +21,7 @@ type SavedDefault struct {
 
 // ListSavedDefaults snapshots main-table unicast IPv4 defaults.
 func ListSavedDefaults() []SavedDefault {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return procSavedDefaults()
 	}
@@ -36,7 +36,7 @@ func ListSavedDefaults() []SavedDefault {
 		if r.LinkIndex <= 0 || r.Gw == nil {
 			continue
 		}
-		link, err := netlink.LinkByIndex(r.LinkIndex)
+		link, err := LinkByIndex(r.LinkIndex)
 		if err != nil || link.Attrs() == nil {
 			continue
 		}
@@ -66,7 +66,7 @@ func procSavedDefaults() []SavedDefault {
 
 // InstallDesktopDefault adds a default route without deleting any existing one.
 func InstallDesktopDefault(iface string, gw net.IP, metric int) error {
-	link, err := netlink.LinkByName(iface)
+	link, err := LinkByName(iface)
 	if err != nil {
 		return err
 	}
@@ -88,11 +88,11 @@ func InstallDesktopDefault(iface string, gw net.IP, metric int) error {
 
 // DeleteDesktopDefault removes only the route netshift itself added.
 func DeleteDesktopDefault(iface string, gw net.IP, metric int) error {
-	link, err := netlink.LinkByName(iface)
+	link, err := LinkByName(iface)
 	if err != nil {
 		return nil
 	}
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	routes, err := RouteList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return err
 	}
@@ -124,11 +124,11 @@ func RaiseDefaultMetric(iface string, gw net.IP, metric int) error {
 	if err := InstallDesktopDefault(iface, gw, metric); err != nil {
 		return err
 	}
-	link, err := netlink.LinkByName(iface)
+	link, err := LinkByName(iface)
 	if err != nil {
 		return nil
 	}
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	routes, err := RouteList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func RestoreSavedDefault(saved SavedDefault) error {
 	if saved.Iface == "" || saved.Gateway == nil {
 		return fmt.Errorf("incomplete saved default route")
 	}
-	link, err := netlink.LinkByName(saved.Iface)
+	link, err := LinkByName(saved.Iface)
 	if err != nil {
 		return err
 	}
@@ -184,18 +184,13 @@ func IfaceCarrier(iface string) bool {
 	}
 	data, err := os.ReadFile("/sys/class/net/" + iface + "/carrier")
 	if err != nil {
-		link, linkErr := netlink.LinkByName(iface)
+		link, linkErr := LinkByName(iface)
 		if linkErr != nil || link.Attrs() == nil {
 			return false
 		}
 		return link.Attrs().OperState == netlink.OperUp
 	}
 	return strings.TrimSpace(string(data)) == "1"
-}
-
-// LowestDefaultMetric returns the lowest metric among current defaults, or 0.
-func LowestDefaultMetric() int {
-	return LowestDefaultMetricExcept("", nil, 0)
 }
 
 const dhcpRouteProtocol = 16
@@ -220,11 +215,11 @@ func GatewayOnLink(iface string, gw net.IP) bool {
 	if iface == "" || gw == nil {
 		return false
 	}
-	link, err := netlink.LinkByName(iface)
+	link, err := LinkByName(iface)
 	if err != nil {
 		return false
 	}
-	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+	addrs, err := AddrList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return false
 	}
@@ -253,11 +248,11 @@ func RetargetOwnedDefault(iface string, oldGW, newGW net.IP, metric int) error {
 	if iface == "" || newGW == nil {
 		return nil
 	}
-	link, err := netlink.LinkByName(iface)
+	link, err := LinkByName(iface)
 	if err != nil {
 		return err
 	}
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	routes, err := RouteList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return err
 	}

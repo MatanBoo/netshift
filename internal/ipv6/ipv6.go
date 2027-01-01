@@ -137,6 +137,7 @@ func (m *Manager) SetMode(mode string) {
 	if !ValidMode(m.mode) {
 		m.mode = ModeAuto
 	}
+	m.last.Mode = m.mode
 }
 
 // Mode returns the current ipv6.mode.
@@ -178,6 +179,10 @@ func (m *Manager) Apply(req ApplyRequest) error {
 		mode = ModeAuto
 	}
 	m.mode = mode
+	if tableIsLive(m.table) && mode != ModeOff && !route.HasGlobalIPv6() {
+		m.last = Status{Mode: mode, Interfaces: []InterfaceStatus{}}
+		return nil
+	}
 	names := wanNames(req.WANs)
 	links, err := m.table.Inspect(names)
 	if err != nil {

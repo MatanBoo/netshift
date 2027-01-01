@@ -14,6 +14,11 @@ type netlinkTable struct{}
 
 func defaultTable() Table { return netlinkTable{} }
 
+func tableIsLive(t Table) bool {
+	_, ok := t.(netlinkTable)
+	return ok
+}
+
 func (netlinkTable) Inspect(names []string) ([]LinkState, error) {
 	out := make([]LinkState, 0, len(names))
 	for _, name := range names {
@@ -31,7 +36,7 @@ func inspectLink(name string) (LinkState, error) {
 	if ProtectedInterface(name, "", "") {
 		return st, nil
 	}
-	link, err := netlink.LinkByName(name)
+	link, err := route.LinkByName(name)
 	if err != nil {
 		return st, nil
 	}
@@ -41,11 +46,11 @@ func inspectLink(name string) (LinkState, error) {
 			return st, nil
 		}
 	}
-	addrs, err := netlink.AddrList(link, netlink.FAMILY_V6)
+	addrs, err := route.AddrList(link, netlink.FAMILY_V6)
 	if err == nil {
 		st.GlobalAddr = pickGlobalAddr(addrs)
 	}
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V6)
+	routes, err := route.RouteList(link, netlink.FAMILY_V6)
 	if err != nil {
 		return st, fmt.Errorf("list ipv6 routes on %s: %w", name, err)
 	}
@@ -81,7 +86,7 @@ func (netlinkTable) SetDefault(iface string, gw net.IP, metric int) error {
 	if ProtectedInterface(iface, "", "") {
 		return nil
 	}
-	link, err := netlink.LinkByName(iface)
+	link, err := route.LinkByName(iface)
 	if err != nil {
 		return nil
 	}
@@ -99,7 +104,7 @@ func (netlinkTable) SetDefault(iface string, gw net.IP, metric int) error {
 	}
 	route.RememberGateway6(iface, gw)
 
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V6)
+	routes, err := route.RouteList(link, netlink.FAMILY_V6)
 	if err != nil {
 		return fmt.Errorf("list ipv6 routes on %s: %w", iface, err)
 	}
@@ -137,14 +142,14 @@ func (netlinkTable) DeleteDefault(iface string) error {
 	if ProtectedInterface(iface, "", "") {
 		return nil
 	}
-	link, err := netlink.LinkByName(iface)
+	link, err := route.LinkByName(iface)
 	if err != nil {
 		return nil
 	}
 	if ProtectedInterface(iface, link.Type(), "") {
 		return nil
 	}
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V6)
+	routes, err := route.RouteList(link, netlink.FAMILY_V6)
 	if err != nil {
 		return fmt.Errorf("list ipv6 routes on %s: %w", iface, err)
 	}
@@ -185,7 +190,7 @@ func lookupGateway6(link netlink.Link) net.IP {
 		return nil
 	}
 	name := link.Attrs().Name
-	routes, err := netlink.RouteList(link, netlink.FAMILY_V6)
+	routes, err := route.RouteList(link, netlink.FAMILY_V6)
 	if err == nil {
 		for _, r := range routes {
 			if ProtectedRoute(r.Table, r.Dst, name, link.Type(), "") {

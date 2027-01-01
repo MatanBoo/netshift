@@ -28,6 +28,7 @@ class LiveWorker(QThread):
     snapshot = Signal(dict)
     connection = Signal(str)
     failed = Signal(str)
+    service_hint = Signal(str, bool)
 
     def __init__(self, client: ApiClient, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -69,14 +70,21 @@ class LiveWorker(QThread):
             method="GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=1.5) as resp:
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
                 self._resp = resp
+                try:
+                    sock = getattr(getattr(resp, "fp", None), "raw", None)
+                    sock = getattr(sock, "_sock", None)
+                    if sock is not None:
+                        sock.settimeout(20.0)
+                except Exception:
+                    pass
                 if resp.status != 200:
                     return False
                 self.connection.emit("live")
                 parser = SSEParser()
                 while not self._stop.is_set():
-                    chunk = resp.read(1024)
+                    chunk = resp.read(8192)
                     if not chunk:
                         return False
                     for event, data in parser.feed(chunk):
@@ -104,6 +112,9 @@ class LiveWorker(QThread):
             self.snapshot.emit({"status": status, "history": history})
             return True
         except Exception as exc:  # noqa: BLE001
+            from .service import daemon_missing, needed_action
+
+            self.service_hint.emit(needed_action(), daemon_missing())
             self.failed.emit(str(exc))
             return False
 
@@ -114,6 +125,7 @@ class ConnectWorker(QThread):
     succeeded = Signal(object)
     failed = Signal(str, str)
     attempt = Signal(int)
+    service_hint = Signal(str, bool)
 
     def __init__(
         self,
@@ -145,6 +157,9 @@ class ConnectWorker(QThread):
                 return
             except Exception as exc:  # noqa: BLE001
                 kind = type(exc).__name__
+                from .service import daemon_missing, needed_action
+
+                self.service_hint.emit(needed_action(), daemon_missing())
                 self.failed.emit(kind, str(exc))
                 if not self.loop:
                     return
@@ -158,15 +173,16 @@ class ServiceWorker(QThread):
 
     finished_with = Signal(int, str)
 
-    def __init__(self, action: str, parent: QObject | None = None) -> None:
+    def __init__(self, action: str = "", parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.action = action
 
     def run(self) -> None:
-        from .service import run_privileged
+        from .service import needed_action, run_privileged
 
+        action = self.action or needed_action()
         try:
-            result = run_privileged(self.action)
+            result = run_privileged(action)
         except Exception as exc:  # noqa: BLE001
             self.finished_with.emit(1, str(exc))
             return

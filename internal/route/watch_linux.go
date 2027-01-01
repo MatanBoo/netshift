@@ -50,7 +50,7 @@ func WatchDefaultRoutes(ctx context.Context, notify chan<- struct{}) error {
 				continue
 			}
 			if upd.LinkIndex > 0 {
-				if link, err := netlink.LinkByIndex(upd.LinkIndex); err == nil && link.Attrs() != nil {
+				if link, err := LinkByIndex(upd.LinkIndex); err == nil && link.Attrs() != nil {
 					if vpn.IsVPNInterface(link.Attrs().Name, link.Type(), "") {
 						continue
 					}
@@ -76,7 +76,7 @@ func isDefault6(r netlink.Route) bool {
 
 // Observe lists current IPv4 default-route metrics.
 func (NetlinkManager) Observe() []Observed {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return nil
 	}
@@ -96,7 +96,7 @@ func (NetlinkManager) Observe() []Observed {
 				if hop == nil {
 					continue
 				}
-				link, err := netlink.LinkByIndex(hop.LinkIndex)
+				link, err := LinkByIndex(hop.LinkIndex)
 				if err != nil || link.Attrs() == nil {
 					continue
 				}
@@ -107,7 +107,7 @@ func (NetlinkManager) Observe() []Observed {
 			}
 			continue
 		}
-		link, err := netlink.LinkByIndex(r.LinkIndex)
+		link, err := LinkByIndex(r.LinkIndex)
 		if err != nil || link.Attrs() == nil {
 			continue
 		}

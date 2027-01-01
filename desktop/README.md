@@ -3,7 +3,7 @@
 Native Qt/PySide6 client for the local `netshift` daemon. Debian 13 first; the UI layer is portable for a later Windows build.
 
 ```bash
-sudo apt install python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg
+sudo apt install python3 python3-pyside6.qtwidgets
 PYTHONPATH=desktop python3 -m netshift_desktop --demo
 ```
 

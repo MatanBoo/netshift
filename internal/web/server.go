@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	sseInterval    = time.Second
+	sseInterval    = 2 * time.Second
 	sseHeartbeat   = 15 * time.Second
 	maxRequestBody = 1 << 20 // 1 MiB
 )
@@ -1016,6 +1016,7 @@ func ListenAndServe(ctx context.Context, ctrl api.Controller, cfg config.WebConf
 		Handler:           Handler(ctrl, cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	log.Info("web UI listening", "addr", ln.Addr().String(), "auth", cfg.AuthRequired())
 	errCh := make(chan error, 1)

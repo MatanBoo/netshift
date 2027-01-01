@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -97,6 +99,7 @@ func (d *Daemon) applyLoadedState(st config.RuntimeState) {
 	d.syncEngineSettingsLocked()
 	if raw, err := json.Marshal(d.runtimeStateLocked()); err == nil {
 		d.lastStateJSON = raw
+		d.lastStateFingerprint = d.runtimeFingerprintLocked()
 	}
 }
 
@@ -126,6 +129,108 @@ func dataCapFromState(st config.DataCapState) dataCapRuntime {
 		override:   st.Override,
 		notified:   st.Notified,
 	}
+}
+
+func (d *Daemon) runtimeFingerprintLocked() string {
+	h := fnv.New64a()
+	write := func(parts ...string) {
+		for _, part := range parts {
+			_, _ = h.Write([]byte(part))
+			_, _ = h.Write([]byte{0})
+		}
+	}
+	st := d.runtimeStateLocked()
+	write(strconv.FormatBool(d.autoDHCP), strconv.FormatBool(d.ecoStandby), d.passwordHash, strconv.FormatBool(d.authEnabled))
+	if st.AutoDHCP != nil {
+		write("auto", strconv.FormatBool(*st.AutoDHCP))
+	}
+	if st.EcoStandby != nil {
+		write("eco", strconv.FormatBool(*st.EcoStandby))
+	}
+	if st.Profile != nil {
+		write("profile", *st.Profile)
+	}
+	if st.NetworkManager != nil {
+		write("nm", *st.NetworkManager)
+	}
+	if st.WebLanguage != nil {
+		write("lang", *st.WebLanguage)
+	}
+	if st.TrustUSBTether != nil {
+		write("usb", strconv.FormatBool(*st.TrustUSBTether))
+	}
+	if st.Usage != nil {
+		write("reset", st.Usage.ResetAt.UTC().Format(time.RFC3339Nano))
+		for name, c := range st.Usage.Interfaces {
+			write(name, strconv.FormatUint(c.RXBytes, 10), strconv.FormatUint(c.TXBytes, 10))
+		}
+	}
+	if st.DataCap != nil {
+		write("cap", strconv.FormatBool(st.DataCap.Enabled), strconv.FormatFloat(st.DataCap.LimitValue, 'f', -1, 64), st.DataCap.LimitUnit, st.DataCap.Action, strconv.FormatBool(st.DataCap.Reached), strconv.FormatBool(st.DataCap.Override), strconv.FormatBool(st.DataCap.Notified))
+		write(st.DataCap.Interfaces...)
+	}
+	if st.Auth != nil {
+		write("auth", strconv.FormatBool(st.Auth.Enabled), st.Auth.PasswordHash)
+	}
+	for _, iface := range st.Interfaces {
+		write(iface.Name, iface.Gateway)
+		write(iface.DNS...)
+	}
+	if st.Thresholds != nil {
+		raw, err := json.Marshal(st.Thresholds)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	if st.Notifications != nil {
+		raw, err := json.Marshal(st.Notifications)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	if st.Hooks != nil {
+		raw, err := json.Marshal(st.Hooks)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	if st.DNS != nil {
+		raw, err := json.Marshal(st.DNS)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	if st.VPN != nil {
+		write("vpn", st.VPN.Mode)
+	}
+	if st.IPv6 != nil {
+		write("ipv6", st.IPv6.Mode)
+	}
+	if st.RPFilter != nil {
+		write("rp", st.RPFilter.Mode)
+	}
+	if st.Conntrack != nil {
+		write("ct", st.Conntrack.Mode)
+	}
+	if st.LoadBalance != nil {
+		raw, err := json.Marshal(st.LoadBalance)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	if st.Recovery != nil {
+		raw, err := json.Marshal(st.Recovery)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	if st.CellularSaver != nil {
+		raw, err := json.Marshal(st.CellularSaver)
+		if err == nil {
+			_, _ = h.Write(raw)
+		}
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
 }
 
 func (d *Daemon) runtimeStateLocked() config.RuntimeState {
@@ -165,6 +270,11 @@ func (d *Daemon) runtimeStateLocked() config.RuntimeState {
 func (d *Daemon) persistRuntimeState() error {
 	d.mu.Lock()
 	path := strings.TrimSpace(d.cfg.StateFile)
+	fp := d.runtimeFingerprintLocked()
+	if fp != "" && fp == d.lastStateFingerprint && len(d.lastStateJSON) > 0 {
+		d.mu.Unlock()
+		return nil
+	}
 	st := d.runtimeStateLocked()
 	raw, err := json.Marshal(st)
 	if err != nil {
@@ -172,6 +282,7 @@ func (d *Daemon) persistRuntimeState() error {
 		return err
 	}
 	if bytes.Equal(raw, d.lastStateJSON) {
+		d.lastStateFingerprint = fp
 		d.mu.Unlock()
 		return nil
 	}
@@ -185,6 +296,7 @@ func (d *Daemon) persistRuntimeState() error {
 	}
 	d.mu.Lock()
 	d.lastStateJSON = raw
+	d.lastStateFingerprint = fp
 	d.mu.Unlock()
 	return nil
 }

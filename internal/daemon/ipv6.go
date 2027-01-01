@@ -48,12 +48,14 @@ func (d *Daemon) applyIPv6() {
 	active := d.engine.Active()
 	now := d.clock()
 	snaps := d.snapshotsLocked(now)
+	usable := snapshotUsableCount(snaps)
+	desktop := d.desktop
 	plan := d.buildRoutePlanLocked(active, snaps)
 	req := ipv6RequestFromPlan(d.cfg.IPv6.Mode, active, plan)
-	if d.desktop {
+	if desktop {
 		kept := req.WANs[:0]
 		for _, wan := range req.WANs {
-			if d.nmSnap.Managed(wan.Name) {
+			if d.nmSnap.Managed(wan.Name) || route.BackupDefaultIsOSOwned(wan.Name) {
 				continue
 			}
 			kept = append(kept, wan)
@@ -62,6 +64,16 @@ func (d *Daemon) applyIPv6() {
 	}
 	d.mu.Unlock()
 	if mgr == nil {
+		return
+	}
+	// A laptop with one usable link stays monitor-only. Do not inspect or
+	// rewrite IPv6 defaults on that host.
+	if desktop && usable < 2 {
+		mgr.SetMode(req.Mode)
+		return
+	}
+	if len(req.WANs) == 0 {
+		mgr.SetMode(req.Mode)
 		return
 	}
 	if err := mgr.Apply(req); err != nil {

@@ -7,7 +7,6 @@ from pathlib import Path
 
 DEFAULT_SOCKET = "/run/netshift/netshift.sock"
 DEFAULT_HTTP = "http://127.0.0.1:8085"
-APP_ID = "netshift-desktop"
 LANGS = ("en", "he", "ar", "de", "es", "fr", "pt", "ru", "zh")
 RTL_LANGS = frozenset({"he", "ar"})
 
@@ -41,6 +40,17 @@ def web_i18n_dir() -> Path:
     if repo.is_dir():
         return repo
     return desktop_i18n_dir()
+
+
+def tray_icon_png(state: str, size: int) -> Path | None:
+    name = f"tray-{state}-{int(size)}.png"
+    installed = Path("/usr/share/netshift-desktop/icons") / name
+    if installed.is_file():
+        return installed
+    local = package_dir() / "icons" / name
+    if local.is_file():
+        return local
+    return None
 
 
 def icon_path() -> Path:

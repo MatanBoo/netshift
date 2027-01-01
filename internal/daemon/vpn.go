@@ -35,11 +35,6 @@ func (d *Daemon) SetDNSManager(mgr *dns.Manager) {
 }
 
 func (d *Daemon) refreshVPNLocked() vpn.Snapshot {
-	scanner := d.vpnScan
-	if scanner == nil {
-		scanner = defaultVPNScanner()
-	}
-	d.vpnSnap = scanner.Scan()
 	return d.vpnSnap
 }
 
@@ -145,6 +140,7 @@ func (d *Daemon) roamVPNEndpoints(_, to string) {
 }
 
 func (d *Daemon) syncVPNEndpoints(active string) {
+	d.refreshVPN()
 	d.mu.Lock()
 	mode := d.vpnModeLocked()
 	snap := d.refreshVPNLocked()
@@ -197,9 +193,9 @@ func (d *Daemon) gatewayForLocked(name string) net.IP {
 
 // VPN returns the live VPN coexistence status.
 func (d *Daemon) VPN() api.VPNStatus {
+	d.refreshVPN()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.refreshVPNLocked()
 	return d.vpnStatusLocked()
 }
 
@@ -212,7 +208,10 @@ func (d *Daemon) SetVPNMode(mode string) error {
 	d.mu.Lock()
 	d.cfg.VPN.Mode = mode
 	d.cfg.NormalizeVPN()
-	d.refreshVPNLocked()
+	d.vpnDirty = true
+	d.mu.Unlock()
+	d.refreshVPN()
+	d.mu.Lock()
 	active := d.engine.Active()
 	d.mu.Unlock()
 	if err := d.commitRoutes("vpn-mode"); err != nil {

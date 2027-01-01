@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Iterator
+from typing import Any
 
 
 class SSEParser:
@@ -64,7 +64,3 @@ def parse_snapshot(data: str) -> dict[str, Any]:
     return payload
 
 
-def iter_sse_frames(chunks: Iterator[str | bytes]) -> Iterator[tuple[str, str]]:
-    parser = SSEParser()
-    for chunk in chunks:
-        yield from parser.feed(chunk)

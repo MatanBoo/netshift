@@ -200,7 +200,7 @@ jobs:
             ca-certificates git \
             build-essential debhelper dh-python dpkg-dev fakeroot \
             lintian devscripts desktop-file-utils \
-            python3 python3-pyside6.qtwidgets python3-pyside6.qtsvg
+            python3 python3-pyside6.qtwidgets
 
       - name: Check out
         uses: actions/checkout@v4

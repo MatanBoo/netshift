@@ -37,6 +37,18 @@ Mutate = Callable[[], None]
 RequestFn = Callable[..., None]
 
 
+def focus_named_section(page: QWidget, section_id: str) -> None:
+    widget = page.findChild(QGroupBox, section_id)
+    if not widget:
+        return
+    widget.setFocus()
+    parent = widget.parentWidget()
+    while parent is not None and not isinstance(parent, QScrollArea):
+        parent = parent.parentWidget()
+    if isinstance(parent, QScrollArea):
+        parent.ensureWidgetVisible(widget)
+
+
 def _scroll(inner: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -327,10 +339,7 @@ class LinksPage(QWidget):
         )
 
     def focus_section(self, section_id: str) -> None:
-        widget = self.findChild(QGroupBox, section_id)
-        if widget:
-            widget.setFocus()
-            widget.parentWidget()
+        focus_named_section(self, section_id)
 
     def _move(self, delta: int) -> None:
         row = self.chain.currentRow()
@@ -655,6 +664,9 @@ class NetworkPage(QWidget):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, self.tr.t("requestFailed"), str(exc))
 
+    def focus_section(self, section_id: str) -> None:
+        focus_named_section(self, section_id)
+
 
 class HistoryPage(QWidget):
     def __init__(self, tr: Translator, parent: QWidget | None = None) -> None:
@@ -815,6 +827,9 @@ class SettingsPage(QWidget):
         self.notify.setChecked(bool(self.store.get("notifications")))
         self.autostart.setChecked(autostart_enabled() or bool(self.store.get("autostart")))
         self._ready = True
+
+    def focus_section(self, section_id: str) -> None:
+        focus_named_section(self, section_id)
 
     def _save(self) -> None:
         self.store.set("socket_path", self.socket_edit.text().strip())

@@ -11,7 +11,7 @@ import (
 
 // HasIPv4Default reports whether the main table currently has a usable IPv4 default.
 func HasIPv4Default() bool {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	routes, err := RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
 		return false
 	}
