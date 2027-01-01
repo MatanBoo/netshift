@@ -44,6 +44,11 @@ jobs:
           set -eu
           sh -n scripts/install.sh
           sh -n scripts/build-apt-repo.sh
+          sh -n scripts/build-installer.sh
+          sh -n installer/netshift-installer
+          bash -n installer/netshift-install-helper
+          sh -n packaging/preinstall.sh
+          sh -n debian/netshift.preinst
           for script in packaging/*.sh; do
             sh -n "$script"
           done
@@ -105,6 +110,23 @@ jobs:
             man --warnings=all -E UTF-8 -l "$page" >/dev/null
             groff -man -ww -z "$page"
           done
+
+      - name: Graphical installer tests and build
+        run: |
+          set -eu
+          python3 -m py_compile installer/netshift_installer/*.py installer/run_helper.py installer/run_gui.py
+          PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
+          PYTHONPATH=installer python3 -m netshift_installer --self-test
+          grep -q 'cd /' installer/netshift-install-helper
+          grep -q 'python3 -I' installer/netshift-install-helper
+          grep -q 'find -P' installer/netshift-install-helper
+          ! grep -q 'cp -a' installer/netshift-install-helper
+          ! grep -q 'python3 -m' installer/netshift-install-helper
+          sh scripts/build-installer.sh dist
+          test -x dist/netshift-installer.run
+          head -n 1 dist/netshift-installer.run | grep -q '^#!/bin/sh'
+          grep -q '__NETSHIFT_ARCHIVE__' dist/netshift-installer.run
+          NETSHIFT_INSTALL_UI=text PYTHONPATH=installer python3 -m netshift_installer --help >/dev/null
 
       - name: Build Docker image
         run: docker build -t netshift:ci .
@@ -233,6 +255,7 @@ jobs:
           dpkg-deb -I "$deb"
           dpkg-deb -c "$deb" | grep -q './usr/bin/netshift-desktop'
           dpkg-deb -c "$deb" | grep -q './usr/share/applications/netshift-desktop.desktop'
+          dpkg-deb -c "$deb" | grep -q './usr/share/metainfo/io.github.matanboo.netshift-desktop.metainfo.xml'
           dpkg-deb -c "$deb" | grep -q './usr/libexec/netshift/netshift-service-helper'
           dpkg-deb -c "$deb" | grep -q './usr/share/polkit-1/actions/io.github.matanboo.netshift.policy'
           dpkg-deb -I "$deb" | grep -q 'netshift'

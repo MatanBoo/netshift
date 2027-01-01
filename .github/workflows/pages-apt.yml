@@ -117,6 +117,10 @@ jobs:
           test -f pages-dist/apt/dists/stable/InRelease
           test -f pages-dist/apt/gpg.key
           test -f pages-dist/apt/netshift-archive-keyring.gpg
+          if ls apt-dist/pool/main/n/netshift/netshift-desktop_*.deb >/dev/null 2>&1; then
+            grep -q '^Package: netshift-desktop$' apt-dist/dists/stable/main/binary-amd64/Packages
+            grep -q '^Package: netshift-desktop$' apt-dist/dists/stable/main/binary-arm64/Packages
+          fi
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

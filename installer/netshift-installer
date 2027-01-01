@@ -1,0 +1,17 @@
+#!/bin/sh
+# Graphical netshift installer entry point. Double-click this file, or run it
+# from a file manager. Root is requested later through pkexec.
+set -eu
+
+cd /
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+
+if ! command -v python3 >/dev/null 2>&1; then
+	echo "netshift installer: python3 is required" >&2
+	exit 1
+fi
+
+if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+	exec python3 -I -P "$DIR/run_gui.py" "$@"
+fi
+exec python3 -I "$DIR/run_gui.py" "$@"

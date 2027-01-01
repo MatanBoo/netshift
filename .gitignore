@@ -14,6 +14,7 @@
 /pages-dist/
 *.deb
 *.rpm
+*.run
 checksums.txt
 *.exe
 *.test

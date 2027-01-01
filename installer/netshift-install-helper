@@ -1,0 +1,137 @@
+#!/bin/bash
+# Privileged helper invoked through pkexec. Do not run this from a terminal
+# unless you are repairing an install as root.
+set -euo pipefail
+
+# Resolve the helper path before changing directory. pkexec keeps the
+# caller's working directory, and a relative $0 would break after cd /.
+case "$0" in
+	/*) HELPER_PATH=$0 ;;
+	*) HELPER_PATH=$(pwd)/$0 ;;
+esac
+
+# Never import Python modules from the caller's working directory.
+cd /
+
+ROOT_DEST="/usr/libexec/netshift-installer"
+STAGE=""
+
+cleanup_stage() {
+	if [ -n "${STAGE}" ]; then
+		rm -rf "${STAGE}"
+		STAGE=""
+	fi
+}
+trap cleanup_stage EXIT
+
+refuse() {
+	printf 'netshift-install-helper: %s\n' "$*" >&2
+	exit 1
+}
+
+payload_dir_of() {
+	dirname "$1"
+}
+
+# find -P uses lstat and never follows symlinks.
+assert_safe_tree() {
+	local tree=$1
+	local unsafe=""
+	if [ -L "$tree" ] || [ ! -d "$tree" ]; then
+		refuse "payload directory is missing or a symlink"
+	fi
+	unsafe=$(find -P "$tree" \( \
+		-type l -o -type b -o -type c -o -type p -o -type s -o \
+		\( -type f -links +1 \) \
+	\) -print)
+	if [ -n "$unsafe" ]; then
+		refuse "payload contains a symlink, hardlink, device, or FIFO"
+	fi
+}
+
+assert_root_owned_tree() {
+	local tree=$1
+	local bad=""
+	if [ -L "$tree" ] || [ ! -d "$tree" ]; then
+		refuse "installed helper tree is missing or a symlink"
+	fi
+	bad=$(find -P "$tree" \( \
+		-type l -o -type b -o -type c -o -type p -o -type s -o \
+		! -user root \
+	\) -print)
+	if [ -n "$bad" ]; then
+		refuse "installed helper tree is not a root-owned regular tree"
+	fi
+}
+
+install_root_payload() {
+	local src=$1
+	local dest_parent
+	dest_parent=$(dirname "$ROOT_DEST")
+
+	if [ -L "$HELPER_PATH" ]; then
+		refuse "refusing to run a symlink"
+	fi
+	if [ -L "$src" ]; then
+		refuse "payload directory is a symlink"
+	fi
+	assert_safe_tree "$src"
+
+	umask 022
+	mkdir -p "$dest_parent"
+	if [ -L "$dest_parent" ]; then
+		refuse "refusing to install into a symlinked libexec directory"
+	fi
+
+	STAGE=$(mktemp -d "${dest_parent}/netshift-installer.XXXXXX")
+	chown root:root "$STAGE"
+	chmod 0755 "$STAGE"
+
+	# Copy regular files only. --no-dereference keeps a raced symlink as a
+	# symlink so the post-copy check can reject it instead of following it.
+	cp -r --no-dereference --no-preserve=all "$src"/. "$STAGE"/
+	chown -R root:root "$STAGE"
+	find -P "$STAGE" -type d -exec chmod 0755 {} +
+	find -P "$STAGE" -type f -exec chmod 0644 {} +
+	chmod 0755 "$STAGE/netshift-install-helper" "$STAGE/run_helper.py"
+	if [ -f "$STAGE/netshift-installer" ]; then
+		chmod 0755 "$STAGE/netshift-installer"
+	fi
+	if [ -f "$STAGE/run_gui.py" ]; then
+		chmod 0755 "$STAGE/run_gui.py"
+	fi
+
+	assert_root_owned_tree "$STAGE"
+	if [ ! -f "$STAGE/run_helper.py" ] || [ ! -f "$STAGE/netshift-install-helper" ] || [ ! -d "$STAGE/netshift_installer" ]; then
+		refuse "copied payload is incomplete"
+	fi
+
+	# Replace the old tree only after the new tree is verified root-owned.
+	rm -rf "$ROOT_DEST"
+	mv "$STAGE" "$ROOT_DEST"
+	STAGE=""
+}
+
+PAYLOAD_DIR=$(payload_dir_of "$HELPER_PATH")
+
+# When already root, copy the payload to a fresh root-owned directory and
+# re-exec from there so later imports cannot be swapped out of a user-writable
+# temp dir.
+if [ "$(id -u)" -eq 0 ] && [ "$PAYLOAD_DIR" != "$ROOT_DEST" ]; then
+	install_root_payload "$PAYLOAD_DIR"
+	exec "$ROOT_DEST/netshift-install-helper" "$@"
+fi
+
+DIR=$PAYLOAD_DIR
+if [ "$(id -u)" -eq 0 ]; then
+	DIR=$ROOT_DEST
+	assert_root_owned_tree "$DIR"
+fi
+
+# Isolated mode ignores PYTHON* variables and user site-packages. -P (3.11+)
+# also keeps the current working directory off sys.path. The helper is
+# started by absolute path from this directory.
+if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+	exec python3 -I -P "$DIR/run_helper.py" "$@"
+fi
+exec python3 -I "$DIR/run_helper.py" "$@"

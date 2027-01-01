@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.matanboo.netshift-desktop</id>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>netshift</name>
+  <summary>Desktop client for multi-WAN failover</summary>
+  <description>
+    <p>
+      netshift-desktop shows live WAN health, failover history, and the same
+      controls as the CLI and Web UI. It is aimed at everyday Linux machines
+      that pair Ethernet or Wi-Fi with a second uplink such as phone tethering.
+    </p>
+  </description>
+  <launchable type="desktop-id">netshift-desktop.desktop</launchable>
+  <categories>
+    <category>Network</category>
+    <category>Monitor</category>
+  </categories>
+  <url type="homepage">https://github.com/MatanBoo/netshift</url>
+  <url type="bugtracker">https://github.com/MatanBoo/netshift/issues</url>
+  <icon type="stock">netshift-desktop</icon>
+  <provides>
+    <binary>netshift-desktop</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

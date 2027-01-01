@@ -25,6 +25,7 @@ license: Apache-2.0
 
 depends:
   - systemd
+  - adduser
 
 contents:
   - src: ./dist/netshift
@@ -46,8 +47,8 @@ contents:
     type: config|noreplace
     file_info:
       mode: 0600
-      owner: netshift
-      group: netshift
+      owner: root
+      group: root
 
   - src: ./LICENSE
     dst: /usr/share/doc/netshift/LICENSE
@@ -89,7 +90,23 @@ contents:
     file_info:
       mode: 0644
 
+  - src: ./packaging/netshift.metainfo.xml
+    dst: /usr/share/metainfo/io.github.matanboo.netshift.metainfo.xml
+    file_info:
+      mode: 0644
+
+  - src: ./internal/web/static/icons/icon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/netshift.svg
+    file_info:
+      mode: 0644
+
+  - src: ./internal/web/static/icons/icon-192.png
+    dst: /usr/share/icons/hicolor/192x192/apps/netshift.png
+    file_info:
+      mode: 0644
+
 scripts:
+  preinstall: ./packaging/preinstall.sh
   postinstall: ./packaging/postinstall.sh
   preremove: ./packaging/preremove.sh
   postremove: ./packaging/postremove.sh
@@ -98,6 +115,7 @@ overrides:
   deb:
     depends:
       - systemd
+      - adduser
     recommends:
       - iproute2
   rpm:

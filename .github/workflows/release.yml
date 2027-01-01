@@ -102,6 +102,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends debhelper dpkg-dev fakeroot python3
 
+      - name: Build graphical installer
+        run: |
+          set -eu
+          sh scripts/build-installer.sh dist/release
+          test -x dist/release/netshift-installer.run
+
       - name: Build netshift-desktop Debian package
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -184,6 +190,9 @@ jobs:
           sha256sum -- * > checksums.txt
           cat checksums.txt
           ls -l
+          ls netshift-desktop_*.deb
+          grep -q 'netshift-desktop_' checksums.txt
+          ls netshift-installer.run
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
