@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/ipv6"
 	"github.com/MatanBoo/netshift/internal/probe"
 	"github.com/MatanBoo/netshift/internal/route"
@@ -89,6 +90,15 @@ func TestDesktopSingleLinkSkipsIPv6Mutation(t *testing.T) {
 	d.applyIPv6()
 	if table.Link("eth0").Metric != beforeEth || table.Link("usb0").Metric != beforeUSB {
 		t.Fatalf("single-link desktop must not rewrite IPv6 metrics eth=%d usb=%d", table.Link("eth0").Metric, table.Link("usb0").Metric)
+	}
+	if err := d.UpdateIPv6(api.IPv6Request{Mode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.IPv6().Mode; got != "off" {
+		t.Fatalf("desktop ipv6 mode status=%s", got)
+	}
+	if table.Link("eth0").Metric != beforeEth || table.Link("usb0").Metric != beforeUSB {
+		t.Fatal("desktop ipv6 mode change must not rewrite routes on a single-link laptop")
 	}
 }
 

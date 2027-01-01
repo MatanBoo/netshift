@@ -137,6 +137,7 @@ func (m *Manager) SetMode(mode string) {
 	if !ValidMode(m.mode) {
 		m.mode = ModeAuto
 	}
+	m.last.Mode = m.mode
 }
 
 // Mode returns the current ipv6.mode.

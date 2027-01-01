@@ -69,9 +69,11 @@ func (d *Daemon) applyIPv6() {
 	// A laptop with one usable link stays monitor-only. Do not inspect or
 	// rewrite IPv6 defaults on that host.
 	if desktop && usable < 2 {
+		mgr.SetMode(req.Mode)
 		return
 	}
 	if len(req.WANs) == 0 {
+		mgr.SetMode(req.Mode)
 		return
 	}
 	if err := mgr.Apply(req); err != nil {
