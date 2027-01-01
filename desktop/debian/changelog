@@ -1,7 +1,7 @@
 netshift-desktop (0.6.1~beta-1) unstable; urgency=medium
 
   * Keep the window responsive when the daemon is missing or stopped.
-  * Depend on the netshift daemon package and start it automatically.
+  * Depend on the netshift daemon package and restart it after desktop defaults.
   * Apply laptop-friendly daemon defaults: localhost Web UI, NetworkManager
     coexistence, primary=auto, and backup=auto.
 

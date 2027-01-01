@@ -19,19 +19,14 @@ add_desktop_users() {
 }
 
 if [ "$1" = "configure" ]; then
-	if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-		systemctl stop netshift.service >/dev/null 2>&1 || true
-	fi
 	if [ -x /usr/libexec/netshift/apply-desktop-defaults ]; then
 		/usr/libexec/netshift/apply-desktop-defaults || true
 	fi
 	add_desktop_users
-	if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-		systemctl daemon-reload >/dev/null 2>&1 || true
-		if systemctl list-unit-files netshift.service >/dev/null 2>&1; then
-			systemctl enable --now netshift.service >/dev/null 2>&1 || true
-			systemctl restart netshift.service >/dev/null 2>&1 || true
-		fi
+	# netshift Depends already enabled the unit. Restart so the daemon
+	# picks up localhost / auto-WAN desktop defaults.
+	if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+		deb-systemd-invoke restart netshift.service >/dev/null 2>&1 || true
 	fi
 fi
 

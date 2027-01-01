@@ -149,11 +149,6 @@ if [ "$1" = "configure" ]; then
 	if command -v sysctl >/dev/null 2>&1; then
 		sysctl -p /usr/lib/sysctl.d/90-netshift.conf >/dev/null 2>&1 || true
 	fi
-	# Enable and start on first install and upgrades so a desktop Depends
-	# install is usable immediately. Server defaults in config.yaml stay as-is.
-	if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-		systemctl enable --now netshift.service >/dev/null 2>&1 || true
-	fi
 fi
 
 #DEBHELPER#

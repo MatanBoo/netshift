@@ -1,6 +1,6 @@
 netshift (0.6.1~beta-1) unstable; urgency=medium
 
-  * Enable and start netshift.service from postinst.
+  * Leave service enable/start to debhelper so the daemon comes up on install.
   * Detect Bluetooth PAN tethers and, when backup is auto, a second
     physical adapter. Resume cleanly after laptop sleep.
   * Allow primary=auto so a laptop can follow the current Wi-Fi or
