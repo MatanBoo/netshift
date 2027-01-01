@@ -80,6 +80,11 @@ class OverviewPage(QWidget):
         layout.addWidget(self.hero)
         layout.addWidget(graph_card)
         layout.addWidget(links_host)
+        self.backup_hint = QLabel()
+        self.backup_hint.setObjectName("backupHint")
+        self.backup_hint.setWordWrap(True)
+        self.backup_hint.hide()
+        layout.addWidget(self.backup_hint)
         layout.addStretch()
         root.addWidget(_scroll(inner))
         self._cards: list[LinkCard] = []
@@ -92,6 +97,7 @@ class OverviewPage(QWidget):
         if not status:
             self.hero_title.setText(self.tr.t("daemonNotRunning"))
             self.hero_meta.setText(self.tr.t("daemonNotRunningHelp"))
+            self.backup_hint.hide()
             return
         active = status.get("active") or "—"
         role = status.get("active_role") or ""
@@ -106,7 +112,26 @@ class OverviewPage(QWidget):
         self.uptime.setText(f"{self.tr.t('uptime')} {ltr(status.get('uptime') or '—')}")
         samples = (iface or {}).get("samples") or []
         self.graph.set_samples(samples)
-        ifaces = status.get("interfaces") or []
+        raw = list(status.get("interfaces") or [])
+        usable = [
+            iface
+            for iface in raw
+            if iface.get("link_up") and iface.get("has_ip") and iface.get("has_gateway")
+        ]
+        # Keep a configured backup visible while it is temporarily down.
+        # Hide only ports that are not usable and have no configured role.
+        ifaces = [
+            iface
+            for iface in raw
+            if (iface.get("link_up") and iface.get("has_ip") and iface.get("has_gateway"))
+            or iface.get("role") in {"primary", "backup"}
+        ]
+        monitor = bool(status.get("monitor_only")) or int(status.get("usable_connections") or len(usable)) < 2
+        if monitor or len(usable) < 2:
+            self.backup_hint.setText(self.tr.t("oneConnectionNoBackup"))
+            self.backup_hint.show()
+        else:
+            self.backup_hint.hide()
         while len(self._cards) < len(ifaces):
             card = LinkCard(self.tr)
             self._cards.append(card)

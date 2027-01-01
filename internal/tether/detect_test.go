@@ -60,8 +60,15 @@ func TestDetectUSBTetherFromMockSysfs(t *testing.T) {
 		t.Fatalf("Detect prefer UP tether, got %q", got)
 	}
 	list := d.List("eth0")
-	if len(list) != 2 || list[0] != "usb0" || list[1] != "enxda0c7573d807" {
+	if len(list) != 1 || list[0] != "usb0" {
 		t.Fatalf("list=%v", list)
+	}
+	if err := os.WriteFile(filepath.Join(root, "class", "net", "enxda0c7573d807", "carrier"), []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list = d.List("eth0")
+	if len(list) != 2 || list[0] != "usb0" || list[1] != "enxda0c7573d807" {
+		t.Fatalf("carrier-up admin-down tether missing: %v", list)
 	}
 }
 
@@ -176,6 +183,32 @@ func TestDetectStandbySecondAdapter(t *testing.T) {
 	}
 	if got := d.DetectStandby("wlan0"); got != "enp1s0" {
 		t.Fatalf("standby adapter: %q", got)
+	}
+}
+
+func TestDetectStandbyIgnoresCableLessAdapter(t *testing.T) {
+	root := t.TempDir()
+	writeIface(t, root, "wlan0", "iwlwifi", "up")
+	writeIface(t, root, "enp1s0", "e1000e", "down")
+	d := Detector{SysRoot: root}
+	if got := d.DetectStandby("wlan0"); got != "" {
+		t.Fatalf("cable-less ethernet must not be a backup, got %q", got)
+	}
+}
+
+func TestHasDefaultRoute(t *testing.T) {
+	route := filepath.Join(t.TempDir(), "route")
+	body := "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n" +
+		"wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+	if err := os.WriteFile(route, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := Detector{RoutePath: route}
+	if !d.HasDefaultRoute("wlan0") {
+		t.Fatal("wlan0 should have a default route")
+	}
+	if d.HasDefaultRoute("usb0") {
+		t.Fatal("usb0 should not have a default route")
 	}
 }
 

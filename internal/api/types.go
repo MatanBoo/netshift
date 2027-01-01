@@ -61,6 +61,9 @@ type Status struct {
 	WebAuth             bool                 `json:"web_auth,omitempty"`
 	AutoDHCP            bool                 `json:"auto_dhcp"`
 	BackupInterface     string               `json:"backup_interface,omitempty"`
+	DesktopProfile      bool                 `json:"desktop_profile,omitempty"`
+	UsableConnections   int                  `json:"usable_connections,omitempty"`
+	MonitorOnly         bool                 `json:"monitor_only,omitempty"`
 	EcoStandby          bool                 `json:"eco_standby"`
 	CellularSaver       CellularSaverStatus  `json:"cellular_saver"`
 	BackupProbeInterval string               `json:"backup_probe_interval,omitempty"`

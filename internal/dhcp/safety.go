@@ -12,6 +12,7 @@ type LinkView struct {
 	Name            string
 	Exists          bool
 	Up              bool
+	Carrier         bool
 	HasIPv4         bool
 	HasDefaultRoute bool
 	Address         string

@@ -292,7 +292,7 @@ RuntimeDirectoryMode=0750
 StateDirectory=netshift
 StateDirectoryMode=0750
 ConfigurationDirectory=netshift
-ConfigurationDirectoryMode=0750
+ConfigurationDirectoryMode=0755
 
 ProtectSystem=strict
 ProtectHome=true

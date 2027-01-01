@@ -9,7 +9,6 @@ import (
 	"github.com/MatanBoo/netshift/internal/api"
 	"github.com/MatanBoo/netshift/internal/config"
 	"github.com/MatanBoo/netshift/internal/history"
-	"github.com/MatanBoo/netshift/internal/route"
 )
 
 const (
@@ -267,7 +266,7 @@ func (d *Daemon) rollbackPendingLocked(mode, reason string) (api.ConfigApplyStat
 	d.pendingApply = nil
 	d.mu.Unlock()
 	_ = config.ClearPendingApply(path)
-	d.ensureDefaultRoute("config-rollback")
+	_ = d.commitRoutes("config-rollback")
 	d.recordConfigEvent(mode, reason)
 	return d.ConfigApplyStatus(), nil
 }
@@ -304,6 +303,9 @@ func (d *Daemon) reloadConfig(cfg config.Config) error {
 	d.configuredPrimary = cfg.Interfaces.Primary.Name
 	d.configuredBackup = cfg.Interfaces.Backup.Name
 	d.autoDHCP = cfg.AutoDHCP
+	if d.desktopProfileLocked() {
+		d.desktop = true
+	}
 	d.ecoStandby = cfg.EcoStandby
 	d.cfg.EcoStandby = d.ecoStandby
 	if d.notify != nil {
@@ -317,11 +319,9 @@ func (d *Daemon) reloadConfig(cfg config.Config) error {
 	if probeCtx != nil {
 		d.startMissingProbeLoops(probeCtx)
 	}
-	if err := d.applyCurrentRoutes(); err != nil {
-		d.ensureDefaultRoute("config-reload")
+	if err := d.commitRoutes("config-reload"); err != nil {
 		return err
 	}
-	d.ensureDefaultRoute("config-reload")
 	return nil
 }
 
@@ -340,15 +340,6 @@ func removedInterfaceNames(prev, next []string) []string {
 		removed = append(removed, name)
 	}
 	return removed
-}
-
-func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
-	if len(ifaces) == 0 {
-		return
-	}
-	if err := route.DropRemoved(d.routes, ifaces...); err != nil {
-		d.log.Warn("could not remove stale default route after interface change", "interfaces", strings.Join(ifaces, ","), "err", err)
-	}
 }
 
 func (d *Daemon) recordConfigEvent(mode, reason string) {

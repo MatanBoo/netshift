@@ -84,6 +84,16 @@ func (d Detector) LinkUp(iface string) bool {
 	return state == "up" || state == "unknown"
 }
 
+// Carrier reports whether the kernel says the cable or phone is present.
+// A missing carrier file falls back to LinkUp so mock sysfs tests still work.
+func (d Detector) Carrier(iface string) bool {
+	data, err := os.ReadFile(filepath.Join(d.netDir(), iface, "carrier"))
+	if err != nil {
+		return d.LinkUp(iface)
+	}
+	return strings.TrimSpace(string(data)) == "1"
+}
+
 // IsTether reports whether iface is a USB tethering netdev that is safe to manage.
 func (d Detector) IsTether(iface, primary string) bool {
 	if SkipName(iface, primary) {
@@ -107,7 +117,8 @@ func (d Detector) List(primary string) []string {
 		}
 		if d.LinkUp(name) {
 			up = append(up, name)
-		} else {
+		} else if d.Carrier(name) {
+			// Admin-down with carrier is a plugged phone that Auto-DHCP may bring up.
 			down = append(down, name)
 		}
 	}
@@ -140,6 +151,27 @@ func (d Detector) DetectPrimary() string {
 		return def
 	}
 	return d.pickPhysicalWAN("")
+}
+
+// HasDefaultRoute reports whether iface currently has an IPv4 default route.
+func (d Detector) HasDefaultRoute(iface string) bool {
+	iface = strings.TrimSpace(iface)
+	if iface == "" {
+		return false
+	}
+	f, err := os.Open(d.routePath())
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) >= 2 && fields[0] == iface && fields[1] == "00000000" {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultRouteIface returns the IPv4 default-route interface with the lowest metric.
@@ -256,6 +288,34 @@ func isWifiName(name string) bool {
 	return strings.HasPrefix(n, "wl") || strings.HasPrefix(n, "wlan")
 }
 
+// DetectStandbyReady is the desktop backup choice: a tether or second adapter
+// that currently has carrier. A cable-less port is not a backup.
+func (d Detector) DetectStandbyReady(primary string) string {
+	if tether := d.Detect(primary); tether != "" && d.LinkUp(tether) && tether != primary {
+		return tether
+	}
+	entries, err := os.ReadDir(d.netDir())
+	if err != nil {
+		return ""
+	}
+	var up []string
+	for _, ent := range entries {
+		name := ent.Name()
+		if SkipName(name, primary) || d.IsTether(name, primary) {
+			continue
+		}
+		if !isPhysicalWANName(name) || !d.LinkUp(name) {
+			continue
+		}
+		up = append(up, name)
+	}
+	sort.Strings(up)
+	if len(up) == 0 {
+		return ""
+	}
+	return up[0]
+}
+
 // DetectStandby returns a USB/Bluetooth tether, or another physical adapter
 // that is not the primary. Used when backup is "auto" on a laptop.
 func (d Detector) DetectStandby(primary string) string {
@@ -266,7 +326,7 @@ func (d Detector) DetectStandby(primary string) string {
 	if err != nil {
 		return ""
 	}
-	var up, down []string
+	var up []string
 	for _, ent := range entries {
 		name := ent.Name()
 		if SkipName(name, primary) || d.IsTether(name, primary) {
@@ -275,19 +335,13 @@ func (d Detector) DetectStandby(primary string) string {
 		if !isPhysicalWANName(name) {
 			continue
 		}
-		if d.LinkUp(name) {
+		if d.LinkUp(name) && d.Carrier(name) {
 			up = append(up, name)
-		} else {
-			down = append(down, name)
 		}
 	}
 	sort.Strings(up)
-	sort.Strings(down)
 	if len(up) > 0 {
 		return up[0]
-	}
-	if len(down) > 0 {
-		return down[0]
 	}
 	return ""
 }

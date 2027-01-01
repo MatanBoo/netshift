@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +28,7 @@ func (LinuxAdmin) Inspect(iface string) (LinkView, error) {
 	view.Exists = true
 	attrs := link.Attrs()
 	view.Up = attrs.Flags&net.FlagUp != 0 && (attrs.OperState == netlink.OperUp || attrs.OperState == netlink.OperUnknown)
+	view.Carrier = linkHasCarrier(iface, view.Up)
 
 	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
 	if err != nil {
@@ -45,6 +48,14 @@ func (LinuxAdmin) Inspect(iface string) (LinkView, error) {
 		view.Gateway = gw.To4().String()
 	}
 	return view, nil
+}
+
+func linkHasCarrier(iface string, up bool) bool {
+	data, err := os.ReadFile("/sys/class/net/" + iface + "/carrier")
+	if err != nil {
+		return up
+	}
+	return strings.TrimSpace(string(data)) == "1"
 }
 
 func (LinuxAdmin) BringUp(iface string) error {

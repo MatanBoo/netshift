@@ -18,6 +18,13 @@ func (d *Daemon) ensureDefaultRoute(reason string) {
 	}
 	mgr := d.routes
 	d.mu.Unlock()
+	// Memory managers used by unit tests are not the host routing table.
+	if _, memory := mgr.(*route.Memory); !memory && !route.HasIPv4Default() {
+		d.restoreDesktopDefaults(reason)
+		if route.HasIPv4Default() {
+			return
+		}
+	}
 	if err := route.GuardPlan(mgr, specs...); err != nil {
 		d.log.Warn("default-route fail-safe could not restore a default route", "reason", reason, "err", err)
 		return

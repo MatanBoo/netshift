@@ -46,10 +46,19 @@ func ViewsFromNetlink(routes []netlink.Route) []DefaultRouteView {
 // The dump lists every main-table route so ECMP defaults (LinkIndex 0) are visible.
 func LookupDefaultGateway(linkIndex int) net.IP {
 	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
-	if err != nil {
-		return nil
+	if err == nil {
+		if gw := GatewayForLink(ViewsFromNetlink(routes), linkIndex); gw != nil {
+			return gw
+		}
 	}
-	return GatewayForLink(ViewsFromNetlink(routes), linkIndex)
+	// NetworkManager DHCP/RA/static defaults are visible in /proc/net/route
+	// even when a netlink dump omits the gateway.
+	if linkIndex > 0 {
+		if link, linkErr := netlink.LinkByIndex(linkIndex); linkErr == nil && link.Attrs() != nil {
+			return ProcGateway(link.Attrs().Name)
+		}
+	}
+	return nil
 }
 
 // RefreshLinkGateway records gw and rewrites this link's default nexthop when

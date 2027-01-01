@@ -42,5 +42,6 @@
   "notifyFailback": "عودة إلى الأساسي",
   "notifyLinkDown": "الرابط متوقف",
   "notifyLinkUp": "الرابط عاد",
-  "notifyVpn": "تغيرت حالة VPN"
+  "notifyVpn": "تغيرت حالة VPN",
+  "oneConnectionNoBackup": "اتصال واحد، ولا يوجد احتياطي بعد. صِل هاتفاً عبر ربط USB، أو كابل إيثرنت، أو محول Wi-Fi ثانياً."
 }

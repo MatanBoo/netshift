@@ -50,9 +50,20 @@ func (d *Daemon) rebuildIfacesLocked() {
 	}
 	window := d.cfg.Probes.Window.Duration()
 	next := make([]*ifaceRuntime, 0, len(chain))
+	used := map[*ifaceRuntime]bool{}
 	for i, cfgIface := range chain {
 		role := failover.RoleForPriority(i+1, len(chain))
-		rt := existing[cfgIface.Name]
+		var rt *ifaceRuntime
+		// primary=auto and backup=auto share the name "auto". Index identity
+		// keeps those roles on separate runtime objects.
+		if i < len(d.ifaces) && d.ifaces[i] != nil && !used[d.ifaces[i]] {
+			rt = d.ifaces[i]
+		}
+		if rt == nil {
+			if cand := existing[cfgIface.Name]; cand != nil && !used[cand] {
+				rt = cand
+			}
+		}
 		if rt == nil {
 			rt = &ifaceRuntime{
 				cfg:    cfgIface,
@@ -61,9 +72,14 @@ func (d *Daemon) rebuildIfacesLocked() {
 				ring:   health.NewRing(health.DefaultRingSize),
 			}
 		} else {
+			liveName := rt.cfg.Name
 			rt.cfg = cfgIface
+			if strings.EqualFold(cfgIface.Name, "auto") && liveName != "" && !strings.EqualFold(liveName, "auto") {
+				rt.cfg.Name = liveName
+			}
 			rt.role = role
 		}
+		used[rt] = true
 		next = append(next, rt)
 		if d.wakes == nil {
 			d.wakes = map[string]chan struct{}{}
@@ -486,12 +502,7 @@ func (d *Daemon) ReorderInterfaces(names []string) error {
 	d.syncEngineSettingsLocked()
 	d.mu.Unlock()
 	d.persistRuntimeState()
-	now := time.Now()
-	d.mu.Lock()
-	snaps := d.snapshotsLocked(now)
-	active := d.engine.Active()
-	d.mu.Unlock()
-	return d.applyRoutesAll(active, snaps)
+	return d.commitRoutes("reorder")
 }
 
 func (d *Daemon) Hooks() api.HooksStatus {

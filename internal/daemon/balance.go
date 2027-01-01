@@ -180,20 +180,6 @@ func (d *Daemon) buildRoutePlanLocked(active string, snaps []failover.Snapshot) 
 	return plan
 }
 
-func (d *Daemon) applyRoutePlan(plan route.Plan) error {
-	d.routeMu.Lock()
-	defer d.routeMu.Unlock()
-	err := route.ReconcilePlan(d.routes, plan)
-	if err != nil {
-		if guardErr := route.GuardPlan(d.routes, plan.Specs...); guardErr != nil {
-			d.log.Warn("route reconcile failed and default-route fail-safe could not recover", "err", err, "guard", guardErr)
-		} else {
-			d.log.Warn("route reconcile failed; default-route fail-safe kept a working default", "err", err)
-		}
-	}
-	return err
-}
-
 func (d *Daemon) loadBalanceStatusLocked() api.LoadBalanceStatus {
 	policy := d.loadBalancePolicyLocked()
 	dec := d.lb.decision
@@ -297,13 +283,8 @@ func (d *Daemon) UpdateLoadBalance(req api.LoadBalanceRequest) error {
 	}
 	d.cfg.LoadBalance = next
 	d.cfg.NormalizeLoadBalance()
-	now := d.clock()
-	snaps := d.snapshotsLocked(now)
-	d.evaluateLoadBalanceLocked(now, snaps)
-	active := d.engine.Active()
-	plan := d.buildRoutePlanLocked(active, snaps)
 	d.mu.Unlock()
-	if err := d.applyRoutePlan(plan); err != nil {
+	if err := d.commitRoutes("load-balance"); err != nil {
 		d.log.Warn("route reconcile failed after load-balance update", "err", err)
 	}
 	d.wakeAllProbes()

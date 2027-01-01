@@ -118,7 +118,7 @@ func TestSafetyNeverTouchesPrimaryOrConfiguredBackup(t *testing.T) {
 
 func TestMaintainerSkipsConfiguredBackupAndStops(t *testing.T) {
 	admin := &fakeAdmin{
-		view: LinkView{Name: "usb0", Exists: true, Up: true, HasIPv4: true, HasDefaultRoute: true, Address: "192.168.42.18", Gateway: "192.168.42.129"},
+		view: LinkView{Name: "usb0", Exists: true, Up: true, Carrier: true, HasIPv4: true, HasDefaultRoute: true, Address: "192.168.42.18", Gateway: "192.168.42.129"},
 		mac:  []byte{0x02, 0x00, 0x00, 0x00, 0x00, 0x01},
 	}
 	m := &Maintainer{Admin: admin, Dialer: &fakeDialer{}}
@@ -150,7 +150,7 @@ func TestMaintainerSkipsOSManagedInterface(t *testing.T) {
 
 func TestMaintainerBringsUpAndAppliesHighMetricRoute(t *testing.T) {
 	admin := &fakeAdmin{
-		view: LinkView{Name: "enxda0c7573d807", Exists: true, Up: false},
+		view: LinkView{Name: "enxda0c7573d807", Exists: true, Up: false, Carrier: true},
 		mac:  []byte{0xda, 0x0c, 0x75, 0x73, 0xd8, 0x07},
 	}
 	dialer := &fakeDialer{mac: net.HardwareAddr(admin.mac)}
@@ -176,6 +176,20 @@ func TestMaintainerBringsUpAndAppliesHighMetricRoute(t *testing.T) {
 	}
 	if admin.lastPrimary != "eth0" || admin.lastIface == "eth0" {
 		t.Fatalf("applied to wrong iface %s primary %s", admin.lastIface, admin.lastPrimary)
+	}
+}
+
+func TestMaintainerSkipsNoCarrierEvenIfAdminUp(t *testing.T) {
+	admin := &fakeAdmin{
+		view: LinkView{Name: "enp2s0", Exists: true, Up: true, Carrier: false},
+		mac:  []byte{0x02, 0x00, 0x00, 0x00, 0x00, 0x02},
+	}
+	m := &Maintainer{Admin: admin, Dialer: &fakeDialer{mac: net.HardwareAddr(admin.mac)}}
+	m.Ensure("enp2s0", "wlp3s0", 500)
+	time.Sleep(50 * time.Millisecond)
+	m.Stop()
+	if admin.bringUpCount() != 0 || admin.applyCount() != 0 {
+		t.Fatalf("cable-less NIC was disturbed: bringUps=%d applies=%d", admin.bringUpCount(), admin.applyCount())
 	}
 }
 

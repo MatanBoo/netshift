@@ -55,7 +55,7 @@ func waitActive(t *testing.T, d *Daemon, want string) {
 		d.probeOnce(ctx, d.backup, 10*time.Millisecond)
 		d.evaluate(time.Now())
 		if d.engine.Active() == want {
-			_ = d.applyCurrentRoutes()
+			_ = d.commitRoutes("test")
 			return
 		}
 		time.Sleep(15 * time.Millisecond)

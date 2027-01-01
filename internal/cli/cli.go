@@ -492,6 +492,9 @@ func printStatus(st api.Status) {
 	if st.BackupInterface != "" {
 		fmt.Printf("Backup:      %s\n", st.BackupInterface)
 	}
+	if st.MonitorOnly || st.UsableConnections == 1 {
+		fmt.Println(oneConnectionMessage())
+	}
 	if st.Profile.Current != "" {
 		fmt.Printf("Profile:     %s\n", st.Profile.Current)
 	}

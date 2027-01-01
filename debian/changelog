@@ -1,3 +1,18 @@
+netshift (0.6.2~beta-1) unstable; urgency=medium
+
+  * Route every default-route write through one guard so NetworkManager
+    drift, reload, and manual switch cannot bypass monitor-only rules.
+  * Keep every install safe: one usable link is monitor-only, and a
+    down or cable-less NIC never gets DHCP or a failover route.
+  * Restore a working default route immediately if daemon actions
+    ever remove the last one.
+  * Treat a DHCP default route as a usable WAN, and ignore a port
+    that has no carrier, address, or gateway.
+  * Match ConfigurationDirectoryMode to the packaged /etc/netshift
+    directory mode.
+
+ -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 01:10:00 +0000
+
 netshift (0.6.1~beta-1) unstable; urgency=medium
 
   * Leave service enable/start to debhelper so the daemon comes up on install.

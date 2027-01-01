@@ -42,5 +42,6 @@
   "notifyFailback": "切回主链路",
   "notifyLinkDown": "链路中断",
   "notifyLinkUp": "链路恢复",
-  "notifyVpn": "VPN 状态已变化"
+  "notifyVpn": "VPN 状态已变化",
+  "oneConnectionNoBackup": "当前只有一个连接，还没有备用线路。请用 USB 共享网络连接手机，或插入网线，或添加第二个 Wi-Fi 网卡。"
 }

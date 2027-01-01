@@ -8,17 +8,21 @@ MARKER="/etc/netshift/desktop-profile"
 
 [ -f "$CONF_PATH" ] || exit 0
 
-# Only rewrite the packaged server listen address. A customized bind is left alone.
-if ! grep -q 'listen: 0.0.0.0:8085' "$CONF_PATH"; then
+# Desktop defaults are applied only on the first install. An upgrade must
+# leave a user-edited auto_dhcp setting alone.
+if [ -f "$MARKER" ]; then
+	echo "netshift: desktop profile already applied"
 	exit 0
 fi
-if [ -f "$MARKER" ]; then
+
+# Only rewrite the packaged server listen address. A customized bind is left alone.
+if ! grep -q 'listen: 0.0.0.0:8085' "$CONF_PATH"; then
 	exit 0
 fi
 
 # primary=auto follows the current Wi-Fi or Ethernet default route as the
 # laptop roams. backup=auto picks up a phone USB/Bluetooth tether or a
-# second adapter when it appears. A single link is monitored only.
+# second adapter when it has carrier. A single link is monitored only.
 tmp=$(mktemp)
 awk '
 	/^[[:space:]]*primary:[[:space:]]*$/ { role = "primary" }
@@ -34,7 +38,14 @@ awk '
 	/^[[:space:]]*listen:[[:space:]]*/ {
 		sub(/listen:[[:space:]]*.*/, "listen: 127.0.0.1:8085")
 	}
+	/^[[:space:]]*auto_dhcp:[[:space:]]*/ {
+		sub(/auto_dhcp:[[:space:]]*.*/, "auto_dhcp: false")
+		seen = 1
+	}
 	{ print }
+	END {
+		if (!seen) print "auto_dhcp: false"
+	}
 ' "$CONF_PATH" >"$tmp"
 cat "$tmp" >"$CONF_PATH"
 rm -f "$tmp"
@@ -45,4 +56,4 @@ fi
 mkdir -p /etc/netshift
 printf '%s\n' "desktop" >"$MARKER"
 chmod 0644 "$MARKER"
-echo "netshift: applied desktop defaults primary=auto backup=auto listen=127.0.0.1:8085"
+echo "netshift: applied desktop defaults primary=auto backup=auto auto_dhcp=false listen=127.0.0.1:8085"

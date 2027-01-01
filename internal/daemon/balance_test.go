@@ -90,7 +90,15 @@ func TestLoadBalanceOnSplitsAndFallsBack(t *testing.T) {
 	if mem.Active.Iface != "eth0" {
 		t.Fatalf("fallback active=%+v specs=%+v", mem.Active, mem.Specs)
 	}
-	assertRestoredDefaults(t, mem, "eth0", "192.168.1.1", 100, "usb0", "192.168.42.1", 500)
+	// The backup has no carrier, so it must not receive a standby route.
+	for _, spec := range mem.Specs {
+		if spec.Iface == "usb0" {
+			t.Fatalf("down backup kept a default route: %+v", mem.Specs)
+		}
+	}
+	if mem.Active.Metric != 100 {
+		t.Fatalf("primary metric=%d", mem.Active.Metric)
+	}
 }
 
 func TestLoadBalanceExcludesCellularSaverUntilAllowed(t *testing.T) {

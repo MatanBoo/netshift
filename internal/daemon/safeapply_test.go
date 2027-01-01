@@ -129,7 +129,10 @@ func TestApplyConfigRollbackDoesNotWriteEmptyYAML(t *testing.T) {
 	cfg.StateFile = statePath
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	routes := &route.Memory{Err: io.ErrUnexpectedEOF}
-	d := New(cfg, log, &fakeChecker{links: map[string]probe.LinkStatus{}}, &fakeProber{success: map[string]bool{}}, routes)
+	d := New(cfg, log, &fakeChecker{links: map[string]probe.LinkStatus{
+		"eth0": upLink("192.168.1.10", "192.168.1.1"),
+		"usb0": upLink("192.168.42.2", "192.168.42.129"),
+	}}, &fakeProber{success: map[string]bool{}}, routes)
 	isolateVPN(d)
 	d.SetConfigPath(cfgPath)
 

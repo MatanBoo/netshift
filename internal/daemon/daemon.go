@@ -35,14 +35,15 @@ import (
 )
 
 type ifaceRuntime struct {
-	cfg      config.InterfaceConfig
-	role     failover.Role
-	window   *health.Window
-	ring     *health.Ring
-	link     probe.LinkStatus
-	stats    health.Stats
-	linkInit bool
-	lastGW   net.IP
+	cfg        config.InterfaceConfig
+	role       failover.Role
+	window     *health.Window
+	ring       *health.Ring
+	link       probe.LinkStatus
+	stats      health.Stats
+	linkInit   bool
+	lastGW     net.IP
+	everUsable bool
 }
 
 // Daemon owns probing, failover decisions, routing, history, and the control API.
@@ -67,6 +68,13 @@ type Daemon struct {
 	ecoStandby        bool
 	configuredPrimary string
 	configuredBackup  string
+	desktop           bool
+	resolveDirty      bool
+	lastPrimaryLive   string
+	lastBackupLive    string
+	savedDefaults     []route.SavedDefault
+	desktopRoute      route.Spec
+	routeBackoffUntil time.Time
 	detector          tether.Detector
 	maintainer        *dhcp.Maintainer
 	primaryWake       chan struct{}
@@ -209,6 +217,9 @@ func (d *Daemon) LoadRuntimeState() error {
 	defer d.mu.Unlock()
 	d.cfg = config.ApplyState(d.cfg, st)
 	d.autoDHCP = d.cfg.AutoDHCP
+	if d.desktopProfileLocked() {
+		d.desktop = true
+	}
 	d.ecoStandby = d.cfg.EcoStandby
 	d.cfg.EcoStandby = d.ecoStandby
 	if d.notify != nil {
@@ -228,6 +239,7 @@ func (d *Daemon) SetConfigPath(path string) {
 	d.mu.Lock()
 	d.cfgPath = path
 	d.mu.Unlock()
+	d.applyDesktopProfile()
 }
 
 // SetMaintainer overrides the Auto-DHCP maintainer. Used by tests.
@@ -267,11 +279,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
 	d.probeCtx = probeCtx
 	d.mu.Unlock()
+	d.applyDesktopProfile()
+	d.markDesktopResolve()
+	d.rememberHostDefaults()
 	d.maintainPrimary()
 	d.maintainBackup()
+	d.startDesktopWatch(probeCtx)
 	d.startProbeLoops(probeCtx)
 	d.startNMHarmony(probeCtx)
-	d.ensureDefaultRoute("startup")
+	_ = d.commitRoutes("startup")
 	d.resumePendingApply()
 
 	apiErr := make(chan error, 2)
@@ -294,7 +310,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.maintainBackup()
 	d.sampleUsageAndCap()
-	d.applyRPFilter()
+	if !d.desktopMode() {
+		d.applyRPFilter()
+	}
 	d.evaluate(time.Now())
 	d.mu.Lock()
 	startupActive := d.engine.Active()
@@ -315,7 +333,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
-			d.ensureDefaultRoute("shutdown")
+			_ = d.commitRoutes("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -327,7 +345,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			d.restoreDNS()
 			d.restoreIPv6()
-			d.ensureDefaultRoute("shutdown")
+			_ = d.commitRoutes("shutdown")
 			d.sampleUsageAndCap()
 			_ = d.persistRuntimeState()
 			d.persistMetrics()
@@ -340,8 +358,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 				d.handleResume(now)
 			}
 			lastTick = now
-			d.maintainPrimary()
-			d.maintainBackup()
+			d.refreshDesktopResolution()
 			d.evaluate(now)
 			d.maybeRecover(now)
 		case <-usageTick.C:
@@ -361,9 +378,10 @@ func (d *Daemon) handleResume(now time.Time) {
 		active = d.engine.Active()
 	}
 	d.mu.Unlock()
+	d.markDesktopResolve()
 	d.maintainPrimary()
 	d.maintainBackup()
-	d.ensureDefaultRoute("resume")
+	_ = d.commitRoutes("resume")
 	if active != "" {
 		d.syncDNSAsync(active, false)
 	}
@@ -604,7 +622,7 @@ func (d *Daemon) evaluate(now time.Time) {
 	} else {
 		d.syncVPNEndpoints(active)
 	}
-	if err := d.applyCurrentRoutes(); err != nil {
+	if err := d.commitRoutes("evaluate"); err != nil {
 		d.log.Warn("route reconcile failed", "err", err)
 	}
 	d.escalateSlowProbes()
@@ -649,26 +667,11 @@ func (d *Daemon) snapshotLocked(iface *ifaceRuntime, now time.Time) failover.Sna
 }
 
 func (d *Daemon) applyRoutes(active string, primary, backup failover.Snapshot) error {
-	return d.applyRoutesAll(active, []failover.Snapshot{primary, backup})
+	return d.commitRoutes("apply")
 }
 
 func (d *Daemon) applyRoutesAll(active string, snaps []failover.Snapshot) error {
-	return d.applyCurrentRoutes()
-}
-
-func (d *Daemon) applyCurrentRoutes() error {
-	d.mu.Lock()
-	now := d.clock()
-	snaps := d.snapshotsLocked(now)
-	d.refreshVPNLocked()
-	d.evaluateLoadBalanceLocked(now, snaps)
-	active := d.engine.Active()
-	plan := d.buildRoutePlanLocked(active, snaps)
-	d.mu.Unlock()
-	err := d.applyRoutePlan(plan)
-	d.applyIPv6()
-	d.applyRPFilter()
-	return err
+	return d.commitRoutes("apply")
 }
 
 func routeSpecs(active string, snaps []failover.Snapshot, chain []string, activeMetric, standbyMetric int) []route.Spec {
@@ -801,8 +804,17 @@ func (d *Daemon) Status() api.Status {
 		uptime = 0
 	}
 	ifaceViews := make([]api.InterfaceStatus, 0, len(d.ifaces))
+	usable := 0
 	for i, iface := range d.ifaces {
 		snap := snaps[i]
+		if usableConnection(snap) {
+			usable++
+			iface.everUsable = true
+		}
+		configured := snap.Name != "" && !strings.EqualFold(snap.Name, "auto")
+		if d.desktop && !usableConnection(snap) && !configured && !iface.everUsable {
+			continue
+		}
 		view := ifaceStatus(snap, iface, d.cfg)
 		view.Priority = i + 1
 		view.Metric = d.metricForLocked(iface.cfg.Name, active)
@@ -821,13 +833,18 @@ func (d *Daemon) Status() api.Status {
 		UptimeSec:           uptime.Seconds(),
 		Interfaces:          ifaceViews,
 		AutoDHCP:            d.autoDHCP,
-		BackupInterface:     d.backup.cfg.Name,
+		BackupInterface:     d.statusBackupLocked(),
 		EcoStandby:          d.ecoStandby,
 		CellularSaver:       d.cellularSaverStatusLocked(),
 		BackupProbeInterval: d.probeIntervalLocked(d.backup, now).String(),
 	}
 	if d.cfg.Web.Enabled {
 		st.WebListen = d.cfg.Web.Listen
+	}
+	st.UsableConnections = usable
+	st.MonitorOnly = usable < 2
+	if d.desktop {
+		st.DesktopProfile = true
 	}
 	d.fillStatusLocked(&st)
 	if ev, ok := d.hist.Last(); ok {
@@ -917,7 +934,7 @@ func (d *Daemon) Switch(target string) error {
 		d.syncVPNEndpoints(active)
 	}
 	d.escalateSlowProbes()
-	return d.applyRoutesAll(active, snaps)
+	return d.commitRoutes("manual-switch")
 }
 
 func (d *Daemon) Auto() error {
@@ -945,7 +962,7 @@ func (d *Daemon) Auto() error {
 		d.syncVPNEndpoints(active)
 	}
 	d.escalateSlowProbes()
-	return d.applyRoutesAll(active, snaps)
+	return d.commitRoutes("auto")
 }
 
 func (d *Daemon) History(limit int) any {
@@ -1047,8 +1064,31 @@ func (d *Daemon) maintainPrimary() {
 		return
 	}
 	live := detector.DetectPrimary()
+	d.mu.Lock()
+	currentPrimary := ""
+	if d.primary != nil {
+		currentPrimary = d.primary.cfg.Name
+	}
+	d.mu.Unlock()
+	// Keep the current primary while it still has a default route. A lower
+	// metric installed for backup failover must not swap the roles.
+	if currentPrimary != "" && !strings.EqualFold(currentPrimary, "auto") && detector.Exists(currentPrimary) && detector.LinkUp(currentPrimary) && detector.HasDefaultRoute(currentPrimary) {
+		live = currentPrimary
+	}
 	if live == "" {
-		live = "auto"
+		d.mu.Lock()
+		current := ""
+		if d.primary != nil {
+			current = d.primary.cfg.Name
+		}
+		d.mu.Unlock()
+		// Keep the last resolved uplink across a transient detect miss so
+		// auto names do not flap between the live NIC and "auto".
+		if current != "" && !strings.EqualFold(current, "auto") && detector.Exists(current) {
+			live = current
+		} else {
+			live = "auto"
+		}
 	}
 
 	d.mu.Lock()
@@ -1104,14 +1144,46 @@ func (d *Daemon) maintainBackup() {
 		exists, up = st.Exists, st.LinkUp
 	}
 	detected := ""
-	if detectUSB {
-		if strings.EqualFold(configured, "auto") {
-			detected = detector.DetectStandby(primary)
+	live := ""
+	d.mu.Lock()
+	desktop := d.desktop
+	d.mu.Unlock()
+	if desktop {
+		// A port with no carrier is not a backup. Do not adopt it, bring it
+		// up, or run DHCP on it. Wait until primary is resolved so the
+		// uplink itself is never chosen as backup.
+		if strings.EqualFold(primary, "auto") || primary == "" {
+			live = "auto"
+		} else if detectUSB && strings.EqualFold(configured, "auto") {
+			detected = detector.DetectStandbyReady(primary)
+			if detected == "" || strings.EqualFold(detected, primary) {
+				live = "auto"
+			} else {
+				live = detected
+			}
+		} else if !strings.EqualFold(configured, "auto") && configured != "" {
+			// An explicit backup name stays configured even while the port is down.
+			live = configured
 		} else {
-			detected = detector.Detect(primary)
+			live = "auto"
+		}
+	} else {
+		if detectUSB {
+			if strings.EqualFold(configured, "auto") {
+				detected = detector.DetectStandby(primary)
+			} else {
+				detected = detector.Detect(primary)
+			}
+		}
+		live = tether.ResolveBackup(configured, primary, detectUSB, exists, up, detected)
+	}
+	if live != "" && primary != "" && strings.EqualFold(live, primary) {
+		if desktop || strings.EqualFold(configured, "auto") {
+			live = "auto"
+		} else {
+			live = configured
 		}
 	}
-	live := tether.ResolveBackup(configured, primary, detectUSB, exists, up, detected)
 
 	d.mu.Lock()
 	removed := ""

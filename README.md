@@ -573,7 +573,7 @@ Once the package is published:
 sudo apt install netshift-desktop
 ```
 
-`netshift-desktop` depends on the `netshift` daemon package, so APT installs and starts the service automatically. On a laptop the desktop package binds the Web UI to `127.0.0.1:8085`, leaves NetworkManager in charge of Wi-Fi and Ethernet, sets primary to `auto` so the current Wi-Fi or Ethernet uplink is followed across roam and sleep, and sets backup to `auto` so a phone USB or Bluetooth tether or a second adapter can appear later. A single link is monitored only. Installing `netshift` alone still uses the existing server defaults.
+`netshift-desktop` depends on the `netshift` daemon package, so APT installs and starts the service automatically. On a laptop the desktop package binds the Web UI to `127.0.0.1:8085`, leaves NetworkManager in charge of Wi-Fi and Ethernet, sets `auto_dhcp` off, sets primary to `auto` so the current Wi-Fi or Ethernet uplink is followed across roam and sleep, and sets backup to `auto` so a phone USB or Bluetooth tether or a second adapter can appear later. A port with no carrier, address, or gateway is not a connection. With one usable link the daemon stays in monitor-only mode and the app says there is no backup yet. Installing `netshift` alone still uses the existing server defaults: explicit interfaces such as `eth0` and `usb0`, and the LAN Web UI listen address when configured. The same safety rules apply on a server: a missing or cable-less backup never takes the primary default route with it, and Auto-DHCP does not run on a NIC with no carrier.
 
 Until then, run it from a checkout after installing the Qt bindings:
 
