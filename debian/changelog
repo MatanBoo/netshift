@@ -5,6 +5,8 @@ netshift (0.6.2~beta-1) unstable; urgency=medium
   * Ignore host manager state from another network namespace, raise a
     backup metric above the primary in one step, and apply IPv6 mode
     changes on desktop and while the daemon is monitor-only.
+  * Replace a desktop standby backup route with a preferred route on
+    failover, and restore the standby metric after failback.
   * Route every default-route write through one guard so NetworkManager
     drift, reload, and manual switch cannot bypass monitor-only rules.
   * Keep every install safe: one usable link is monitor-only, and a

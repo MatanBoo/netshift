@@ -213,16 +213,6 @@ func (d *Daemon) applyDesktopRoutes() error {
 	if !usableConnection(backupSnap) || !backupSnap.LastSuccess {
 		return d.clearDesktopRoute(added)
 	}
-	if active != backup {
-		// A standby route installed above the primary metric stays until
-		// failover needs a better one. Clearing it here would delete the
-		// route keepPrimaryPreferred just recorded.
-		primaryMetric := route.LowestDefaultMetricExcept(backup, nil, 0)
-		if added.Iface == backup && added.Metric > primaryMetric && primaryMetric > 0 {
-			return nil
-		}
-		return d.clearDesktopRoute(added)
-	}
 	gw := parseIP(backupSnap.Gateway)
 	if gw == nil {
 		gw = route.CachedGateway(backup)
@@ -233,27 +223,61 @@ func (d *Daemon) applyDesktopRoutes() error {
 	if gw == nil {
 		return nil
 	}
-	metric := route.LowestDefaultMetricExcept(added.Iface, added.Gateway, added.Metric)
-	if metric <= 1 {
-		metric = 50
-	} else {
-		metric = metric - 1
+	primaryMetric := route.LowestDefaultMetricExcept(backup, nil, 0)
+	d.mu.Lock()
+	role := d.desktopRouteRole
+	d.mu.Unlock()
+	if active != backup {
+		// Failback restores a preferred route to standby above the primary.
+		// A standby route stays put so the healthy primary remains preferred.
+		if added.Iface == backup && role == desktopRoutePreferred {
+			// Keep the preferred backup route until the primary has a metric
+			// to stand above. Clearing it first would drop the only path.
+			if primaryMetric <= 0 {
+				return nil
+			}
+			if err := d.clearDesktopRoute(added); err != nil {
+				return err
+			}
+			return d.installDesktopRoute(backup, gw, primaryMetric+1, desktopRouteStandby)
+		}
+		if added.Iface == backup && (role == desktopRouteStandby || (primaryMetric > 0 && added.Metric > primaryMetric)) {
+			return nil
+		}
+		return d.clearDesktopRoute(added)
 	}
-	// Keep the metric we already installed. Recomputing from a table that
-	// includes our own route would walk 599, 598, ... and flap the uplink.
-	if added.Iface == backup && added.Gateway != nil && added.Gateway.Equal(gw) && added.Metric > 0 {
+	metric := primaryMetric - 1
+	if primaryMetric <= 1 {
+		metric = 50
+	}
+	// A recorded standby route still has metric >= primary. Replace it.
+	// An already preferred route is left alone so the metric does not walk down.
+	if added.Iface == backup && added.Gateway != nil && added.Gateway.Equal(gw) && role == desktopRoutePreferred && added.Metric > 0 && (primaryMetric <= 0 || added.Metric < primaryMetric) {
 		return nil
 	}
 	if err := d.clearDesktopRoute(added); err != nil {
 		return err
 	}
-	if err := route.InstallDesktopDefault(backup, gw, metric); err != nil {
+	if err := d.installDesktopRoute(backup, gw, metric, desktopRoutePreferred); err != nil {
+		return err
+	}
+	d.log.Info("desktop failover route added", "iface", backup, "metric", metric)
+	return nil
+}
+
+const (
+	desktopRouteStandby   = "standby"
+	desktopRoutePreferred = "preferred"
+)
+
+func (d *Daemon) installDesktopRoute(iface string, gw net.IP, metric int, role string) error {
+	if err := route.InstallDesktopDefault(iface, gw, metric); err != nil {
 		return err
 	}
 	d.mu.Lock()
-	d.desktopRoute = route.Spec{Iface: backup, Gateway: append(net.IP(nil), gw...), Metric: metric}
+	d.desktopRoute = route.Spec{Iface: iface, Gateway: append(net.IP(nil), gw...), Metric: metric}
+	d.desktopRouteRole = role
 	d.mu.Unlock()
-	d.log.Info("desktop failover route added", "iface", backup, "metric", metric)
 	return nil
 }
 
@@ -266,6 +290,7 @@ func (d *Daemon) clearDesktopRoute(added route.Spec) error {
 	}
 	d.mu.Lock()
 	d.desktopRoute = route.Spec{}
+	d.desktopRouteRole = ""
 	d.mu.Unlock()
 	return nil
 }
@@ -311,6 +336,7 @@ func (d *Daemon) restoreDesktopDefaults(reason string) {
 		d.mu.Lock()
 		d.routeBackoffUntil = time.Now().Add(30 * time.Second)
 		d.desktopRoute = route.Spec{}
+		d.desktopRouteRole = ""
 		d.mu.Unlock()
 		return
 	}

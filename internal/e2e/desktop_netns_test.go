@@ -239,6 +239,135 @@ func TestDesktopAutoDHCPBackupDoesNotBeatHealthyWifi(t *testing.T) {
 	assertPrimaryPreferred(t, lab, bin, sock)
 }
 
+func TestDesktopStandbyFailoverOnPrimaryLoss(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "enp" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+
+	cfgPath, sock := lab.writeDesktopAutoConfig(t, false)
+	pinDesktopInterfaces(t, cfgPath, lab.primary, lab.backup)
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+	plantRecordedStandby(t, lab)
+	waitStandbyBackup(t, lab, bin, sock)
+
+	// Prefer tc netem so the primary default route stays installed while
+	// probes fail. Fall back to dropping primary egress on kernels without
+	// sch_netem; the route still remains present.
+	lab.impairPrimary(t)
+	defer lab.restorePrimaryPath(t)
+	if lab.lossMode == "netem" {
+		t.Log("primary impaired with tc netem loss 100%")
+	}
+
+	waitActive(t, lab, bin, sock, lab.backup, 30*time.Second)
+	waitRouteDev(t, lab, lab.backup, 30*time.Second)
+	routes := lab.defaultRoutes(t)
+	if !strings.Contains(routes, lab.primary) || !strings.Contains(routes, "metric 600") {
+		t.Fatalf("primary route disappeared during loss failover:\n%s", routes)
+	}
+	if metric := backupDefaultMetric(routes, lab.backup); metric <= 0 || metric >= 600 {
+		t.Fatalf("failover left backup metric %d, want below primary metric 600:\n%s", metric, routes)
+	}
+
+	lab.restorePrimaryPath(t)
+	waitActive(t, lab, bin, sock, lab.primary, 30*time.Second)
+	waitRouteDev(t, lab, lab.primary, 15*time.Second)
+	waitStandbyBackup(t, lab, bin, sock)
+}
+
+func TestDesktopFailoverWhenPrimaryRouteDisappears(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "enp" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+
+	cfgPath, sock := lab.writeDesktopAutoConfig(t, false)
+	pinDesktopInterfaces(t, cfgPath, lab.primary, lab.backup)
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+	plantRecordedStandby(t, lab)
+	waitStandbyBackup(t, lab, bin, sock)
+
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "del", "default", "dev", lab.primary)
+	waitActive(t, lab, bin, sock, lab.backup, 30*time.Second)
+	waitRouteDev(t, lab, lab.backup, 30*time.Second)
+	routes := lab.defaultRoutes(t)
+	if strings.Contains(routes, "dev "+lab.primary) {
+		t.Fatalf("primary default route came back unexpectedly:\n%s", routes)
+	}
+	if metric := backupDefaultMetric(routes, lab.backup); metric <= 0 || metric >= 600 {
+		logs, _ := os.ReadFile(lab.daemonLog)
+		t.Fatalf("failover left backup metric %d after the primary route disappeared:\n%s\n%s", metric, routes, logs)
+	}
+}
+
+func pinDesktopInterfaces(t *testing.T, cfgPath, primary, backup string) {
+	t.Helper()
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(raw), "name: auto", "name: "+primary, 1)
+	updated = strings.Replace(updated, "name: auto", "name: "+backup, 1)
+	if err := os.WriteFile(cfgPath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func plantRecordedStandby(t *testing.T, lab *lab) {
+	t.Helper()
+	lab.bringDesktopBackup(t)
+	// A proto-dhcp default is OS-owned and is left unchanged. Replace it with
+	// a route the daemon can raise to standby metric 601 and record.
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "del", "default", "dev", lab.backup)
+	lab.run(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "add", "default", "via", "10.10.2.1", "dev", lab.backup, "metric", "500")
+}
+
+func waitStandbyBackup(t *testing.T, lab *lab, bin, sock string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		routes := lab.defaultRoutes(t)
+		got := lab.output(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "get", "9.9.9.9")
+		if backupDefaultMetric(routes, lab.backup) == 601 && strings.Contains(got, "dev "+lab.primary) {
+			st := mustStatus(t, lab, bin, sock)
+			if st.Active == lab.primary {
+				return
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	logs, _ := os.ReadFile(lab.daemonLog)
+	t.Fatalf("standby backup route was not recorded above the primary:\n%s\n%s", lab.defaultRoutes(t), logs)
+}
+
+func waitRouteDev(t *testing.T, lab *lab, iface string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	var got string
+	for time.Now().Before(deadline) {
+		got = lab.output(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "get", "9.9.9.9")
+		if strings.Contains(got, "dev "+iface) {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	logs, _ := os.ReadFile(lab.daemonLog)
+	t.Fatalf("route get 9.9.9.9 did not use %s:\n%s\ndefaults:\n%s\n%s", iface, got, lab.defaultRoutes(t), logs)
+}
+
 func TestDesktopPreexistingBackupMetric500YieldsToWifi(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("netns E2E requires root")

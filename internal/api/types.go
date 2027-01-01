@@ -64,6 +64,7 @@ type Status struct {
 	DesktopProfile      bool                 `json:"desktop_profile,omitempty"`
 	UsableConnections   int                  `json:"usable_connections,omitempty"`
 	MonitorOnly         bool                 `json:"monitor_only,omitempty"`
+	RouteNote           string               `json:"route_note,omitempty"`
 	EcoStandby          bool                 `json:"eco_standby"`
 	CellularSaver       CellularSaverStatus  `json:"cellular_saver"`
 	BackupProbeInterval string               `json:"backup_probe_interval,omitempty"`

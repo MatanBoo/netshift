@@ -92,6 +92,7 @@ func (d *Daemon) keepPrimaryPreferred() {
 	d.mu.Unlock()
 	if desktop && (managed || route.BackupDefaultIsOSOwned(backup.Name)) {
 		// Desktop mode never rewrites a NetworkManager default route.
+		d.noteOSManagedBackup(backup.Name, primaryMetric)
 		return
 	}
 	backupMetric := 0
@@ -104,6 +105,11 @@ func (d *Daemon) keepPrimaryPreferred() {
 		}
 	}
 	if backupMetric > primaryMetric {
+		if desktop {
+			d.mu.Lock()
+			d.routeNote = ""
+			d.mu.Unlock()
+		}
 		return
 	}
 	gw := parseIP(backup.Gateway)
@@ -124,7 +130,37 @@ func (d *Daemon) keepPrimaryPreferred() {
 	if desktop {
 		d.mu.Lock()
 		d.desktopRoute = route.Spec{Iface: backup.Name, Gateway: append(net.IP(nil), gw...), Metric: metric}
+		d.desktopRouteRole = desktopRouteStandby
+		d.routeNote = ""
 		d.mu.Unlock()
+	}
+}
+
+// noteOSManagedBackup leaves an OS-owned backup route alone and records why
+// a lower backup metric was not raised. Desktop mode must not rewrite it.
+func (d *Daemon) noteOSManagedBackup(iface string, primaryMetric int) {
+	metric := 0
+	for _, row := range route.ListSavedDefaults() {
+		if row.Iface != iface {
+			continue
+		}
+		if metric == 0 || (row.Metric > 0 && row.Metric < metric) {
+			metric = row.Metric
+		}
+	}
+	if metric <= 0 || primaryMetric <= 0 || metric > primaryMetric {
+		d.mu.Lock()
+		d.routeNote = ""
+		d.mu.Unlock()
+		return
+	}
+	note := "OS-managed backup " + iface + " has a default route at or below the primary metric; leaving it unchanged"
+	d.mu.Lock()
+	prev := d.routeNote
+	d.routeNote = note
+	d.mu.Unlock()
+	if prev != note {
+		d.log.Info("desktop backup route left unchanged", "iface", iface, "metric", metric, "primary_metric", primaryMetric, "reason", note)
 	}
 }
 

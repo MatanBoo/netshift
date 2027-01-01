@@ -76,6 +76,8 @@ type Daemon struct {
 	savedDefaults     []route.SavedDefault
 	removedIfaces     []string
 	desktopRoute      route.Spec
+	desktopRouteRole  string
+	routeNote         string
 	routeBackoffUntil time.Time
 	detector          tether.Detector
 	maintainer        *dhcp.Maintainer
@@ -872,6 +874,7 @@ func (d *Daemon) Status() api.Status {
 	if d.desktop {
 		st.DesktopProfile = true
 	}
+	st.RouteNote = d.routeNote
 	d.fillStatusLocked(&st)
 	if ev, ok := d.hist.Last(); ok {
 		st.LastSwitch = &api.LastSwitch{

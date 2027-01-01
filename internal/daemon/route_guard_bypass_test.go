@@ -130,7 +130,7 @@ func forbiddenWrite(rel, name, pkgPath string) bool {
 		switch name {
 		case "applyRoutePlan", "reconcileServerRoutes", "applyDesktopRoutes", "applyIPv6",
 			"applyRemovedInterfaceRoutes", "dropRemovedInterfaceRoutes", "keepPrimaryPreferred",
-			"restoreDesktopDefaults", "retargetLeaseGateway":
+			"restoreDesktopDefaults", "retargetLeaseGateway", "installDesktopRoute":
 			return pkgPath == "" || strings.HasSuffix(pkgPath, "/internal/daemon") || pkgPath == "daemon"
 		}
 	}
@@ -207,7 +207,7 @@ func syntacticName(name, recv string) bool {
 		"RaiseDefaultMetric", "RefreshLinkGateway", "RetargetOwnedDefault", "EnsureHostDefault",
 		"applyRoutePlan", "reconcileServerRoutes", "applyDesktopRoutes", "applyIPv6",
 		"applyRemovedInterfaceRoutes", "dropRemovedInterfaceRoutes", "keepPrimaryPreferred",
-		"restoreDesktopDefaults", "retargetLeaseGateway":
+		"restoreDesktopDefaults", "retargetLeaseGateway", "installDesktopRoute":
 		return true
 	case "Apply", "Reconcile":
 		return strings.Contains(strings.ToLower(recv), "route")

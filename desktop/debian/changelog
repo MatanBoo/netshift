@@ -8,6 +8,8 @@ netshift-desktop (0.6.2~beta-1) unstable; urgency=medium
     an unmanaged backup.
   * Do not treat a host network manager as the owner of an interface
     in another network namespace.
+  * Move traffic to the backup when the primary fails, even if a
+    standby backup route was already installed.
   * Apply a passive desktop profile with auto_dhcp disabled.
 
  -- Matan Agai / MatanBoo <agaimatan@pm.me>  Fri, 01 Jan 2027 01:10:00 +0000
