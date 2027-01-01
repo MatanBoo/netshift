@@ -203,6 +203,14 @@ for arch in amd64 arm64; do
 	gzip -9nc "$pkg" > "${pkg}.gz"
 done
 
+if find "${OUT}/pool/main/n/netshift" -name 'netshift-desktop_*.deb' | grep -q .; then
+	for arch in amd64 arm64; do
+		pkg="${OUT}/dists/stable/main/binary-${arch}/Packages"
+		grep -q '^Package: netshift-desktop$' "$pkg" || die "netshift-desktop is missing from the ${arch} Packages index"
+	done
+	log "Indexed netshift-desktop for amd64 and arm64"
+fi
+
 python3 - "$OUT" <<'PY'
 import hashlib, os, sys, time
 root = sys.argv[1]

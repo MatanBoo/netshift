@@ -45,6 +45,8 @@
   "error_network": "El instalador no pudo mantener una conexión a internet activa. No se hicieron más cambios de red.",
   "error_cancelled": "Se canceló la autenticación.",
   "error_helper": "El ayudante de instalación con privilegios falló.",
+  "error_desktop_unavailable": "Los paquetes de la edición de escritorio aún no están en el repositorio APT ni en GitHub Releases. Elija la edición de servidor o inténtelo de nuevo tras la próxima publicación.",
+  "error_no_gui": "La instalación necesita zenity, kdialog o GTK para mostrar el asistente. Instale uno de esos paquetes o ejecute netshift-installer desde una terminal.",
   "password_hint": "A continuación aparecerá un diálogo de contraseña. La instalación no corta la conexión actual.",
   "close": "Cerrar"
 }

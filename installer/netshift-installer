@@ -3,15 +3,15 @@
 # from a file manager. Root is requested later through pkexec.
 set -eu
 
+cd /
 DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-export NETSHIFT_INSTALLER_ROOT="$DIR"
-export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 if ! command -v python3 >/dev/null 2>&1; then
 	echo "netshift installer: python3 is required" >&2
 	exit 1
 fi
 
-# Make a downloaded .run executable-friendly: if the payload was extracted
-# without +x on helper scripts, Python still launches the wizard.
-exec python3 -m netshift_installer "$@"
+if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+	exec python3 -I -P "$DIR/run_gui.py" "$@"
+fi
+exec python3 -I "$DIR/run_gui.py" "$@"

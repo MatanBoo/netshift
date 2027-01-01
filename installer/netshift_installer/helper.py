@@ -19,6 +19,8 @@ from .constants import (
     SERVICE_NAME,
 )
 from .detect import connectivity_ok, default_route_snapshot, dpkg_installed
+from .progress import ProgressError, append_progress, create_progress_file, progress_path
+from .release_debs import ReleaseDebError, download_release_debs
 from .repo import (
     fingerprints_match,
     key_file_fingerprints,
@@ -27,7 +29,8 @@ from .repo import (
     write_repo_files,
 )
 
-PROGRESS_ENV = "NETSHIFT_INSTALL_PROGRESS"
+PROGRESS_TOKEN_ENV = "NETSHIFT_INSTALL_PROGRESS_TOKEN"
+DESKTOP_UNAVAILABLE = "desktop_unavailable"
 
 
 class HelperError(RuntimeError):
@@ -39,8 +42,13 @@ def _mock() -> bool:
 
 
 def _progress_path() -> Path | None:
-    raw = os.environ.get(PROGRESS_ENV, "")
-    return Path(raw) if raw else None
+    token = os.environ.get(PROGRESS_TOKEN_ENV, "")
+    if not token:
+        return None
+    try:
+        return progress_path(token)
+    except ProgressError:
+        return None
 
 
 def report(percent: int, message: str) -> None:
@@ -49,9 +57,10 @@ def report(percent: int, message: str) -> None:
     line = json.dumps(payload, ensure_ascii=False)
     print(line, flush=True)
     if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(line + "\n")
+        try:
+            append_progress(path, line)
+        except (OSError, ProgressError):
+            return
 
 
 def run(argv: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -147,6 +156,102 @@ def packages_for(edition: str) -> list[str]:
     return [PACKAGE_SERVER]
 
 
+def apt_candidate(package: str) -> str:
+    override = os.environ.get("NETSHIFT_INSTALL_APT_AVAILABLE")
+    if override is not None:
+        available = {item.strip() for item in override.split(",") if item.strip()}
+        return "mock" if package in available else ""
+    if _mock():
+        return "mock"
+    proc = run(["apt-cache", "policy", package])
+    for line in (proc.stdout or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Candidate:"):
+            value = stripped.split(":", 1)[1].strip()
+            if value and value != "(none)":
+                return value
+    return ""
+
+
+def apt_package_available(package: str) -> bool:
+    return bool(apt_candidate(package))
+
+
+def snapshot_packages() -> dict[str, bool]:
+    return {
+        PACKAGE_SERVER: False if _mock() else dpkg_installed(PACKAGE_SERVER),
+        PACKAGE_DESKTOP: False if _mock() else dpkg_installed(PACKAGE_DESKTOP),
+    }
+
+
+def rollback_new_packages(before: dict[str, bool]) -> None:
+    present = []
+    for package, was_installed in before.items():
+        if was_installed:
+            continue
+        if _mock() or dpkg_installed(package):
+            present.append(package)
+    if not present:
+        return
+    if _mock():
+        log = Path(os.environ.get("NETSHIFT_INSTALL_ROOT", "/tmp")) / "mock-apt.log"
+        if not log.is_file():
+            return
+        text = log.read_text(encoding="utf-8")
+        if "install-debs " not in text and "install " not in text and "reinstall " not in text:
+            return
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write("rollback " + " ".join(present) + "\n")
+        return
+    run(["apt-get", "remove", "-y", *present], env=apt_env())
+
+
+def install_release_debs(need_desktop: bool) -> None:
+    report(55, "install")
+    before = snapshot_packages()
+    try:
+        if _mock():
+            fixture = os.environ.get("NETSHIFT_INSTALL_RELEASE_DEBS_DIR", "")
+            if not fixture:
+                raise HelperError(DESKTOP_UNAVAILABLE if need_desktop else "server packages are unavailable")
+            log = Path(os.environ.get("NETSHIFT_INSTALL_ROOT", "/tmp")) / "mock-apt.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            names = sorted(Path(fixture).glob("*.deb"))
+            if need_desktop and not any(path.name.startswith("netshift-desktop_") for path in names):
+                raise HelperError(DESKTOP_UNAVAILABLE)
+            if not any(path.name.startswith("netshift_") and not path.name.startswith("netshift-desktop_") for path in names):
+                raise HelperError(DESKTOP_UNAVAILABLE if need_desktop else "server packages are unavailable")
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write("install-debs " + " ".join(path.name for path in names) + "\n")
+            return
+        with tempfile.TemporaryDirectory(prefix="netshift-debs-") as tmp:
+            try:
+                files = download_release_debs(Path(tmp), need_desktop=need_desktop)
+            except ReleaseDebError as exc:
+                if need_desktop:
+                    raise HelperError(DESKTOP_UNAVAILABLE) from exc
+                raise HelperError(str(exc)) from exc
+            proc = run(["apt-get", "install", "-y", *[str(path) for path in files]], env=apt_env())
+            if proc.returncode != 0:
+                raise HelperError(proc.stderr.strip() or "could not install the downloaded .deb packages")
+    except Exception:
+        rollback_new_packages(before)
+        raise
+
+
+def install_edition_packages(edition: str, reinstall: bool = False) -> None:
+    if edition == "desktop":
+        if apt_package_available(PACKAGE_DESKTOP):
+            apt_install(packages_for(edition), reinstall=reinstall)
+            return
+        install_release_debs(need_desktop=True)
+        return
+    if apt_package_available(PACKAGE_SERVER):
+        apt_install(packages_for(edition), reinstall=reinstall)
+        return
+    install_release_debs(need_desktop=False)
+
+
 def apt_install(packages: list[str], reinstall: bool = False) -> None:
     report(55, "install")
     if _mock():
@@ -231,7 +336,7 @@ def install(edition: str, reinstall: bool = False) -> None:
     report(5, "prepare")
     install_repo()
     apt_update()
-    apt_install(packages_for(edition), reinstall=reinstall)
+    install_edition_packages(edition, reinstall=reinstall)
     if edition == "desktop":
         apply_desktop_defaults()
         add_installing_user_to_group()
@@ -251,7 +356,7 @@ def upgrade(edition: str) -> None:
     if not repo_already_configured():
         install_repo()
     apt_update()
-    apt_install(packages_for(edition), reinstall=False)
+    install_edition_packages(edition, reinstall=False)
     if edition == "desktop":
         apply_desktop_defaults()
         add_installing_user_to_group()
@@ -280,10 +385,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("install", "repair", "upgrade", "uninstall", "detect"))
     parser.add_argument("--edition", choices=("desktop", "server"), default="desktop")
     parser.add_argument("--remove-repo", action="store_true")
-    parser.add_argument("--progress-file", default="")
+    parser.add_argument("--progress-token", default="")
     args = parser.parse_args(argv)
-    if args.progress_file:
-        os.environ[PROGRESS_ENV] = args.progress_file
+    if args.progress_token:
+        os.environ[PROGRESS_TOKEN_ENV] = args.progress_token
+        try:
+            create_progress_file(args.progress_token)
+        except (OSError, ProgressError) as exc:
+            print(f"progress file unavailable: {exc}", flush=True)
+            os.environ.pop(PROGRESS_TOKEN_ENV, None)
     try:
         if args.action == "detect":
             from .detect import detect_existing
@@ -302,6 +412,10 @@ def main(argv: list[str] | None = None) -> int:
     except HelperError as exc:
         report(100, f"error:{exc}")
         print(str(exc), flush=True)
+        return 1
+    except ReleaseDebError:
+        report(100, f"error:{DESKTOP_UNAVAILABLE}")
+        print(DESKTOP_UNAVAILABLE, flush=True)
         return 1
     return 0
 

@@ -3,8 +3,37 @@
 # unless you are repairing an install as root.
 set -eu
 
-DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-export NETSHIFT_INSTALLER_ROOT="$DIR"
-export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
+# pkexec keeps the caller's working directory. Never import Python modules
+# from that directory.
+cd /
 
-exec python3 -m netshift_installer.helper "$@"
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+ROOT_DEST="/usr/libexec/netshift-installer"
+
+# When already root, copy the payload to a root-owned location and re-exec
+# from there so later imports cannot be swapped out of a user-writable temp dir.
+if [ "$(id -u)" -eq 0 ] && [ "$DIR" != "$ROOT_DEST" ]; then
+	umask 022
+	if [ -L "$0" ]; then
+		echo "netshift-install-helper: refusing to run a symlink" >&2
+		exit 1
+	fi
+	mkdir -p "$ROOT_DEST"
+	cp -a "$DIR/netshift_installer" "$DIR/run_helper.py" "$DIR/netshift-install-helper" "$ROOT_DEST/"
+	if [ -f "$DIR/LICENSE" ]; then
+		cp -a "$DIR/LICENSE" "$ROOT_DEST/LICENSE"
+	fi
+	chown -R root:root "$ROOT_DEST"
+	find "$ROOT_DEST" -type d -exec chmod 0755 {} +
+	find "$ROOT_DEST" -type f -name '*.py' -exec chmod 0644 {} +
+	chmod 0755 "$ROOT_DEST/netshift-install-helper" "$ROOT_DEST/run_helper.py"
+	exec "$ROOT_DEST/netshift-install-helper" "$@"
+fi
+
+# Isolated mode ignores PYTHON* variables and user site-packages. -P (3.11+)
+# also keeps the current working directory off sys.path. The helper is
+# started by absolute path from this directory.
+if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+	exec python3 -I -P "$DIR/run_helper.py" "$@"
+fi
+exec python3 -I "$DIR/run_helper.py" "$@"

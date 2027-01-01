@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
+import secrets
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-from .backends import choose_backend
+from .backends import TextBackend, choose_backend
 from .constants import DESKTOP_LAUNCH, WEB_UI_URL
 from .detect import detect_existing, is_debian_family, which
+from .helper import DESKTOP_UNAVAILABLE
 from .i18n import Translator
+from .nogui import announce, has_display, has_terminal
+from .progress import ProgressError, progress_path, read_progress_lines
 
 
 def payload_root() -> Path:
@@ -48,23 +49,23 @@ def launch_app(edition: str) -> None:
         subprocess.Popen([opener, WEB_UI_URL], start_new_session=True)
 
 
-def run_privileged(action: str, edition: str, progress_file: Path, remove_repo: bool = False) -> int:
+def run_privileged(action: str, edition: str, progress_token: str, remove_repo: bool = False) -> tuple[int, str]:
     helper = helper_path()
-    argv = [sys.executable, "-m", "netshift_installer.helper", action, "--edition", edition, "--progress-file", str(progress_file)]
-    if helper.is_file():
-        argv = [str(helper), action, "--edition", edition, "--progress-file", str(progress_file)]
+    if not helper.is_file():
+        return 1, "missing helper"
+    argv = [str(helper), action, "--edition", edition, "--progress-token", progress_token]
     if remove_repo:
         argv.append("--remove-repo")
     env = os.environ.copy()
-    env["PYTHONPATH"] = str(payload_root()) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env.pop("PYTHONPATH", None)
     if os.geteuid() == 0 or os.environ.get("NETSHIFT_INSTALL_MOCK") == "1":
-        proc = subprocess.run(argv, check=False, env=env)
-        return proc.returncode
+        proc = subprocess.run(argv, check=False, env=env, capture_output=True, text=True)
+        return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
     pkexec = which("pkexec")
     if not pkexec:
-        return 127
-    proc = subprocess.run([pkexec, *argv], check=False, env=env)
-    return proc.returncode
+        return 127, ""
+    proc = subprocess.run([pkexec, *argv], check=False, env=env, capture_output=True, text=True)
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
 def poll_progress(progress_file: Path, handle, tr: Translator, stop: threading.Event) -> None:
@@ -79,16 +80,17 @@ def poll_progress(progress_file: Path, handle, tr: Translator, stop: threading.E
         "done": tr.t("finish_title"),
     }
     while not stop.is_set():
-        if progress_file.is_file():
-            lines = progress_file.read_text(encoding="utf-8", errors="replace").splitlines()
-            for line in lines[seen:]:
-                try:
-                    data = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                message = mapping.get(str(data.get("message")), str(data.get("message") or ""))
-                handle.update(int(data.get("percent") or 0), message)
-            seen = len(lines)
+        lines = read_progress_lines(progress_file)
+        for line in lines[seen:]:
+            try:
+                import json
+
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            message = mapping.get(str(data.get("message")), str(data.get("message") or ""))
+            handle.update(int(data.get("percent") or 0), message)
+        seen = len(lines)
         time.sleep(0.2)
 
 
@@ -100,27 +102,30 @@ def run_action(ui, tr: Translator, action: str, edition: str, remove_repo: bool 
         "uninstall": tr.t("progress_uninstall"),
     }.get(action, tr.t("progress_title"))
     handle = ui.progress(title, tr.t("progress_prepare"))
-    with tempfile.TemporaryDirectory(prefix="netshift-progress-") as tmp:
-        progress_file = Path(tmp) / "progress.jsonl"
-        progress_file.write_text("", encoding="utf-8")
-        os.chmod(progress_file, 0o666)
-        stop = threading.Event()
-        thread = threading.Thread(target=poll_progress, args=(progress_file, handle, tr, stop), daemon=True)
-        thread.start()
-        code = run_privileged(action, edition, progress_file, remove_repo=remove_repo)
-        stop.set()
-        thread.join(timeout=1)
-        handle.close()
+    token = secrets.token_hex(16)
+    try:
+        progress_file = progress_path(token)
+    except ProgressError:
+        progress_file = Path("/run/netshift-installer") / f"{token}.jsonl"
+    stop = threading.Event()
+    thread = threading.Thread(target=poll_progress, args=(progress_file, handle, tr, stop), daemon=True)
+    thread.start()
+    code, output = run_privileged(action, edition, token, remove_repo=remove_repo)
+    stop.set()
+    thread.join(timeout=1)
+    degraded = handle.degraded()
+    handle.close()
+    if degraded:
+        ui.info(tr.t("progress_title"), tr.t("progress_install"))
     if code == 127:
         ui.error(tr.t("error_title"), tr.t("error_no_pkexec"))
         return False
-    if code == 126 or code == 127:
+    if code in (126, 127):
         ui.error(tr.t("error_title"), tr.t("error_cancelled"))
         return False
     if code != 0:
-        # pkexec returns 126/127 for auth cancel / not authorized.
-        if code in (126, 127):
-            ui.error(tr.t("error_title"), tr.t("error_cancelled"))
+        if DESKTOP_UNAVAILABLE in output:
+            ui.error(tr.t("error_title"), tr.t("error_desktop_unavailable"))
         else:
             ui.error(tr.t("error_title"), tr.t("error_helper"))
         return False
@@ -157,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     ui = choose_backend(args.ui or None, rtl=tr.rtl)
     if args.lang:
         ui.skip_language = True
+
+    forced_text = (args.ui or os.environ.get("NETSHIFT_INSTALL_UI") or "").strip().lower() == "text"
+    if isinstance(ui, TextBackend) and has_display() and not has_terminal() and not forced_text:
+        announce(tr.t("error_title"), tr.t("error_no_gui"))
+        return 1
 
     if not is_debian_family() and os.environ.get("NETSHIFT_INSTALL_MOCK") != "1":
         ui.error(tr.t("error_title"), tr.t("error_not_debian"))

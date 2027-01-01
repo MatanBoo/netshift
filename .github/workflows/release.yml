@@ -190,6 +190,9 @@ jobs:
           sha256sum -- * > checksums.txt
           cat checksums.txt
           ls -l
+          ls netshift-desktop_*.deb
+          grep -q 'netshift-desktop_' checksums.txt
+          ls netshift-installer.run
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

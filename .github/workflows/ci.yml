@@ -114,9 +114,12 @@ jobs:
       - name: Graphical installer tests and build
         run: |
           set -eu
-          python3 -m py_compile installer/netshift_installer/*.py
+          python3 -m py_compile installer/netshift_installer/*.py installer/run_helper.py installer/run_gui.py
           PYTHONPATH=installer python3 -m unittest discover -s installer/tests -v
           PYTHONPATH=installer python3 -m netshift_installer --self-test
+          grep -q 'cd /' installer/netshift-install-helper
+          grep -q 'python3 -I' installer/netshift-install-helper
+          ! grep -q 'python3 -m' installer/netshift-install-helper
           sh scripts/build-installer.sh dist
           test -x dist/netshift-installer.run
           head -n 1 dist/netshift-installer.run | grep -q '^#!/bin/sh'

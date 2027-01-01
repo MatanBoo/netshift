@@ -45,6 +45,8 @@
   "error_network": "安装程序未能保持可用的互联网连接。未再进行其他网络更改。",
   "error_cancelled": "身份验证已取消。",
   "error_helper": "需要权限的安装助手失败。",
+  "error_desktop_unavailable": "桌面版软件包尚未出现在 APT 软件源或 GitHub Releases 中。请改选服务器版，或在下次发布后再试。",
+  "error_no_gui": "安装向导需要 zenity、kdialog 或 GTK。请安装其中之一，或在终端中运行 netshift-installer。",
   "password_hint": "接下来会弹出密码对话框。安装过程不会断开当前连接。",
   "close": "关闭"
 }

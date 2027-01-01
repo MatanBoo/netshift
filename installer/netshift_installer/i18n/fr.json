@@ -45,6 +45,8 @@
   "error_network": "L’installateur n’a pas pu conserver une connexion internet active. Aucun autre changement réseau n’a été effectué.",
   "error_cancelled": "L’authentification a été annulée.",
   "error_helper": "L’assistant d’installation privilégié a échoué.",
+  "error_desktop_unavailable": "Les paquets de l’édition bureau ne sont pas encore dans le dépôt APT ni dans les GitHub Releases. Choisissez l’édition serveur, ou réessayez après la prochaine publication.",
+  "error_no_gui": "L’installation a besoin de zenity, kdialog ou GTK pour afficher l’assistant. Installez l’un de ces paquets, ou lancez netshift-installer depuis un terminal.",
   "password_hint": "Une boîte de dialogue de mot de passe va apparaître. L’installation ne coupe pas la connexion actuelle.",
   "close": "Fermer"
 }

@@ -19,8 +19,11 @@ find "$STAGE/payload" -name '__pycache__' -type d -prune -exec rm -rf {} +
 find "$STAGE/payload" -name '*.pyc' -delete
 cp "$ROOT/installer/netshift-installer" "$STAGE/payload/netshift-installer"
 cp "$ROOT/installer/netshift-install-helper" "$STAGE/payload/netshift-install-helper"
+cp "$ROOT/installer/run_gui.py" "$STAGE/payload/run_gui.py"
+cp "$ROOT/installer/run_helper.py" "$STAGE/payload/run_helper.py"
 cp "$ROOT/LICENSE" "$STAGE/payload/LICENSE"
-chmod 0755 "$STAGE/payload/netshift-installer" "$STAGE/payload/netshift-install-helper"
+chmod 0755 "$STAGE/payload/netshift-installer" "$STAGE/payload/netshift-install-helper" \
+	"$STAGE/payload/run_gui.py" "$STAGE/payload/run_helper.py"
 
 ARCHIVE="$STAGE/payload.tar.gz"
 tar -C "$STAGE/payload" -czf "$ARCHIVE" .
@@ -38,6 +41,10 @@ if ! command -v python3 >/dev/null 2>&1; then
 		zenity --error --text="python3 is required to run netshift Setup."
 	elif command -v kdialog >/dev/null 2>&1; then
 		kdialog --error "python3 is required to run netshift Setup."
+	elif command -v notify-send >/dev/null 2>&1; then
+		notify-send "netshift Setup" "python3 is required to run netshift Setup."
+	elif command -v xmessage >/dev/null 2>&1; then
+		xmessage -center "python3 is required to run netshift Setup."
 	else
 		echo "netshift installer: python3 is required" >&2
 	fi
@@ -53,11 +60,11 @@ trap cleanup EXIT INT HUP TERM
 
 ARCHIVE_LINE=$(awk '/^__NETSHIFT_ARCHIVE__/ { print NR + 1; exit 0 }' "$0")
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$WORKDIR"
-chmod 0755 "$WORKDIR/netshift-installer" "$WORKDIR/netshift-install-helper"
+chmod 0755 "$WORKDIR/netshift-installer" "$WORKDIR/netshift-install-helper" \
+	"$WORKDIR/run_gui.py" "$WORKDIR/run_helper.py"
 
 # Keep the extracted payload available to pkexec after this wrapper continues.
 export NETSHIFT_INSTALLER_ROOT="$WORKDIR"
-export PYTHONPATH="$WORKDIR${PYTHONPATH:+:$PYTHONPATH}"
 
 # Re-extract into a directory that survives until the wizard exits. The trap
 # above would delete WORKDIR too early if we exec, so run the wizard as a child.

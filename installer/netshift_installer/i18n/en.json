@@ -45,6 +45,8 @@
   "error_network": "The installer could not keep a working internet connection. No further network changes were made.",
   "error_cancelled": "Authentication was cancelled.",
   "error_helper": "The privileged installer helper failed.",
+  "error_desktop_unavailable": "The desktop edition packages are not in the APT repository or on GitHub Releases yet. Choose the server edition, or try again after the next release.",
+  "error_no_gui": "Setup needs zenity, kdialog, or GTK to show the wizard. Install one of those packages, or run netshift-installer from a terminal.",
   "password_hint": "A password dialog will appear next. Setup never drops your current connection.",
   "close": "Close"
 }

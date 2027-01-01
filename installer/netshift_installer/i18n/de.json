@@ -45,6 +45,8 @@
   "error_network": "Das Installationsprogramm konnte keine funktionierende Internetverbindung halten. Es wurden keine weiteren Netzwerkänderungen vorgenommen.",
   "error_cancelled": "Die Authentifizierung wurde abgebrochen.",
   "error_helper": "Das privilegierte Installationshilfsprogramm ist fehlgeschlagen.",
+  "error_desktop_unavailable": "Die Pakete der Desktop-Ausgabe sind noch nicht im APT-Depot oder in den GitHub Releases. Wählen Sie die Server-Ausgabe oder versuchen Sie es nach der nächsten Veröffentlichung erneut.",
+  "error_no_gui": "Die Installation braucht zenity, kdialog oder GTK, um den Assistenten anzuzeigen. Installieren Sie eines dieser Pakete oder starten Sie netshift-installer in einem Terminal.",
   "password_hint": "Als Nächstes erscheint ein Passwortdialog. Die Installation trennt die aktuelle Verbindung nicht.",
   "close": "Schließen"
 }

@@ -23,6 +23,8 @@ class SafetyTests(unittest.TestCase):
         files = list((root / "netshift_installer").glob("*.py"))
         files.append(root / "netshift-install-helper")
         files.append(root / "netshift-installer")
+        files.append(root / "run_helper.py")
+        files.append(root / "run_gui.py")
         for path in files:
             text = path.read_text(encoding="utf-8")
             for needle in FORBIDDEN:

@@ -8,6 +8,7 @@ import subprocess
 import sys
 from typing import Protocol
 
+from .desktop_bus import call_progress, find_qdbus, which as bus_which
 from .detect import desktop_environment, which
 from .i18n import Translator, language_choices
 
@@ -32,6 +33,9 @@ class ProgressHandle:
 
     def close(self) -> None:
         raise NotImplementedError
+
+    def degraded(self) -> bool:
+        return False
 
 
 def _run(argv: list[str], input_text: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -321,21 +325,30 @@ class ZenityBackend:
 class KDialogProgress(ProgressHandle):
     def __init__(self, dbus_ref: str) -> None:
         self.dbus_ref = dbus_ref
+        self._degraded = not bool(find_qdbus() or bus_which("gdbus"))
+        self._last_text = ""
 
-    def _qdbus(self, method: str, *args: str) -> None:
+    def _call(self, method: str, *args: str) -> None:
         if not self.dbus_ref:
+            self._degraded = True
             return
-        parts = self.dbus_ref.split()
-        if len(parts) < 2:
-            return
-        subprocess.run(["qdbus", parts[0], parts[1], method, *args], check=False, capture_output=True)
+        try:
+            ok = call_progress(self.dbus_ref, method, *args)
+        except (FileNotFoundError, OSError):
+            ok = False
+        if not ok:
+            self._degraded = True
 
     def update(self, percent: int, text: str) -> None:
-        self._qdbus("setProgress", str(percent))
-        self._qdbus("setLabelText", text)
+        self._last_text = text
+        self._call("setProgress", str(percent))
+        self._call("setLabelText", text)
 
     def close(self) -> None:
-        self._qdbus("close")
+        self._call("close")
+
+    def degraded(self) -> bool:
+        return self._degraded
 
 
 class KDialogBackend:
