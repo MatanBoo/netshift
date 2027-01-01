@@ -18,6 +18,8 @@ func InstallDesktopDefault(string, net.IP, int) error { return nil }
 
 func DeleteDesktopDefault(string, net.IP, int) error { return nil }
 
+func RaiseDefaultMetric(string, net.IP, int) error { return nil }
+
 func RestoreSavedDefault(SavedDefault) error { return nil }
 
 func IfaceCarrier(string) bool { return false }

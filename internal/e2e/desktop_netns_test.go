@@ -179,6 +179,174 @@ func TestDesktopNMAutoKeepsMetric600OnRenewAndUSB(t *testing.T) {
 	}
 }
 
+func TestDesktopAutoDHCPBackupDoesNotBeatHealthyWifi(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netns E2E requires root")
+	}
+	bin := netshiftBin(t)
+	lab := newLab(t)
+	lab.primary = "wlp" + lab.primary[4:]
+	lab.backup = "enp" + lab.backup[4:]
+	lab.setupDesktopLaptop(t)
+	defer lab.cleanup()
+	lab.startBackupDHCP(t)
+
+	cfgPath := filepath.Join(lab.dir, "config.yaml")
+	sock := filepath.Join(lab.dir, "netshift.sock")
+	state := filepath.Join(lab.dir, "state.json")
+	writeDesktopConfig(t, cfgPath, sock, state)
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(raw), "auto_dhcp: false", "auto_dhcp: true", 1)
+	updated = strings.Replace(updated, "network_manager: disabled", "network_manager: auto", 1)
+	if err := os.WriteFile(cfgPath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lab.dir, "desktop-profile"), []byte("desktop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	createdNM := false
+	if _, err := os.Stat("/run/NetworkManager"); err != nil {
+		if err := os.MkdirAll("/run/NetworkManager", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		createdNM = true
+	}
+	if createdNM {
+		defer os.RemoveAll("/run/NetworkManager")
+	}
+
+	daemon := lab.startDaemon(t, bin, cfgPath)
+	defer daemon.stop()
+
+	deadline := time.Now().Add(25 * time.Second)
+	leased := false
+	for time.Now().Before(deadline) {
+		addr := lab.output(t, "ip", "netns", "exec", lab.hostNS, "ip", "-4", "addr", "show", "dev", lab.backup)
+		if strings.Contains(addr, "10.10.2.2") {
+			leased = true
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if !leased {
+		logs, _ := os.ReadFile(lab.daemonLog)
+		dhcpLog, _ := os.ReadFile(filepath.Join(lab.dir, "dhcp-server.log"))
+		t.Fatalf("auto-dhcp did not lease the unmanaged backup\n%s\n%s", logs, dhcpLog)
+	}
+	time.Sleep(3 * time.Second)
+
+	routes := lab.defaultRoutes(t)
+	if !strings.Contains(routes, lab.primary) || !strings.Contains(routes, "metric 600") {
+		t.Fatalf("healthy Wi-Fi default route disappeared:\n%s", routes)
+	}
+	got := lab.output(t, "ip", "netns", "exec", lab.hostNS, "ip", "route", "get", "9.9.9.9")
+	if !strings.Contains(got, "dev "+lab.primary) {
+		t.Fatalf("backup route beat the healthy Wi-Fi primary:\nroute get: %s\ndefaults:\n%s", got, routes)
+	}
+	if metric := backupDefaultMetric(routes, lab.backup); metric > 0 && metric <= 600 {
+		t.Fatalf("backup default metric %d beats Wi-Fi metric 600:\n%s", metric, routes)
+	}
+	st := mustStatus(t, lab, bin, sock)
+	if st.Active != lab.primary {
+		t.Fatalf("active uplink=%s, want healthy primary %s", st.Active, lab.primary)
+	}
+}
+
+func backupDefaultMetric(routes, iface string) int {
+	for _, line := range strings.Split(routes, "\n") {
+		if !strings.Contains(line, "dev "+iface) {
+			continue
+		}
+		fields := strings.Fields(line)
+		for i, field := range fields {
+			if field == "metric" && i+1 < len(fields) {
+				n := 0
+				for _, ch := range fields[i+1] {
+					if ch < '0' || ch > '9' {
+						return 0
+					}
+					n = n*10 + int(ch-'0')
+				}
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+func (l *lab) startBackupDHCP(t *testing.T) {
+	t.Helper()
+	gwIf := "gb" + l.backup[3:]
+	l.run(t, "ip", "netns", "exec", l.hostNS, "ip", "link", "set", l.backup, "up")
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "link", "set", gwIf, "up")
+	l.run(t, "ip", "netns", "exec", l.bakNS, "ip", "addr", "add", "10.10.2.1/24", "dev", gwIf)
+	cmd := exec.Command("ip", "netns", "exec", l.bakNS, "python3", "-c", dhcpServer)
+	cmd.Env = append(os.Environ(), "DHCP_IFACE="+gwIf)
+	logf, err := os.Create(filepath.Join(l.dir, "dhcp-server.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout = logf
+	cmd.Stderr = logf
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start dhcp server: %v", err)
+	}
+	l.procs = append(l.procs, cmd)
+	time.Sleep(200 * time.Millisecond)
+}
+
+const dhcpServer = `
+import os, socket, struct
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+sock.setsockopt(socket.SOL_SOCKET, 25, os.environ["DHCP_IFACE"].encode())
+sock.bind(("0.0.0.0", 67))
+server = bytes([10, 10, 2, 1])
+offer_ip = bytes([10, 10, 2, 2])
+mask = bytes([255, 255, 255, 0])
+
+def reply(req, kind):
+    pkt = bytearray(240)
+    pkt[0] = 2
+    pkt[1] = 1
+    pkt[2] = 6
+    pkt[4:8] = req[4:8]
+    pkt[10:12] = req[10:12]
+    pkt[16:20] = offer_ip
+    pkt[20:24] = server
+    pkt[28:34] = req[28:34]
+    pkt[236:240] = b"\x63\x82\x53\x63"
+    opts = bytes([53, 1, kind, 54, 4]) + server + bytes([1, 4]) + mask + bytes([3, 4]) + server + bytes([51, 4]) + struct.pack("!I", 600) + bytes([255])
+    return bytes(pkt) + opts
+
+while True:
+    data, _ = sock.recvfrom(1500)
+    if len(data) < 240:
+        continue
+    kind = None
+    i = 240
+    while i < len(data):
+        if data[i] == 255:
+            break
+        if data[i] == 0:
+            i += 1
+            continue
+        if i + 1 >= len(data):
+            break
+        ln = data[i+1]
+        if data[i] == 53 and ln >= 1:
+            kind = data[i+2]
+        i += 2 + ln
+    if kind == 1:
+        sock.sendto(reply(data, 2), ("255.255.255.255", 68))
+    elif kind == 3:
+        sock.sendto(reply(data, 5), ("255.255.255.255", 68))
+`
+
 func (l *lab) setupDesktopLaptop(t *testing.T) {
 	t.Helper()
 	for _, ns := range []string{l.hostNS, l.priNS, l.bakNS, l.inetNS} {

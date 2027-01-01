@@ -267,7 +267,9 @@ func (d *Daemon) desktopSafetyNet(reason string) {
 	if route.HasIPv4Default() {
 		return
 	}
-	d.restoreDesktopDefaults(reason)
+	// Last-route restore is the documented emergency exception. It writes
+	// only when the host currently has no IPv4 default route.
+	d.ensureDefaultRoute(reason)
 }
 
 func (d *Daemon) restoreDesktopDefaults(reason string) {

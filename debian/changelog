@@ -1,5 +1,7 @@
 netshift (0.6.2~beta-1) unstable; urgency=medium
 
+  * Keep auto-DHCP, IPv6 toggles, and interface removal behind the same
+    route guard, and keep a backup lease from beating a healthy primary.
   * Route every default-route write through one guard so NetworkManager
     drift, reload, and manual switch cannot bypass monitor-only rules.
   * Keep every install safe: one usable link is monitor-only, and a

@@ -44,8 +44,63 @@ func (d *Daemon) commitRoutes(reason string) error {
 	if err != nil {
 		d.log.Warn("route update failed", "reason", reason, "err", err)
 	}
+	d.applyRemovedInterfaceRoutes()
+	d.keepPrimaryPreferred()
 	d.ensureDefaultRoute(reason)
 	return err
+}
+
+// keepPrimaryPreferred raises a backup default whose metric would beat a
+// healthy primary. Desktop NetworkManager Wi-Fi often uses metric 600, so a
+// backup lease at 500 must be moved above that primary metric.
+func (d *Daemon) keepPrimaryPreferred() {
+	if _, memory := d.routes.(*route.Memory); memory {
+		return
+	}
+	d.mu.Lock()
+	now := d.clock()
+	snaps := d.snapshotsLocked(now)
+	primary, backup := d.primaryBackupSnapsLocked(snaps)
+	active := ""
+	if d.engine != nil {
+		active = d.engine.Active()
+	}
+	d.mu.Unlock()
+	if !usableConnection(backup) || !usableConnection(primary) {
+		return
+	}
+	// A real failover may install a better backup metric. While the primary
+	// is still the active uplink, the backup must stay worse than the primary.
+	if active == backup.Name {
+		return
+	}
+	primaryMetric := route.LowestDefaultMetricExcept(backup.Name, parseIP(backup.Gateway), 0)
+	if primaryMetric <= 0 {
+		return
+	}
+	backupMetric := 0
+	for _, row := range route.ListSavedDefaults() {
+		if row.Iface != backup.Name {
+			continue
+		}
+		if backupMetric == 0 || (row.Metric > 0 && row.Metric < backupMetric) {
+			backupMetric = row.Metric
+		}
+	}
+	if backupMetric > primaryMetric {
+		return
+	}
+	gw := parseIP(backup.Gateway)
+	if gw == nil {
+		gw = route.CachedGateway(backup.Name)
+	}
+	if gw == nil {
+		return
+	}
+	metric := primaryMetric + 1
+	if err := route.RaiseDefaultMetric(backup.Name, gw, metric); err != nil {
+		d.log.Warn("could not keep backup metric above the primary", "iface", backup.Name, "metric", metric, "err", err)
+	}
 }
 
 func (d *Daemon) refreshLinksLocked() {
@@ -146,14 +201,24 @@ func (d *Daemon) dropRemovedInterfaceRoutes(ifaces []string) {
 		return
 	}
 	d.mu.Lock()
+	d.removedIfaces = append(d.removedIfaces, ifaces...)
+	d.mu.Unlock()
+	_ = d.commitRoutes("interface-removed")
+}
+
+// applyRemovedInterfaceRoutes deletes defaults for interfaces the daemon no
+// longer manages. Call only from commitRoutes.
+func (d *Daemon) applyRemovedInterfaceRoutes() {
+	d.mu.Lock()
+	ifaces := append([]string(nil), d.removedIfaces...)
+	d.removedIfaces = nil
 	desktop := d.desktop
 	d.mu.Unlock()
-	if desktop {
+	if desktop || len(ifaces) == 0 {
 		// NetworkManager owns these defaults. Desktop mode never deletes them.
 		return
 	}
 	if err := route.DropRemoved(d.routes, ifaces...); err != nil {
 		d.log.Warn("could not remove stale default route after interface change", "interfaces", strings.Join(ifaces, ","), "err", err)
 	}
-	d.ensureDefaultRoute("interface-removed")
 }

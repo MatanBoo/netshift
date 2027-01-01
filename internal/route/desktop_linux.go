@@ -114,6 +114,37 @@ func DeleteDesktopDefault(iface string, gw net.IP, metric int) error {
 	return nil
 }
 
+// RaiseDefaultMetric installs gw at metric and removes better defaults on the
+// same interface, so a backup lease cannot beat a healthy primary.
+func RaiseDefaultMetric(iface string, gw net.IP, metric int) error {
+	if err := InstallDesktopDefault(iface, gw, metric); err != nil {
+		return err
+	}
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		return nil
+	}
+	routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if !isDefault(r) || len(r.MultiPath) > 0 {
+			continue
+		}
+		if r.Priority >= metric {
+			continue
+		}
+		if onlyDefaultLeft(r) {
+			continue
+		}
+		if err := netlink.RouteDel(&r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // RestoreSavedDefault puts back a route that was present before netshift acted.
 func RestoreSavedDefault(saved SavedDefault) error {
 	if saved.Iface == "" || saved.Gateway == nil {

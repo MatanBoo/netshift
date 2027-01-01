@@ -73,6 +73,7 @@ type Daemon struct {
 	lastPrimaryLive   string
 	lastBackupLive    string
 	savedDefaults     []route.SavedDefault
+	removedIfaces     []string
 	desktopRoute      route.Spec
 	routeBackoffUntil time.Time
 	detector          tether.Detector
@@ -200,6 +201,7 @@ func New(cfg config.Config, log *slog.Logger, checker probe.LinkChecker, prober 
 	d.refreshManagersLocked()
 	d.initRuntime()
 	d.syncEngineSettingsLocked()
+	d.bindMaintainer(d.maintainer)
 	return d
 }
 
@@ -247,6 +249,19 @@ func (d *Daemon) SetMaintainer(m *dhcp.Maintainer) {
 	d.mu.Lock()
 	d.maintainer = m
 	d.mu.Unlock()
+	d.bindMaintainer(m)
+}
+
+func (d *Daemon) bindMaintainer(m *dhcp.Maintainer) {
+	if m == nil {
+		return
+	}
+	m.SetLeaseApplied(func(iface string, lease dhcp.Lease) {
+		if lease.Gateway != nil {
+			route.RememberGateway(iface, lease.Gateway)
+		}
+		_ = d.commitRoutes("dhcp-lease")
+	})
 }
 
 // SetDetector overrides USB tethering detection. Used by tests.

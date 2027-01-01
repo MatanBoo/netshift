@@ -27,15 +27,24 @@ type Maintainer struct {
 	Log    *slog.Logger
 	Now    func() time.Time
 
-	mu          sync.Mutex
-	cancel      context.CancelFunc
-	iface       string
-	primary     string
-	metric      int
-	managed     bool
-	lease       Lease
-	running     bool
-	managedByOS func(string) bool
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	iface        string
+	primary      string
+	metric       int
+	managed      bool
+	lease        Lease
+	running      bool
+	managedByOS  func(string) bool
+	leaseApplied func(string, Lease)
+}
+
+// SetLeaseApplied notifies the daemon after a lease address is applied.
+// The daemon route guard installs any default route.
+func (m *Maintainer) SetLeaseApplied(fn func(string, Lease)) {
+	m.mu.Lock()
+	m.leaseApplied = fn
+	m.mu.Unlock()
 }
 
 // SetManagedByOS skips Auto-DHCP when another OS manager already owns iface.
@@ -238,6 +247,12 @@ func (m *Maintainer) obtainAndApply(ctx context.Context, iface, primary string, 
 		return err
 	}
 	m.setManaged(true, lease)
+	m.mu.Lock()
+	hook := m.leaseApplied
+	m.mu.Unlock()
+	if hook != nil {
+		hook(iface, lease)
+	}
 	gw := ""
 	if lease.Gateway != nil {
 		gw = lease.Gateway.String()

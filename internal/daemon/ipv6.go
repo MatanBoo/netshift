@@ -151,6 +151,8 @@ func (d *Daemon) UpdateIPv6(req api.IPv6Request) error {
 			d.log.Warn("could not persist ipv6.mode to config.yaml; keeping the runtime setting", "path", path, "err", err)
 		}
 	}
-	d.applyIPv6()
+	if err := d.commitRoutes("ipv6-mode"); err != nil {
+		d.log.Warn("route reconcile failed after ipv6 mode update", "err", err)
+	}
 	return d.persistRuntimeState()
 }
